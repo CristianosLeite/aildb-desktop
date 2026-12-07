@@ -1,0 +1,39 @@
+aildb-desktop
+Copyright 2026 Cristiano Leite
+
+aildb-desktop is distributed under the Apache License, Version 2.0; the file
+LICENSE is its text.
+
+An executable of aildb-desktop has in it the code of the Rust standard
+library and of the crates that Cargo.lock names, each under its own
+licence, and the library of aildb, under the Apache License 2.0.
+When a crate asks that its notice go with an executable, the notice is
+added to this file in the commit that adds the crate.
+
+An executable built with the feature llama, which is on unless it is
+turned off, has in it llama.cpp (https://github.com/ggml-org/llama.cpp),
+compiled from the sources that the crate llama-cpp-sys-2 carries. It is
+distributed under the MIT License, and whoever passes on such an
+executable passes on this notice with it:
+
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

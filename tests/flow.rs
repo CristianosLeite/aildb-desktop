@@ -1,0 +1,274 @@
+//! The window without a window: the messages that a user's clicks and
+//! keys send, given to the state one by one, with the work of each
+//! done here as the thread of the window does it. With the engine of
+//! the tests.
+#![cfg(feature = "fake-embedder")]
+
+use std::path::Path;
+
+use aildb_desktop::settings::{Settings, Tab};
+use aildb_desktop::work::{self, Asked};
+use aildb_desktop::{App, Message, Status};
+
+fn put(dir: &Path, path: &str, bytes: &[u8]) {
+    let at = dir.join(path);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(at, bytes).unwrap();
+}
+
+/// The messages given to the window; what they start is let go, since
+/// the test does that work itself.
+fn send(app: &mut App, messages: impl IntoIterator<Item = Message>) {
+    for m in messages {
+        drop(app.update(m));
+        // what the window shows is made after every message
+        drop(app.view());
+    }
+}
+
+/// The search that the button starts, done and given back.
+fn search(app: &mut App) {
+    send(app, [Message::Search]);
+    assert!(app.busy());
+    let target = app.target().unwrap().to_path_buf();
+    let found = match target.is_dir() {
+        true => work::search_directory(app.engines(), &target, &app.asked),
+        false => work::search_file(&target, &app.asked),
+    };
+    send(app, [Message::Found(found)]);
+    assert!(!app.busy());
+}
+
+#[test]
+fn a_directory_indexed_searched_and_browsed() {
+    // git is to find no work tree above the directory
+    let top = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
+    let dir = top.path().join("project");
+    put(&dir, "animals.txt", b"zebra giraffe elephant\n");
+    put(&dir, "src/tools.rs", b"hammer wrench pliers\n");
+    let settings = top.path().join("config/gui.json");
+    let mut app = App::new(Some(settings.clone()));
+    drop(app.view());
+    assert_eq!(app.target(), None);
+
+    // a path typed at the left that is not there, and one that is
+    send(
+        &mut app,
+        [Message::Entry("/no/such/place".into()), Message::AddEntry],
+    );
+    assert!(matches!(app.status, Status::Failed(_)));
+    send(
+        &mut app,
+        [Message::Entry(dir.display().to_string()), Message::AddEntry],
+    );
+    assert_eq!(app.target(), Some(dir.as_path()));
+    assert_eq!(app.entry, "");
+    // a new index keeps the text and has groups
+    assert!(app.indexing.store && app.indexing.groups && !app.indexing.integers);
+    assert_eq!(app.indexing.model, "");
+
+    // a search before there is an index says why it failed
+    send(&mut app, [Message::Query("zebra".into())]);
+    search(&mut app);
+    assert!(
+        matches!(&app.status, Status::Failed(e) if e.contains("has no index")),
+        "{:?}",
+        app.status
+    );
+
+    // the index: the inputs, the button, the progress and the end
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Index),
+            Message::Model("fake:32".into()),
+            Message::QueryPrefix("q: ".into()),
+            Message::Lines("10".into()),
+            Message::Integers(true),
+            Message::RunIndex,
+        ],
+    );
+    assert!(app.busy());
+    let mut seen = Vec::new();
+    let done = work::index(
+        &dir,
+        &app.indexing.clone(),
+        &work::Stop::default(),
+        &mut |p| seen.push(p),
+    );
+    assert!(!seen.is_empty());
+    send(&mut app, seen.into_iter().map(Message::Progress));
+    assert!(app.progress.is_some());
+    send(&mut app, [Message::Indexed(done)]);
+    assert!(app.progress.is_none());
+    assert!(matches!(app.status, Status::Done(_)), "{:?}", app.status);
+    assert!(
+        app.summary
+            .contains(&("records".to_string(), "2".to_string()))
+    );
+    // the inputs are those of the index now
+    assert_eq!(app.indexing.model, "fake:32");
+    assert_eq!(app.indexing.lines, "10");
+    assert_eq!(app.indexing.bytes, "1500");
+    assert!(app.indexing.integers);
+
+    // a search in words, a filter, and a record selected
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("elephant giraffe zebra".into()),
+            Message::Limit("5".into()),
+        ],
+    );
+    search(&mut app);
+    assert_eq!(app.results.len(), 2);
+    assert_eq!(app.results[0].name, "animals.txt:1-1");
+    assert_eq!(
+        app.results[0].text.as_deref(),
+        Some("zebra giraffe elephant\n")
+    );
+    assert_eq!(app.selected, Some(0));
+    send(&mut app, [Message::Select(1)]);
+    assert_eq!(app.selected, Some(1));
+    send(&mut app, [Message::Filters("language=rust".into())]);
+    search(&mut app);
+    assert_eq!(app.results.len(), 1);
+    assert_eq!(app.results[0].name, "src/tools.rs:1-1");
+    // a file written since is found, and not with the index as it is
+    put(&dir, "sea.txt", b"submarine periscope\n");
+    send(
+        &mut app,
+        [
+            Message::Filters(String::new()),
+            Message::Query("submarine periscope".into()),
+            Message::Stale(true),
+        ],
+    );
+    search(&mut app);
+    assert_ne!(app.results[0].name, "sea.txt:1-1");
+    send(&mut app, [Message::Stale(false)]);
+    search(&mut app);
+    assert_eq!(app.results[0].name, "sea.txt:1-1");
+    // inputs that are wrong
+    send(&mut app, [Message::Limit("many".into())]);
+    search(&mut app);
+    assert!(
+        matches!(&app.status, Status::Failed(e) if e.contains("status 2")),
+        "{:?}",
+        app.status
+    );
+    assert!(app.results.is_empty());
+
+    // the browser checks the file and lists its records
+    send(&mut app, [Message::Tab(Tab::Browser)]);
+    assert!(app.busy());
+    let browsed = work::browse(&work::file_of(&dir));
+    send(&mut app, [Message::Browsed(browsed)]);
+    assert!(
+        app.browsed
+            .report
+            .contains(&("dimension".to_string(), "32".to_string()))
+    );
+    assert!(
+        app.browsed
+            .report
+            .contains(&("records".to_string(), "3".to_string()))
+    );
+    assert_eq!(app.browsed.records.len(), 3);
+    send(&mut app, [Message::SelectRecord(2)]);
+    assert_eq!(app.record, Some(2));
+
+    // how the server is added to a client
+    send(&mut app, [Message::Tab(Tab::Mcp), Message::Copy(0)]);
+    let exports = app.exports();
+    assert_eq!(exports.len(), 3);
+    assert!(exports[0].1.starts_with("claude mcp add aildb -- "));
+    assert!(exports[0].1.contains(" mcp -d "));
+    assert!(exports[0].1.contains(dir.to_str().unwrap()));
+    assert!(serde_json::from_str::<serde_json::Value>(&exports[2].1).is_ok());
+    // the server is the command aildb, not this executable: the one
+    // beside it, or the name alone, as here, where none is
+    assert_eq!(work::engine(), Path::new("aildb"));
+    assert!(exports[0].1.contains(" -- \"aildb\" mcp -d "));
+    let named = work::export(&dir, Path::new("/opt/aildb/aildb"));
+    assert!(named[1].1.contains("command = \"/opt/aildb/aildb\""));
+    assert_eq!(app.copied, Some(0));
+
+    // the theme, the tab and the target are kept
+    send(&mut app, [Message::Light(true)]);
+    let kept = Settings::load(&settings);
+    assert!(kept.light);
+    assert_eq!(kept.tab, Tab::Mcp);
+    assert_eq!(kept.selected.as_deref(), Some(dir.as_path()));
+    let again = App::new(Some(settings.clone()));
+    assert_eq!(again.target(), Some(dir.as_path()));
+    assert_eq!(again.indexing.model, "fake:32");
+    assert_eq!(again.theme(), iced::Theme::Light);
+    send(
+        &mut app,
+        [Message::Pin(dir.clone()), Message::Remove(dir.clone())],
+    );
+    assert_eq!(app.target(), None);
+    assert!(Settings::load(&settings).targets.is_empty());
+}
+
+#[test]
+fn a_file_built_and_searched_by_a_vector() {
+    let top = tempfile::tempdir().unwrap();
+    put(
+        top.path(),
+        "r.jsonl",
+        b"{\"name\":\"east\",\"vector\":[1,0],\"data\":\"the east\"}\n{\"name\":\"north\",\"vector\":[0,1]}\n",
+    );
+    let records = top.path().join("r.jsonl");
+    let out = top.path().join("i.aildb");
+    let mut app = App::new(None);
+    send(&mut app, [Message::Tab(Tab::Build), Message::RunBuild]);
+    let built = work::build(&app.building);
+    send(&mut app, [Message::Built(built)]);
+    assert!(matches!(&app.status, Status::Failed(e) if e.contains("status 2")));
+    send(
+        &mut app,
+        [
+            Message::BuildRecords(records.display().to_string()),
+            Message::BuildOut(out.display().to_string()),
+            Message::BuildMeasure("l2"),
+            Message::BuildIntegers(true),
+            Message::RunBuild,
+        ],
+    );
+    let built = work::build(&app.building);
+    send(&mut app, [Message::Built(built)]);
+    assert_eq!(
+        app.status,
+        Status::Done(format!(
+            "2 records of the dimension 2 in {} bytes",
+            std::fs::metadata(&out).unwrap().len()
+        ))
+    );
+    // the file that was built is the target in use
+    assert_eq!(app.target(), Some(out.as_path()));
+    send(
+        &mut app,
+        [Message::Tab(Tab::Search), Message::Query("0.1, 0.9".into())],
+    );
+    search(&mut app);
+    assert_eq!(app.results[0].name, "north");
+    assert_eq!(app.results[1].text.as_deref(), Some("the east"));
+    // the index tab is of a directory
+    send(&mut app, [Message::Tab(Tab::Index), Message::RunIndex]);
+    assert!(matches!(app.status, Status::Failed(_)));
+    let exports = app.exports();
+    assert!(exports[1].1.contains("\"-s\""));
+    let asked = Asked {
+        query: "one, two".into(),
+        ..Default::default()
+    };
+    assert!(
+        work::search_file(&out, &asked)
+            .unwrap_err()
+            .contains("status 2")
+    );
+}

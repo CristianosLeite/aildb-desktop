@@ -8,6 +8,28 @@ aildb-desktop is the desktop client of aildb (https://github.com/CristianosLeite
 
 Two things hold here as they do in aildb: an index is one portable file, and no daemon is run. Nothing of the engine is written here: what the window needs of an index, a search or the embedding engine is asked of the library of aildb, and what the library has not is added there.
 
+## State
+
+The window was written on 2026-12-06 as a part of the executable of aildb, its command `gui`, and was moved here the same day, from the revision `808d5c6` of the engine, so that the engine is a command line, an MCP server and a library, and the window a program of its own that is built, released and installed apart. `Cargo.toml` says the version 0.1.0; to merge, to publish and to give the tag of a release are the owner's. The repository has no remote yet. `docs/TODO.md` has what is left and `docs/BACKLOG.md` what is done. What was chosen by the agent waits for review: `.agents/knowledge/status/open-items.md` lists it.
+
+The engine is named by a path, `../aildb`: a checkout of the repository of aildb beside this one, at a revision that has the engine in Rust without the window (the branch `left-of-the-port` until it is merged). It is to be named by its address and the tag `v0.3.0` once that tag is given (`docs/TODO.md`).
+
+The document the code follows, changed in the commit that changes what it describes:
+
+- `docs/desktop.md`: the window: how it is started, the targets and `gui.json`, the five views, the engine in it and the command `aildb` that the MCP view names, how it is built, what was checked.
+
+How it is built and tested:
+
+- `make` is `cargo build --release`, which writes `target/release/aildb-desktop`. It compiles the library of aildb from `../aildb`, and with it llama.cpp, which the crate `llama-cpp-2` compiles from its sources: a build needs CMake, a C++ compiler and libclang. The features `cuda`, `vulkan`, `metal` and `static-stdcxx` are those of aildb, passed on.
+- `make test` is `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` twice and `cargo test` twice, once as the executable is distributed and once with `--features fake-embedder`, the engine of the tests of aildb (a model named `fake:<dimension>`), with which the tests of the state and of the views are compiled. It needs no model file, no network and no display.
+- `make shots [DIR=build/shots]` runs `tests/window.rs` with `AILDB_GUI_SHOTS`, which writes every view as a PNG file for a person to look at.
+
+Where things are:
+
+- `src/main.rs` is the entry point: without an argument it opens the window, and it prints its version or its usage. On Windows it is a program of the desktop, which is given no console.
+- `src/lib.rs` is the state `App`, the messages and `update`, and `run`, which opens the window. `src/view.rs` draws it. `src/work.rs` is what the window has the library of aildb do, with no widget in it, and `engine`, the command `aildb` that the MCP view names. `src/settings.rs` is `gui.json`. Work is started on a thread when its task is run, so a test lets the task go and calls `work` itself.
+- `tests/flow.rs` and `tests/pages.rs` give the state the messages that clicks and keys send; `tests/window.rs` draws every view with the simulator of `iced_test`; `tests/settings.rs` is of `gui.json`; `tests/command.rs` starts the executable with an argument.
+
 ## Rules
 
 The rules for commits, pull requests and written text are those of the repository of aildb; when one of them changes there, it changes here too.

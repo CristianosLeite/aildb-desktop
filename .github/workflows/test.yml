@@ -1,0 +1,46 @@
+# Every test of the repository, for a pull request to main: make test on
+# Linux, on Windows and on macOS, with the stable toolchain. The engine
+# is a checkout of aildb beside this repository, as Cargo.toml names
+# it; llama.cpp is compiled from its sources by the crate llama-cpp-2,
+# with the CMake, the C++ compiler and the libclang of the machine. No
+# test needs a model file, the network or a display.
+name: test
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: aildb-desktop
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: aildb-desktop
+      - uses: actions/checkout@v5
+        with:
+          repository: CristianosLeite/aildb
+          path: aildb
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --features fake-embedder -- -D warnings
+      # the executable as it is distributed
+      - run: cargo test
+      # and with the engine of the tests
+      - run: cargo test --features fake-embedder

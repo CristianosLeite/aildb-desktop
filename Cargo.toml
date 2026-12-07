@@ -1,0 +1,46 @@
+[package]
+name = "aildb-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "The desktop client of aildb, a local vector database in one file"
+license = "Apache-2.0"
+repository = "https://github.com/CristianosLeite/aildb-desktop"
+
+[lib]
+name = "aildb_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aildb-desktop"
+path = "src/main.rs"
+
+[dependencies]
+aildb = { path = "../aildb", default-features = false }
+iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping"] }
+rfd = "0.17.2"
+serde_json = { version = "1.0.156", features = ["preserve_order"] }
+
+[features]
+default = ["llama"]
+# the embedding engine of aildb: llama.cpp built from its sources and
+# linked in
+llama = ["aildb/llama"]
+# a graphics card for the engine; each needs the toolkit of its name
+cuda = ["llama", "aildb/cuda"]
+vulkan = ["llama", "aildb/vulkan"]
+metal = ["llama", "aildb/metal"]
+# the C++ library linked into the executable, so that it needs none
+# beside it
+static-stdcxx = ["llama", "aildb/static-stdcxx"]
+# the engine of aildb that needs no model file, for the tests; no part
+# of the executable that is distributed
+fake-embedder = ["aildb/fake-embedder"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[dev-dependencies]
+iced_test = "0.14.0"
+tempfile = "3.27.0"
