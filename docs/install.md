@@ -363,6 +363,20 @@ and the directory of the files that were moved stay, and each start
 of the installer in that directory tries again, and fails in the
 same way, until the file is back.
 
+One installer is at work in a directory at a time. An installation
+and a removal hold a lock from before they read the manifest of the
+directory until they last write it, the fetch of the model included:
+a file beside the directory, `.<its name>.lock`, as
+`~/.local/share/.aildb.lock`, which the system unlocks when the
+process ends, however it ends, and which is taken away when the lock
+is let go. Another installation or removal in that directory does
+not wait: it ends with status 5 and has changed nothing, so that an
+installation that is still at work is never taken for one that was
+ended, and is neither undone nor removed. The directories that are
+made for that file are listed in the manifest as the others. A file
+of that name that has something in it is someone else's, and stops
+the installer before it writes.
+
 The names that the installer takes for a moment are ones that
 nothing has: the file that takes the name of the manifest, or of the
 settings of the window, is made as `<name>.<number>-<number>.tmp`
@@ -410,7 +424,8 @@ It prints one line when it is done, and what a person should know
 as lines `aildb-installer: ...` on the standard error. The statuses
 are those of aildb: 2 for arguments that are not those of the
 command, 3 for a payload or a manifest that is not valid, or
-nothing installed, and 4 when the system refused something.
+nothing installed, 4 when the system refused something, and 5 when
+another installer is at work in the directory.
 
 ## How the installers are built
 

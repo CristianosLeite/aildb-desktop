@@ -95,7 +95,10 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             missing.join(", ")
         )));
     }
-    let mut done = write(env, asked, said)?;
+    // one installer at a time in a directory, from before its
+    // manifest is read until it is last written
+    let lock = system::lock(&system::places(env, asked.dir.as_deref())?.files)?;
+    let mut done = write(env, asked, lock.made(), said)?;
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
         if let Err(why) = detect::check(&done.places.files) {
@@ -110,7 +113,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                     // what was there is back before the other is
                     // written: it is what stays if that fails
                     done.manifest.rollback()?;
-                    done = write(env, &again, said)?;
+                    done = write(env, &again, lock.made(), said)?;
                     ", and the one of the processor was installed"
                 }
                 None => "",
@@ -271,7 +274,10 @@ fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> 
 /// its manifest is still the one of the directory: `install` gives
 /// this one the name once it is to stay. One that fails takes away
 /// what it wrote.
-fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
+///
+/// `made` is the directories that were made for the lock of the
+/// directory, which are of this installation as those it makes.
+fn write(env: &Env, asked: &Asked, made: &[PathBuf], said: &mut dyn FnMut(Said)) -> Result<Done> {
     let places = system::places(env, asked.dir.as_deref())?;
     said(Said::Part("Reading the payload"));
     let names = asked.payload.names()?;
@@ -328,6 +334,9 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         }
     }
     let mut write = || -> Result<()> {
+        for dir in made.iter().filter(|dir| dir.is_dir()) {
+            manifest.add(Entry::Directory(dir.clone()))?;
+        }
         manifest.directory(&places.files)?;
         // from here on each entry is on the disk before what it
         // names: over another installation in a file beside its
@@ -389,6 +398,9 @@ fn undone(manifest: &mut Manifest, e: Error) -> Error {
 pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
     let places = system::places(env, dir)?;
     let at = places.files.join(Manifest::NAME);
+    // before anything is asked of the directory: an installer that
+    // is at work in it is neither undone nor taken away
+    let mut lock = system::lock(&places.files)?;
     if !at.is_file() {
         return Err(Error::invalid(format!(
             "nothing is installed in {}",
@@ -398,5 +410,17 @@ pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
     // an installation over it that was ended is settled first
     let (manifest, mut left) = Manifest::open(&at)?;
     left.extend(manifest.undo());
+    // a directory that only the file of the lock kept there goes
+    // with the lock
+    lock.after(
+        manifest
+            .entries
+            .iter()
+            .rev()
+            .filter_map(|entry| match entry {
+                Entry::Directory(dir) => Some(dir.clone()),
+                _ => None,
+            }),
+    );
     Ok(left)
 }

@@ -637,3 +637,117 @@ fn an_installation_over_another_that_is_ended() {
     assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
     assert_eq!(tree(&h.home()), []);
 }
+
+/// One installer at a time in a directory: while one is at work,
+/// another neither undoes it nor takes the installation away.
+#[test]
+fn an_installer_that_is_at_work_is_left_to_it() {
+    let h = Home::new();
+    let home = h.home();
+    let old = archive(&[
+        program("aildb-desktop", b"old"),
+        program("aildb", b"old"),
+        file("OLD", b"only the old one has it"),
+    ]);
+    install::install(&h.env(), &h.asked(&old, ALL), &mut |_| {}).unwrap();
+    let files = home.join(".local/share/aildb");
+    let lock = aildb_installer::system::lock_path(&files).unwrap();
+    assert_eq!(lock, home.join(".local/share/.aildb.lock"));
+    assert!(!lock.exists());
+
+    // an installation over it that waits once its executables are
+    // written, while a removal and another installation are tried
+    let (at_work, waits) = std::sync::mpsc::channel::<()>();
+    let (go_on, goes_on) = std::sync::mpsc::channel::<()>();
+    let (env, asked) = (h.env(), h.asked(&payload(), ALL));
+    let over = std::thread::spawn(move || {
+        install::install(&env, &asked, &mut |said| {
+            if said == Said::Part("Making the commands and the shortcut") {
+                at_work.send(()).unwrap();
+                goes_on.recv().unwrap();
+            }
+        })
+    });
+    waits.recv().unwrap();
+    assert!(lock.is_file());
+    let during = tree(&home);
+    for _ in 0..2 {
+        match install::uninstall(&h.env(), None) {
+            Err(Error::Busy(text)) => assert!(text.contains("another installer"), "{text}"),
+            other => panic!("{other:?}"),
+        }
+        match install::install(&h.env(), &h.asked(&old, ALL), &mut |_| {}) {
+            Err(Error::Busy(_)) => {}
+            other => panic!("{:?}", other.map(|done| done.notes)),
+        }
+        assert_eq!(tree(&home), during);
+    }
+    go_on.send(()).unwrap();
+    let done = over.join().unwrap().unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert!(!lock.exists());
+
+    // what the manifest lists is there
+    let manifest = Manifest::load(&files.join(Manifest::NAME)).unwrap();
+    for entry in &manifest.entries {
+        if let Entry::File(path) = entry {
+            assert!(path.is_file(), "{}", path.display());
+        }
+    }
+    assert!(!files.join("OLD").exists());
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+
+    // the file of a lock that an installer left when it was ended
+    // is no one's lock
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let bare = tree(&home);
+    fs::write(&lock, b"").unwrap();
+    install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), bare);
+
+    // and a file of that name that has something in it is someone
+    // else's: nothing is written, and it stays
+    fs::write(&lock, b"of a person").unwrap();
+    match install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}) {
+        Err(Error::Invalid(text)) => {
+            assert!(text.contains("is no file of an installation"), "{text}")
+        }
+        other => panic!("{:?}", other.map(|done| done.notes)),
+    }
+    assert_eq!(fs::read(&lock).unwrap(), b"of a person");
+    assert!(!files.exists());
+}
+
+/// The directories that are made for the lock of a directory are of
+/// the installation, and go with it or with its failure.
+#[test]
+fn a_directory_whose_parents_are_made_for_its_lock() {
+    let h = Home::new();
+    let home = h.home();
+    let mut asked = h.asked(&payload(), ALL);
+    asked.wanted = Wanted {
+        path: false,
+        shortcut: false,
+        replace: false,
+    };
+    asked.dir = Some(home.join("a/b/aildb"));
+    install::install(&h.env(), &asked, &mut |_| {}).unwrap();
+    assert!(home.join("a/b/aildb/aildb").is_file());
+    assert!(!home.join("a/b/.aildb.lock").exists());
+    assert!(
+        install::uninstall(&h.env(), asked.dir.as_deref())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(tree(&home), []);
+
+    // one that fails, and a removal of what is not there
+    let mut fails = h.asked(b"no archive", ALL);
+    fails.dir = asked.dir.clone();
+    assert!(install::install(&h.env(), &fails, &mut |_| {}).is_err());
+    assert_eq!(tree(&home), []);
+    assert!(install::uninstall(&h.env(), asked.dir.as_deref()).is_err());
+    assert_eq!(tree(&home), []);
+}

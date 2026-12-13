@@ -5,9 +5,11 @@
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, TryLockError};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use aildb::error::Result;
+use aildb::error::{Error, Result};
 
 use crate::manifest::Manifest;
 
@@ -147,6 +149,180 @@ pub fn aside(path: &Path, e: std::io::Error) -> std::io::Result<()> {
     {
         let _ = path;
         Err(e)
+    }
+}
+
+/// The lock of whoever installs into a directory or takes its
+/// installation away: one at a time. It is a file beside the
+/// directory, which the system unlocks when the process ends,
+/// however it ends, and which is taken away when the lock is let go.
+#[derive(Debug)]
+pub struct Lock {
+    file: Option<File>,
+    path: PathBuf,
+    /// The directories above the file that were made for it: the
+    /// installation lists them as its own.
+    made: Vec<PathBuf>,
+    /// Directories to take away, if they are empty, once the file is
+    /// gone.
+    after: Vec<PathBuf>,
+}
+
+/// The file that is the lock of the directory `files`: beside it,
+/// and not in it, since the directory is made and taken away under
+/// the lock.
+pub fn lock_path(files: &Path) -> Result<PathBuf> {
+    let named = files.parent().zip(files.file_name());
+    let (parent, name) = named.ok_or_else(|| {
+        Error::Usage(format!(
+            "{} is no directory to install into",
+            files.display()
+        ))
+    })?;
+    let mut lock = OsString::from(".");
+    lock.push(name);
+    lock.push(".lock");
+    Ok(parent.join(lock))
+}
+
+/// The directory made, with those above it that are missing; the
+/// ones that were made are added to `made`, the highest first.
+fn make(dir: &Path, made: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if let Some(parent) = dir.parent() {
+        make(parent, made)?;
+    }
+    match fs::create_dir(dir) {
+        Ok(()) => {
+            made.push(dir.to_path_buf());
+            Ok(())
+        }
+        // another installer made it at this moment
+        Err(e) if e.kind() == ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// The file of a lock opened, and made if it is not there. On
+/// Windows it is opened so that no one takes it away while it is
+/// open: who lets a lock go there closes the file first, and then
+/// takes it away only if no one else has it.
+fn open_lock(path: &Path) -> std::io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ and FILE_SHARE_WRITE, without
+        // FILE_SHARE_DELETE
+        options.share_mode(1 | 2);
+    }
+    options.open(path)
+}
+
+/// Whether the file that was locked is still the one of the name.
+/// Where a file that is open can be taken away, whoever held the
+/// lock before may have done so between the moment this one was
+/// opened and the moment it was locked.
+fn named(file: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (file.metadata(), fs::metadata(path)) {
+            (Ok(held), Ok(there)) => held.dev() == there.dev() && held.ino() == there.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, path);
+        true
+    }
+}
+
+/// The lock of the directory `files` taken, or the error that
+/// another installer has it: nothing waits. Every installation and
+/// removal holds it from before it reads the manifest of the
+/// directory until after it last writes it.
+pub fn lock(files: &Path) -> Result<Lock> {
+    let path = lock_path(files)?;
+    let failed = |e| Error::io(format!("cannot lock {}", path.display()), e);
+    let mut made = Vec::new();
+    // more than once only while others let the lock go at this
+    // moment
+    for _ in 0..64 {
+        if let Some(parent) = path.parent() {
+            make(parent, &mut made).map_err(failed)?;
+        }
+        let file = match open_lock(&path) {
+            Ok(file) => file,
+            // the directory was taken away by who made it
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(failed(e)),
+        };
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => break,
+            Err(TryLockError::Error(e)) => return Err(failed(e)),
+        }
+        if !named(&file, &path) {
+            continue;
+        }
+        // the file of a lock has nothing in it: one that has is of
+        // someone else, and is neither a lock nor taken away
+        if file.metadata().map_err(failed)?.len() != 0 {
+            return Err(Error::invalid(format!(
+                "{} is there already and is no file of an installation of aildb: nothing was written",
+                path.display()
+            )));
+        }
+        return Ok(Lock {
+            file: Some(file),
+            path,
+            made,
+            after: Vec::new(),
+        });
+    }
+    // what was made for a lock that was not taken goes
+    for dir in made.iter().rev() {
+        let _ = fs::remove_dir(dir);
+    }
+    Err(Error::Busy(format!(
+        "another installer of aildb is at work in {}: {} is locked",
+        files.display(),
+        path.display()
+    )))
+}
+
+impl Lock {
+    /// The directories that were made for the file of the lock.
+    pub fn made(&self) -> &[PathBuf] {
+        &self.made
+    }
+
+    /// Directories that are taken away, if they are empty, when the
+    /// lock is let go, in this order: those that an installation
+    /// listed and that only the file of the lock kept there.
+    pub fn after(&mut self, dirs: impl IntoIterator<Item = PathBuf>) {
+        self.after.extend(dirs);
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // the name goes while the file is still locked, so that no
+        // one locks a file that is about to go; on Windows a file
+        // that is open is not taken away, and the order is the other
+        #[cfg(not(windows))]
+        let _ = fs::remove_file(&self.path);
+        drop(self.file.take());
+        #[cfg(windows)]
+        let _ = fs::remove_file(&self.path);
+        for dir in self.after.iter().chain(self.made.iter().rev()) {
+            let _ = fs::remove_dir(dir);
+        }
     }
 }
 

@@ -55,6 +55,22 @@ follows was chosen on 2026-12-13 and waits for review.
   its order, and nothing that is not in it is touched. Rejected:
   removing the directories by their names, which takes what a person
   put there.
+- **One installer in a directory at a time, by a lock that the
+  system lets go.** An installation over another keeps a file beside
+  the manifest by which the next start undoes it if it was ended;
+  that start cannot tell an installer that was ended from one that
+  is at work, so both hold a lock of the directory, a file beside
+  it that is locked as aildb locks an index (`File::try_lock`) and
+  taken away at the end. Who finds it held ends with status 5. On
+  Unix the name is taken away while the file is locked, and who
+  locks a file looks whether it is still the one of the name; on
+  Windows the file is opened so that it cannot be taken away while
+  it is open. Chosen on 2026-12-13. Rejected: a file made and
+  removed, with the number of the process in it, which stays after a
+  kill and needs a way to ask whether a process lives; a lock in the
+  home of the user, which a directory that is named does not need
+  to have; a lock in the directory itself, which is made and taken
+  away under it.
 - **The licences are agreed to before anything is written.** One
   agreement for aildb, llama.cpp and the crates, and one each for
   the libraries of CUDA and the model where they are taken; the
