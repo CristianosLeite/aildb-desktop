@@ -41,7 +41,8 @@ fn turn(app: &mut App, next: bool) {
     assert!(app.busy());
     let file = work::file_of(app.target().unwrap());
     let read = work::page(&file, first, false);
-    send(app, [Message::Browsed(read)]);
+    let opened = app.opened;
+    send(app, [Message::Browsed(opened, read)]);
     assert!(!app.busy());
 }
 
@@ -139,7 +140,8 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     // the browser: the first page with the check, then page by page
     send(&mut app, [Message::Tab(Tab::Browser)]);
     let file = work::file_of(&dir);
-    send(&mut app, [Message::Browsed(work::browse(&file))]);
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
     let report = app.browsed.report.clone();
     assert!(report.contains(&("records".to_string(), "1230".to_string())));
     assert_eq!((app.browsed.first, app.browsed.total), (0, 1230));

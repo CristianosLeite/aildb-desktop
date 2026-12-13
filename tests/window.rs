@@ -182,7 +182,8 @@ fn the_views_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Tab(Tab::Browser)]));
     let browsed = work::browse(&work::file_of(&dir));
-    drop(app.update(Message::Browsed(browsed)));
+    let opened = app.opened;
+    drop(app.update(Message::Browsed(opened, browsed)));
     shot(&app, "browser");
     act(&mut app, |ui| {
         ui.click("Build").unwrap();

@@ -99,7 +99,9 @@ pub enum Message {
     Browse,
     /// The page after the one that is shown, or the one before it.
     BrowsePage(bool),
-    Browsed(std::result::Result<Browsed, String>),
+    /// A check or a page of the browser ended: the target it was
+    /// started for, by its number, and what it found.
+    Browsed(u64, std::result::Result<Browsed, String>),
     SelectRecord(usize),
     // a build
     BuildOut(String),
@@ -147,6 +149,11 @@ pub struct App {
     pub stop: Option<work::Stop>,
     pub summary: Vec<(String, String)>,
     pub browsed: Browsed,
+    /// Counted up when the browser is emptied for another target:
+    /// what it reads belongs to the target it was started for.
+    pub opened: u64,
+    /// Whether a check or a page of this target is being read.
+    browsing: bool,
     pub record: Option<usize>,
     pub building: Building,
     pub copied: Option<usize>,
@@ -209,6 +216,8 @@ impl App {
             stop: None,
             summary: Vec::new(),
             browsed: Browsed::default(),
+            opened: 0,
+            browsing: false,
             record: None,
             building: Building::default(),
             copied: None,
@@ -277,14 +286,26 @@ impl App {
         self.selected = None;
     }
 
+    /// The browser emptied for another target. What is still being
+    /// read was of the one before: it is not shown, and the window
+    /// does not wait for it.
+    fn close_browser(&mut self) {
+        self.opened += 1;
+        if self.browsing {
+            self.browsing = false;
+            self.status = Status::Idle;
+        }
+        self.browsed = Browsed::default();
+        self.record = None;
+    }
+
     fn open(&mut self, path: &Path) {
         self.settings.open(path);
         self.indexing = Indexing::of(path, self.settings.model.as_ref());
         self.clear_search_session();
         self.summary.clear();
         self.progress = None;
-        self.browsed = Browsed::default();
-        self.record = None;
+        self.close_browser();
         self.copied = None;
         self.path_input_open = false;
         self.status = Status::Idle;
@@ -297,7 +318,12 @@ impl App {
         };
         let file = work::file_of(target);
         self.status = Status::Working(format!("checking {}", file.display()));
-        job(move || work::browse(&file), Message::Browsed)
+        let opened = self.opened;
+        self.browsing = true;
+        job(
+            move || work::browse(&file),
+            move |done| Message::Browsed(opened, done),
+        )
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -369,8 +395,7 @@ impl App {
                 self.settings.remove(&path);
                 if was_active {
                     self.clear_search_session();
-                    self.browsed = Browsed::default();
-                    self.record = None;
+                    self.close_browser();
                     if !self.busy() {
                         self.status = Status::Idle;
                     }
@@ -588,31 +613,42 @@ impl App {
                 };
                 let file = work::file_of(target);
                 self.status = Status::Working(format!("reading {}", file.display()));
-                return job(move || work::page(&file, first, false), Message::Browsed);
+                let opened = self.opened;
+                self.browsing = true;
+                return job(
+                    move || work::page(&file, first, false),
+                    move |done| Message::Browsed(opened, done),
+                );
             }
-            Message::Browsed(done) => match done {
-                Ok(mut b) => {
-                    // a page that was read without a check keeps the
-                    // report of the check before it
-                    self.status = Status::Done(
-                        match b.report.is_empty() {
-                            true => "the records were read",
-                            false => "the file is valid",
+            // of a target that was closed since: its records are not
+            // those of the one that is open
+            Message::Browsed(opened, _) if opened != self.opened => {}
+            Message::Browsed(_, done) => {
+                self.browsing = false;
+                match done {
+                    Ok(mut b) => {
+                        // a page that was read without a check keeps the
+                        // report of the check before it
+                        self.status = Status::Done(
+                            match b.report.is_empty() {
+                                true => "the records were read",
+                                false => "the file is valid",
+                            }
+                            .into(),
+                        );
+                        if b.report.is_empty() {
+                            b.report = std::mem::take(&mut self.browsed.report);
                         }
-                        .into(),
-                    );
-                    if b.report.is_empty() {
-                        b.report = std::mem::take(&mut self.browsed.report);
+                        self.record = (!b.records.is_empty()).then_some(0);
+                        self.browsed = b;
                     }
-                    self.record = (!b.records.is_empty()).then_some(0);
-                    self.browsed = b;
+                    Err(e) => {
+                        self.status = Status::Failed(e);
+                        self.browsed = Browsed::default();
+                        self.record = None;
+                    }
                 }
-                Err(e) => {
-                    self.status = Status::Failed(e);
-                    self.browsed = Browsed::default();
-                    self.record = None;
-                }
-            },
+            }
             Message::SelectRecord(i) => {
                 self.record = (i < self.browsed.records.len()).then_some(i);
             }

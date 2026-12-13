@@ -173,7 +173,8 @@ fn a_directory_indexed_searched_and_browsed() {
     send(&mut app, [Message::Tab(Tab::Browser)]);
     assert!(app.busy());
     let browsed = work::browse(&work::file_of(&dir));
-    send(&mut app, [Message::Browsed(browsed)]);
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, browsed)]);
     assert!(
         app.browsed
             .report
@@ -383,6 +384,83 @@ fn a_search_that_ends_after_its_session_is_not_shown() {
     send(&mut app, [Message::Found(session, found)]);
     assert_eq!(app.turns.len(), 1);
     assert_eq!(app.results[0].name, "second");
+}
+
+/// What the browser read is of the file it read: after another
+/// target is opened, a check or a page of the one before is not
+/// shown under it.
+#[test]
+fn what_the_browser_read_of_another_target_is_not_shown() {
+    let top = tempfile::tempdir().unwrap();
+    let rows = |name: &str| {
+        put(
+            top.path(),
+            &format!("{name}.jsonl"),
+            format!("{{\"name\":\"{name}\",\"vector\":[1,0]}}\n").as_bytes(),
+        );
+        let out = top.path().join(format!("{name}.aildb"));
+        let asked = Building {
+            records: top
+                .path()
+                .join(format!("{name}.jsonl"))
+                .display()
+                .to_string(),
+            out: out.display().to_string(),
+            ..Building::default()
+        };
+        work::build(&asked).unwrap();
+        out
+    };
+    let (first, second) = (rows("first"), rows("second"));
+    let mut app = App::new(None);
+    send(
+        &mut app,
+        [
+            Message::Entry(first.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    assert!(app.busy());
+    let opened = app.opened;
+    let checked = work::browse(&first);
+    assert_eq!(checked.as_ref().unwrap().records.len(), 1);
+    let page = work::page(&first, 0, false);
+
+    // another target is opened while the check runs
+    send(
+        &mut app,
+        [
+            Message::Entry(second.display().to_string()),
+            Message::AddEntry,
+        ],
+    );
+    assert!(!app.busy());
+    for late in [checked.clone(), page, Err("it failed".to_string())] {
+        send(&mut app, [Message::Browsed(opened, late)]);
+        assert!(app.browsed.records.is_empty() && app.browsed.report.is_empty());
+        assert_eq!(app.record, None);
+        assert_eq!(app.status, Status::Idle);
+    }
+
+    // what is read of the target that is open is shown
+    send(&mut app, [Message::Browse]);
+    let checked = work::browse(&second);
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, checked)]);
+    assert_eq!(app.browsed.records.len(), 1);
+    assert_eq!(app.browsed.records[0].name, "second");
+
+    // and a target that is taken out of the list shows nothing of it
+    send(&mut app, [Message::BrowsePage(true)]);
+    let page = work::page(&second, 0, false);
+    assert!(app.busy());
+    send(&mut app, [Message::Remove(second.clone())]);
+    // the window does not wait for what it will not show
+    assert!(!app.busy());
+    send(&mut app, [Message::Browsed(opened, page)]);
+    assert!(app.browsed.records.is_empty());
+    assert_eq!(app.status, Status::Idle);
 }
 
 /// The file that a build opens is the one it wrote, whatever the
