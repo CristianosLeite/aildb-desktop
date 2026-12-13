@@ -259,8 +259,8 @@ fn named(file: &File, path: &Path) -> bool {
 /// ended and whatever fails; a failure leaves nothing. `Ok(false)`
 /// says that something has the name already.
 ///
-/// A file system that gives a file no second name has the file made
-/// under the name and then written, and taken away if that fails.
+/// A file system that gives a file no second name has no lock, and
+/// nothing is installed there: it is an error, which leaves nothing.
 fn publish(path: &Path) -> std::io::Result<bool> {
     use std::io::Write;
     let mut name = path
@@ -295,28 +295,17 @@ fn publish(path: &Path) -> std::io::Result<bool> {
             Ok(()) => Ok(true),
             // the name is taken, however the system said it
             Err(_) if fs::symlink_metadata(path).is_ok() => Ok(false),
-            // no second name is given here
-            Err(_) => in_place(path),
+            // no second name is given here: the file is not made
+            // under the name and then written, since an installer
+            // that is ended between the two would leave one that
+            // is no lock and that nothing may take away
+            Err(e) => Err(std::io::Error::new(
+                e.kind(),
+                format!("the file system gives a file no second name, which the lock needs: {e}"),
+            )),
         };
     }
     Err(std::io::Error::other("no name is free"))
-}
-
-/// The file of a lock made under its name and then written, where
-/// a file cannot be given a second name.
-fn in_place(path: &Path) -> std::io::Result<bool> {
-    use std::io::Write;
-    let mut file = match lock_options().create_new(true).open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let written = file.write_all(LOCK).and_then(|()| file.flush());
-    drop(file);
-    if written.is_err() {
-        let _ = fs::remove_file(path);
-    }
-    written.map(|()| true)
 }
 
 /// The lock of the directory `files` taken, or the error that

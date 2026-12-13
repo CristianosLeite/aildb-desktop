@@ -68,7 +68,10 @@ follows was chosen on 2026-12-13 and waits for review.
   it is open. The file is made exclusively and has a line that
   says what it is, written before the file has the name (a file
   beside it that is linked to the name, `fs::hard_link`, which takes
-  no name that is taken and follows no link); one that is there without that line, or a link,
+  no name that is taken and follows no link; where the file system
+  gives no second name nothing is installed, rejected being a file
+  made and then written, which an installer that is ended leaves
+  empty and unusable); one that is there without that line, or a link,
   is someone else's and stops the installer. The directory is
   resolved, every link followed, before its lock and its manifest
   are named, so that two names of one directory have one lock; on

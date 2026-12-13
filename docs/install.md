@@ -413,9 +413,11 @@ name of the lock as well, as the system does only if nothing has
 that name, and loses its own. An installer that is ended, or a disk
 that takes no more, leaves no file of the name of the lock without
 its line, and a lock that cannot be made leaves nothing: the next
-start makes it. Where a file system gives a file no second name the
-file is made under the name and then written, and taken away if
-that fails. One that is there already is taken as a
+start makes it. A file system that gives a file no second name, as
+FAT does, has no lock: the installer ends there with status 4 before
+it writes anything, since a file made under the name and then
+written would, if the installer were ended between the two, be one
+that is no lock and that nothing may take away. One that is there already is taken as a
 lock only if it is a file with that line, which an installer that
 was ended left. Anything else of that name is someone else's: a file
 with other bytes or with none, a directory, or a link, which is not
