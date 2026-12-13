@@ -846,11 +846,15 @@ impl Wizard {
     }
 
     fn view_failed(&self) -> El<'_> {
-        column![
+        let mut content = column![
             heading(
                 Icon::Alert,
                 "aildb was not installed",
-                "What the installation wrote was taken away again."
+                if self.cuda_not_fetched() {
+                    "Nothing was written."
+                } else {
+                    "What the installation wrote was taken away again."
+                }
             ),
             banner(
                 BannerKind::Danger,
@@ -859,8 +863,31 @@ impl Wizard {
                 self.error.clone().unwrap_or_default()
             ),
         ]
-        .spacing(14)
-        .into()
+        .spacing(14);
+        if self.cuda_not_fetched() {
+            content = content.push(card(
+                column![
+                    text("The variant of CUDA is not in this installer").size(15),
+                    text(
+                        "It is fetched from the release of aildb-desktop, and the fetch failed. \
+                         In the step of the graphics card, Use a file names the archive \
+                         aildb-payload-…-cuda.tar.gz where it is on this disk; or take the \
+                         variant of Vulkan, which is in this installer and computes on the \
+                         same card."
+                    )
+                    .size(13)
+                    .style(theme::secondary_text),
+                    action(
+                        Icon::Layers,
+                        "Choose the graphics card",
+                        false,
+                        Some(Message::ToCard)
+                    ),
+                ]
+                .spacing(12),
+            ));
+        }
+        content.into()
     }
 
     fn view_remove(&self) -> El<'_> {

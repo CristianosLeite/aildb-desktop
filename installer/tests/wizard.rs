@@ -396,3 +396,51 @@ fn the_server_goes_to_the_clients_that_are_chosen_for_a_directory_that_is_named(
     let (_, clients) = w.asked().unwrap().mcp.unwrap();
     assert_eq!(names(&clients), ["Claude Code"]);
 }
+
+#[test]
+fn a_variant_of_cuda_that_is_not_fetched_leads_back_to_the_card() {
+    let m = Machine::new();
+    // a release that does not have the file
+    let (url, _, _) = serve(Vec::new(), Answer::Missing);
+    let remote = Remote {
+        url,
+        sha256: sha256(b"the payload"),
+        bytes: 11,
+    };
+    script(
+        &m.top.path().join("commands/nvidia-smi"),
+        b"#!/bin/sh\necho 'GPU 0: NVIDIA Test Card (UUID: GPU-1)'\n",
+    );
+    let _ =
+        fs::remove_file(std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)));
+    let mut w = Wizard::new(m.setup(Some(remote)), false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "cuda");
+    send(
+        &mut w,
+        [
+            Message::AgreeCuda(true),
+            Message::Next,
+            Message::Model(Chosen::Nothing),
+        ],
+    );
+    assert!(!w.cuda_not_fetched());
+    install(&mut w);
+    assert_eq!(w.step, Step::Failed);
+    assert!(w.cuda_not_fetched(), "{:?}", w.error);
+    // nothing was written
+    assert!(!m.home().join(".local/share/aildb").exists());
+
+    send(&mut w, [Message::ToCard]);
+    assert_eq!(w.step, Step::Card);
+    assert_eq!(w.error, None);
+    // another variant is in the installer, and installs
+    send(
+        &mut w,
+        [Message::Variant("vulkan".to_string()), Message::Next],
+    );
+    install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    assert!(!w.cuda_not_fetched());
+}

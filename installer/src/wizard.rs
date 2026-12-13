@@ -83,6 +83,9 @@ pub enum Chosen {
 pub enum Message {
     Theme,
     Back,
+    /// From an installation that failed to the step of the graphics
+    /// card, where another variant or a file is chosen.
+    ToCard,
     Next,
     /// The licence whose text is shown, by its place in the list.
     Shown(usize),
@@ -257,6 +260,19 @@ impl Wizard {
         }
     }
 
+    /// Whether the installation failed because the variant of CUDA
+    /// could not be fetched: a person then names its file, or takes
+    /// another variant.
+    pub fn cuda_not_fetched(&self) -> bool {
+        self.step == Step::Failed
+            && self.variant == "cuda"
+            && self.cuda_file.is_none()
+            && self
+                .error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("cannot fetch"))
+    }
+
     /// Whether the installation that was made named a model to the
     /// window.
     pub fn model_is_there(&self) -> bool {
@@ -411,6 +427,12 @@ impl Wizard {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Theme => self.light = !self.light,
+            Message::ToCard => {
+                if self.step == Step::Failed {
+                    self.error = None;
+                    self.step = Step::Card;
+                }
+            }
             Message::Back => {
                 self.step = match self.step {
                     Step::Licences => Step::Welcome,

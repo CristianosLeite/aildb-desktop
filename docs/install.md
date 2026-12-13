@@ -38,7 +38,10 @@ gives no message.
    its bytes; the fetch of the model can be passed over, and the
    one of CUDA stopped. Then what was installed and each line the
    installation said, with a button that starts aildb-desktop; or
-   why it failed, from where the options are open again.
+   why it failed, from where the options are open again. Where the
+   variant of CUDA could not be fetched, nothing was written, and
+   the step says that its file can be named or another variant
+   taken, with a button to the step of the graphics card.
 
 `aildb-installer --uninstall` opens the window on the removal: what
 is installed, what is taken away and what stays, and a button.
