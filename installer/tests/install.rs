@@ -902,6 +902,41 @@ fn an_installation_that_was_listed_by_the_name_of_a_link() {
     }
 }
 
+/// A lock that cannot be made leaves nothing, and is made the next
+/// time.
+#[test]
+fn a_lock_that_cannot_be_made_is_made_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let home = h.home();
+    install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    let before = tree(&home);
+    let share = home.join(".local/share");
+    let mode = |mode: u32| fs::set_permissions(&share, fs::Permissions::from_mode(mode)).unwrap();
+    // nothing can be made beside the directory of the installation
+    mode(0o555);
+    if fs::write(share.join("probe"), b"").is_ok() {
+        // whoever runs this is refused nothing by the system
+        fs::remove_file(share.join("probe")).unwrap();
+        mode(0o755);
+        return;
+    }
+    let again = install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {});
+    let removal = install::uninstall(&h.env(), None);
+    mode(0o755);
+    assert!(
+        matches!(again, Err(Error::Io(..))),
+        "{:?}",
+        again.map(|d| d.notes)
+    );
+    assert!(matches!(removal, Err(Error::Io(..))), "{removal:?}");
+    assert_eq!(tree(&home), before);
+
+    install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+}
+
 /// The directories that are made for the lock of a directory are of
 /// the installation, and go with it or with its failure.
 #[test]

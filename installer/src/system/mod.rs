@@ -251,19 +251,107 @@ fn named(file: &File, path: &Path) -> bool {
     }
 }
 
+/// The file of a lock made at `path`, whole: its words are written
+/// to a file of another name, which nothing had, and that file is
+/// then given the name `path` as well, which the system does only
+/// if nothing has it and without following a link. So the name is
+/// never that of a file without its words, whenever the installer is
+/// ended and whatever fails; a failure leaves nothing. `Ok(false)`
+/// says that something has the name already.
+///
+/// A file system that gives a file no second name has the file made
+/// under the name and then written, and taken away if that fails.
+fn publish(path: &Path) -> std::io::Result<bool> {
+    use std::io::Write;
+    let mut name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    name.push(format!(".{}", std::process::id()));
+    for n in 0u32.. {
+        let mut name = name.clone();
+        name.push(format!("-{n}.tmp"));
+        let beside = path.with_file_name(name);
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&beside)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let written = file.write_all(LOCK).and_then(|()| file.flush());
+        drop(file);
+        let named = match written {
+            Ok(()) => fs::hard_link(&beside, path),
+            Err(e) => {
+                let _ = fs::remove_file(&beside);
+                return Err(e);
+            }
+        };
+        let _ = fs::remove_file(&beside);
+        return match named {
+            Ok(()) => Ok(true),
+            // the name is taken, however the system said it
+            Err(_) if fs::symlink_metadata(path).is_ok() => Ok(false),
+            // no second name is given here
+            Err(_) => in_place(path),
+        };
+    }
+    Err(std::io::Error::other("no name is free"))
+}
+
+/// The file of a lock made under its name and then written, where
+/// a file cannot be given a second name.
+fn in_place(path: &Path) -> std::io::Result<bool> {
+    use std::io::Write;
+    let mut file = match lock_options().create_new(true).open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let written = file.write_all(LOCK).and_then(|()| file.flush());
+    drop(file);
+    if written.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    written.map(|()| true)
+}
+
 /// The lock of the directory `files` taken, or the error that
 /// another installer has it: nothing waits. Every installation and
 /// removal holds it from before it reads the manifest of the
 /// directory until after it last writes it.
 ///
-/// The file is made under a name that nothing has. One that is
-/// there is a lock only if it is a file with the words of a lock in
-/// it, which an installer that was ended left; anything else of that
-/// name, a link among them, is someone else's: it is not followed,
-/// not written and not taken away, and nothing is installed.
+/// The file is made under a name that nothing has, with its words in
+/// it from the moment it has the name. One that is there is a lock
+/// only if it is a file with those words, which an installer that
+/// was ended left; anything else of that name, a link among them, is
+/// someone else's: it is not followed, not written and not taken
+/// away, and nothing is installed. A lock that is not taken, for
+/// whatever reason, leaves nothing that was made for it.
 pub fn lock(files: &Path) -> Result<Lock> {
-    use std::io::{Read, Seek, SeekFrom, Write};
     let path = lock_path(files)?;
+    let mut made = Vec::new();
+    match locked(files, &path, &mut made) {
+        Ok(file) => Ok(Lock {
+            file: Some(file),
+            path,
+            made,
+            after: Vec::new(),
+        }),
+        Err(e) => {
+            for dir in made.iter().rev() {
+                let _ = fs::remove_dir(dir);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn locked(files: &Path, path: &Path, made: &mut Vec<PathBuf>) -> Result<File> {
+    use std::io::Read;
     let failed = |e| Error::io(format!("cannot lock {}", path.display()), e);
     let foreign = || {
         Error::invalid(format!(
@@ -271,40 +359,27 @@ pub fn lock(files: &Path) -> Result<Lock> {
             path.display()
         ))
     };
-    let mut made = Vec::new();
-    let undo = |made: &[PathBuf]| {
-        for dir in made.iter().rev() {
-            let _ = fs::remove_dir(dir);
-        }
-    };
-    let mut empty = 0;
     // more than once only while others take the lock or let it go
     // at this moment
     for _ in 0..64 {
         if let Some(parent) = path.parent() {
-            make(parent, &mut made).map_err(failed)?;
+            make(parent, made).map_err(failed)?;
         }
-        // made, which follows no link and takes no name that is
-        // taken; or opened, if a file has the name
-        let (mut file, new) = match lock_options().create_new(true).open(&path) {
-            Ok(file) => (file, true),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                match fs::symlink_metadata(&path) {
-                    Ok(there) if there.is_file() => {}
-                    Ok(_) => {
-                        undo(&made);
-                        return Err(foreign());
-                    }
-                    // it went at this moment
-                    Err(_) => continue,
-                }
-                match lock_options().open(&path) {
-                    Ok(file) => (file, false),
-                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                    Err(e) => return Err(failed(e)),
-                }
-            }
-            // the directory was taken away by who made it
+        match fs::symlink_metadata(path) {
+            Ok(there) if there.is_file() => {}
+            Ok(_) => return Err(foreign()),
+            Err(e) if e.kind() == ErrorKind::NotFound => match publish(path) {
+                // made, or made by another at this moment
+                Ok(_) => {}
+                // the directory was taken away by who made it
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(e) => return Err(failed(e)),
+            },
+            Err(e) => return Err(failed(e)),
+        }
+        let file = match lock_options().open(path) {
+            Ok(file) => file,
+            // it went at this moment
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err(failed(e)),
         };
@@ -313,42 +388,20 @@ pub fn lock(files: &Path) -> Result<Lock> {
             Err(TryLockError::WouldBlock) => break,
             Err(TryLockError::Error(e)) => return Err(failed(e)),
         }
-        if !named(&file, &path) {
+        if !named(&file, path) {
             continue;
         }
-        if new {
-            file.write_all(LOCK).map_err(failed)?;
-        } else {
-            let mut has = Vec::new();
-            file.seek(SeekFrom::Start(0)).map_err(failed)?;
-            // no more than tells it from a lock
-            (&file)
-                .take(LOCK.len() as u64 + 1)
-                .read_to_end(&mut has)
-                .map_err(failed)?;
-            if has.is_empty() && empty < 8 {
-                // an installer that made it at this moment has not
-                // written it yet; one that stays empty is no lock
-                empty += 1;
-                drop(file);
-                std::thread::sleep(std::time::Duration::from_millis(5));
-                continue;
-            }
-            if has != LOCK {
-                drop(file);
-                undo(&made);
-                return Err(foreign());
-            }
+        // no more of it than tells it from a lock
+        let mut has = Vec::new();
+        (&file)
+            .take(LOCK.len() as u64 + 1)
+            .read_to_end(&mut has)
+            .map_err(failed)?;
+        if has != LOCK {
+            return Err(foreign());
         }
-        return Ok(Lock {
-            file: Some(file),
-            path,
-            made,
-            after: Vec::new(),
-        });
+        return Ok(file);
     }
-    // what was made for a lock that was not taken goes
-    undo(&made);
     Err(Error::Busy(format!(
         "another installer of aildb is at work in {}: {} is locked",
         files.display(),
