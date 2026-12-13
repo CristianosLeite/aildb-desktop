@@ -50,7 +50,9 @@ jobs:
             variants: cpu vulkan cuda
           - os: ubuntu-24.04-arm
             variants: cpu vulkan
-          - os: windows-latest
+          # Visual Studio 2022: the compiler of CUDA 13.2 ends with an
+          # access violation under the one of Visual Studio 18
+          - os: windows-2022
             variants: cpu vulkan cuda
           - os: macos-latest
             variants: metal
