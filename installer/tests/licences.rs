@@ -273,10 +273,20 @@ fn the_command_asks_for_the_agreement() {
     assert!(out.len() > 100_000);
 }
 
+/// An installation that is its files in a directory that is named,
+/// and nothing of the system: on Windows the directory of the
+/// commands and the shortcut are of the user who runs the test.
+fn files_alone((env, mut asked): (Env, Asked)) -> (Env, Asked) {
+    asked.dir = asked.settings.as_ref().map(|s| s.with_file_name("files"));
+    asked.wanted.path = false;
+    asked.wanted.shortcut = false;
+    (env, asked)
+}
+
 #[test]
 fn the_texts_stay_beside_the_executables() {
     let top = tempfile::tempdir().unwrap();
-    let (env, a) = asked(top.path(), "cuda", false, Agreed::ALL);
+    let (env, a) = files_alone(asked(top.path(), "cuda", false, Agreed::ALL));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(
         std::fs::read_to_string(done.places.files.join("THIRD-PARTY")).unwrap(),
@@ -288,7 +298,7 @@ fn the_texts_stay_beside_the_executables() {
     );
     // the text of NVIDIA is of its variant alone
     let other = tempfile::tempdir().unwrap();
-    let (env, a) = asked(other.path(), "cpu", false, Agreed::ALL);
+    let (env, a) = files_alone(asked(other.path(), "cpu", false, Agreed::ALL));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(done.places.files.join("THIRD-PARTY").is_file());
     assert!(!done.places.files.join("NVIDIA-CUDA-LICENCE").exists());

@@ -433,8 +433,9 @@ without `~/.local/bin` on `PATH`, over another installation, beside
 a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after
 the removal with what it was; `detect.rs` has scripts in the place of
-`aildb` and `nvidia-smi` say what a machine has, and installs a
-variant for a card that lists none; `fetch.rs` fetches from a server
+`aildb` and `nvidia-smi` say what a machine has, and
+`detect_fallback.rs` installs a variant for a card that lists none;
+`fetch.rs` fetches from a server
 of the test, whole, after a connection that was cut, after a fetch
 that was stopped, and a file with another SHA-256; `model.rs`
 installs with a model that is fetched, kept by an installation over

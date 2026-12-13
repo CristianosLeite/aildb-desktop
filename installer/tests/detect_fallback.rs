@@ -1,0 +1,99 @@
+//! A variant for a card that has none to compute on, in whose place
+//! the one of the processor is installed.
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use aildb_installer::install::{self, Asked};
+use aildb_installer::payload::Payload;
+use aildb_installer::system::{Env, Wanted};
+use common::{CARD, PROCESSOR, aildb, payload_of};
+
+fn kept(dir: &Path, name: &str, bytes: &[u8]) -> Payload {
+    let path = dir.join(name);
+    fs::write(&path, bytes).unwrap();
+    Payload::File(path)
+}
+
+fn asked(top: &Path, variant: &str, aildb_of_it: &[u8], fallback: bool) -> (Env, Asked, PathBuf) {
+    let home = top.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let env = Env::of(&[("HOME", &home)]);
+    let asked = Asked {
+        variant: variant.to_string(),
+        payload: kept(top, "card.tar.gz", &payload_of(aildb_of_it)),
+        dir: Some(home.join("aildb")),
+        wanted: Wanted {
+            path: false,
+            shortcut: false,
+            replace: false,
+        },
+        uninstaller: None,
+        model: None,
+        settings: None,
+        stop: Default::default(),
+        agreed: aildb_installer::licences::Agreed::ALL,
+        mcp: None,
+        fallback: fallback.then(|| kept(top, "cpu.tar.gz", &payload_of(&aildb(&[PROCESSOR])))),
+    };
+    (env, asked, home.join("aildb"))
+}
+
+#[test]
+fn a_variant_that_has_no_card_here() {
+    // it lists a card: it stays
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, files) = asked(top.path(), "vulkan", &aildb(&[PROCESSOR, CARD]), true);
+    let mut said = Vec::new();
+    let done = install::install(&env, &a, &mut |s| common::part(&mut said, s)).unwrap();
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(
+        said.last().unwrap(),
+        "Asking the installed aildb for its devices"
+    );
+    assert_eq!(
+        fs::read(files.join("aildb")).unwrap(),
+        aildb(&[PROCESSOR, CARD])
+    );
+
+    // it does not start: the one of the processor is there in its
+    // place, and the manifest and a note say so
+    let top = tempfile::tempdir().unwrap();
+    let fails = b"#!/bin/sh\necho 'no libvulkan.so.1' >&2\nexit 127\n";
+    let (env, a, files) = asked(top.path(), "vulkan", fails, true);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "cpu");
+    assert_eq!(done.notes.len(), 1);
+    assert!(
+        done.notes[0].starts_with(
+            "the variant vulkan does not compute on a card here, and the one of the processor was installed: "
+        ) && done.notes[0].ends_with(": no libvulkan.so.1"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(fs::read(files.join("aildb")).unwrap(), aildb(&[PROCESSOR]));
+    assert!(
+        install::uninstall(&env, a.dir.as_deref())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(common::tree(&top.path().join("home")), []);
+
+    // with no payload of the processor it stays, and the note says
+    // what it is
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, _) = asked(top.path(), "cuda", &aildb(&[PROCESSOR]), false);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "cuda");
+    assert!(done.notes[0].starts_with("the variant cuda does not compute on a card here: "));
+
+    // the variant of the processor is asked nothing
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, _) = asked(top.path(), "cpu", b"#!/bin/sh\nexit 1\n", false);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+}
