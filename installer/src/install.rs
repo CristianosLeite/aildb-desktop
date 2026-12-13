@@ -73,12 +73,16 @@ pub struct Done {
 pub const PROCESSOR: &str = "cpu";
 
 /// The payload installed. An installation that is there already is
-/// taken away first, once the payload is known to be whole, but for
-/// a model it fetched.
+/// kept until this one is whole, and then what this one did not write
+/// again is taken away, but for a model it fetched.
 ///
-/// A variant for a card is then asked for its devices. If it does not
-/// start, or lists no card, the payload of the processor is installed
-/// in its place where one was given, and a note says why.
+/// A variant for a card is asked for its devices once its files are
+/// written. If it does not start, or lists no card, and a payload of
+/// the processor was given, what was written is taken away and that
+/// payload is installed in its place, and a note says why. Only then
+/// is the installation the one of the directory: until the variant
+/// that stays is chosen and written, an installation that was there
+/// is the one that a failure leaves.
 ///
 /// The model comes last, and an installation without it is whole: a
 /// model that cannot be fetched is a note.
@@ -103,6 +107,9 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                         fallback: None,
                         ..asked.clone()
                     };
+                    // what was there is back before the other is
+                    // written: it is what stays if that fails
+                    done.manifest.rollback()?;
                     done = write(env, &again, said)?;
                     ", and the one of the processor was installed"
                 }
@@ -117,6 +124,17 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             );
         }
     }
+    // whole: its manifest is the one of the directory now, and what
+    // the installation before it had and this one has not goes
+    let at = done.places.files.join(Manifest::NAME);
+    if done.manifest.replaces() {
+        said(Said::Part("Removing the installation that was there"));
+    }
+    if let Err(e) = done.manifest.publish(&at) {
+        return Err(undone(&mut done.manifest, e));
+    }
+    let left = done.manifest.settle(&at)?;
+    done.notes.extend(left);
     if let Some((directory, clients)) = &asked.mcp {
         said(Said::Part("Adding the MCP server to its clients"));
         let added = mcp::add(
@@ -248,6 +266,11 @@ fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> 
     crate::manifest::replace(at, format!("{all:#}\n").as_bytes()).map_err(wrote)
 }
 
+/// The files of the payload written, with what makes them found.
+/// Over another installation nothing of the other is taken away, and
+/// its manifest is still the one of the directory: `install` gives
+/// this one the name once it is to stay. One that fails takes away
+/// what it wrote.
 fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let places = system::places(env, asked.dir.as_deref())?;
     said(Said::Part("Reading the payload"));
@@ -337,19 +360,11 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         manifest.save(&at)?;
         said(Said::Part("Making the commands and the shortcut"));
         system::integrate(env, &places, asked.wanted, &mut manifest, &mut notes)?;
-        manifest.save(&at)?;
-        // whole: its manifest is the one of the directory now
-        if replaces {
-            said(Said::Part("Removing the installation that was there"));
-        }
-        manifest.publish(&at)
+        manifest.save(&at)
     };
     if let Err(e) = write() {
         return Err(undone(&mut manifest, e));
     }
-    // what the installation before it had and this one has not goes
-    // now
-    notes.extend(manifest.settle(&at)?);
     Ok(Done {
         places,
         manifest,

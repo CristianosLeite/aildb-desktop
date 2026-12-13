@@ -170,10 +170,14 @@ is taken.
 installer whether it works, whether it is the one taken, and what
 it computes on or why it does not.
 
-A variant for a card is asked again once it is installed: `aildb
-devices` of the installed executable must list a card. If it does
-not, the variant of the processor is installed in its place, where
-the installer has it, and a line says why.
+A variant for a card is asked again once its files are written:
+`aildb devices` of the executable in its place must list a card. If
+it does not, what was written is taken away and the variant of the
+processor is installed in its place, where the installer has it, and
+a line says why. An installation that was there is the one of the
+directory until the variant that stays is written: if the variant of
+the processor cannot be installed either, the installation that was
+there is as it was, and where there was none nothing is installed.
 
 The variant of CUDA has the libraries of CUDA in it and is too
 large to carry. A release has it as a file, and an installer is
@@ -332,7 +336,8 @@ file of the other that it wrote over was moved, a directory
 `.replaced-<number>-<number>` that it makes under a name nothing
 had. Each entry is in that file before what it names is written. A
 link and a line of the profile that the other made are taken as its
-own. When it is whole, its manifest takes the name `installed.json`,
+own. When it is whole, and a variant for a card has listed one, its
+manifest takes the name `installed.json`,
 which is the moment from which it is the one installed; then what
 the other wrote and it did not write again is taken away, with the
 files that were moved, but for the model the other fetched, which is

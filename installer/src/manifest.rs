@@ -343,6 +343,12 @@ impl Manifest {
         });
     }
 
+    /// Whether this installation is written over another and is not
+    /// yet the one of the directory.
+    pub fn replaces(&self) -> bool {
+        self.over.is_some()
+    }
+
     /// What the installation that is written over did when it gave
     /// the file `from` another name, if it did.
     pub fn moved_by_the_other(&self, from: &Path) -> Option<Entry> {

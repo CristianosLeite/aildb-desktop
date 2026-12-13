@@ -7,7 +7,8 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aildb_installer::install::{self, Asked};
+use aildb_installer::install::{self, Asked, Said};
+use aildb_installer::manifest::Manifest;
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
 use common::{CARD, PROCESSOR, aildb, payload_of};
@@ -96,4 +97,62 @@ fn a_variant_that_has_no_card_here() {
     let (env, a, _) = asked(top.path(), "cpu", b"#!/bin/sh\nexit 1\n", false);
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(done.notes, Vec::<String>::new());
+}
+
+/// A variant that has no card here, over an installation that was
+/// there: the one that was there stays until another is written
+/// whole, also when the one of the processor cannot be.
+#[test]
+fn what_was_installed_stays_until_a_variant_is_chosen_and_written() {
+    let top = tempfile::tempdir().unwrap();
+    let home = top.path().join("home");
+    let (env, first, files) = asked(top.path(), "cpu", &aildb(&[PROCESSOR]), false);
+    install::install(&env, &first, &mut |_| {}).unwrap();
+    let before = common::tree(&home);
+
+    // no card, and a payload of the processor that is no archive
+    let none = top.path().join("next");
+    let (_, mut next, _) = asked(&none, "vulkan", &aildb(&[PROCESSOR]), true);
+    next.dir = first.dir.clone();
+    next.fallback = Some(kept(&none, "cpu.tar.gz", b"no archive"));
+    let mut said = Vec::new();
+    let failed = install::install(&env, &next, &mut |s| common::part(&mut said, s));
+    assert!(failed.is_err());
+    assert!(said.contains(&"Asking the installed aildb for its devices".to_string()));
+    assert!(!said.contains(&"Removing the installation that was there".to_string()));
+    assert_eq!(common::tree(&home), before);
+    let manifest = Manifest::load(&files.join(Manifest::NAME)).unwrap();
+    assert_eq!(manifest.variant, "cpu");
+
+    // the variant is asked before the other installation goes: one
+    // that is ended while it is asked leaves the other to be put back
+    let (_, mut next, _) = asked(&none, "vulkan", &aildb(&[PROCESSOR, CARD]), true);
+    next.dir = first.dir.clone();
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        install::install(&env, &next, &mut |said| {
+            if said == Said::Part("Asking the installed aildb for its devices") {
+                std::panic::resume_unwind(Box::new(()));
+            }
+        })
+    }));
+    assert!(ended.is_err());
+    assert_ne!(common::tree(&home), before);
+    let (found, left) = Manifest::open(&files.join(Manifest::NAME)).unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(found.variant, "cpu");
+    assert_eq!(common::tree(&home), before);
+
+    // with a payload of the processor that is whole, that one is
+    // installed over what was there
+    let (_, mut next, _) = asked(&none, "vulkan", &aildb(&[PROCESSOR]), true);
+    next.dir = first.dir.clone();
+    let done = install::install(&env, &next, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "cpu");
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        install::uninstall(&env, first.dir.as_deref())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(common::tree(&home), []);
 }
