@@ -381,6 +381,13 @@ on in the directory it locked, also when it installs the variant of
 the processor in the place of another, and a link that leads
 elsewhere by then changes nothing.
 
+An installation that an earlier installer made through a link has a
+manifest that lists its files by the name of the link, and links to
+its commands that lead through it. An installation over it reads
+those entries by the name the directory is known by, so that they
+are its files to write over, and makes the links to the commands
+again; the removal undoes the entries as they are written.
+
 One installer is at work in a directory at a time. An installation
 and a removal hold a lock from before they read the manifest of the
 directory until they last write it, the fetch of the model included:

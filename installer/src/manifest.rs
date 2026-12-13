@@ -343,6 +343,32 @@ impl Manifest {
         });
     }
 
+    /// Every path of a file, a directory or a link among the entries
+    /// given the name that `name` gives it. An installation that was
+    /// made through a link listed its files by the name it was given
+    /// then; the directory is known by one name now, and an entry is
+    /// the same file as one that is to be written only if both have
+    /// that name. What is text in something else, the directory in
+    /// the value `Path` of Windows and the command of a client,
+    /// stays as it was written, since it is found and undone as
+    /// text.
+    pub fn named_by(&mut self, name: &dyn Fn(&Path) -> PathBuf) {
+        for entry in &mut self.entries {
+            match entry {
+                Entry::Directory(path)
+                | Entry::File(path)
+                | Entry::Link(path)
+                | Entry::Kept(path)
+                | Entry::Line { file: path, .. } => *path = name(path),
+                Entry::Moved { from, to } => {
+                    *from = name(from);
+                    *to = name(to);
+                }
+                Entry::Path(_) | Entry::Key(_) | Entry::Server { .. } => {}
+            }
+        }
+    }
+
     /// Whether this installation is written over another and is not
     /// yet the one of the directory.
     pub fn replaces(&self) -> bool {

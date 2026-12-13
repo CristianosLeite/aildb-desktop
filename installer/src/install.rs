@@ -329,8 +329,12 @@ fn write(
         // nothing of it is taken away before this one is whole,
         // and what an installation that was ended left is settled
         // first
-        let (old, left) = Manifest::open(&at)?;
+        let (mut old, left) = Manifest::open(&at)?;
         notes.extend(left);
+        // one that was installed through a link listed its files by
+        // that name: they are the files of this directory all the
+        // same, and this installation may write over them
+        old.named_by(&system::resolved_name);
         manifest.over(&old, &at);
     }
     // what is in the directory under a name that is to be written,

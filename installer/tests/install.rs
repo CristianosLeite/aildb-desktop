@@ -822,6 +822,86 @@ fn a_directory_that_is_named_by_a_link() {
     );
 }
 
+/// An installation that was made through a link before a directory
+/// was known by one name listed its files, and made its links, by
+/// the name it was given: it is installed over, by either name, as
+/// any other.
+#[test]
+fn an_installation_that_was_listed_by_the_name_of_a_link() {
+    for by_the_link in [true, false] {
+        let h = Home::new();
+        let home = h.home();
+        let real = home.join("real/aildb");
+        fs::create_dir_all(home.join("real")).unwrap();
+        std::os::unix::fs::symlink("real", home.join("alias")).unwrap();
+        let alias = home.join("alias/aildb");
+        let old = archive(&[
+            program("aildb-desktop", b"old"),
+            program("aildb", b"old"),
+            file("OLD", b"only the old one has it"),
+        ]);
+        let mut first = h.asked(&old, ALL);
+        first.dir = Some(real.clone());
+        install::install(&h.env(), &first, &mut |_| {}).unwrap();
+        // as it was written then: the manifest, the desktop entry
+        // and the links all have the name of the link
+        let (was, is) = (real.to_str().unwrap(), alias.to_str().unwrap());
+        for (path, _) in tree(&home) {
+            let path = home.join(path);
+            let kind = fs::symlink_metadata(&path).unwrap();
+            if kind.is_symlink() {
+                let to = fs::read_link(&path).unwrap();
+                if let Some(to) = to.to_str().filter(|to| to.starts_with(was)) {
+                    fs::remove_file(&path).unwrap();
+                    std::os::unix::fs::symlink(to.replace(was, is), &path).unwrap();
+                }
+            } else if kind.is_file()
+                && let Ok(text) = fs::read_to_string(&path)
+                && text.contains(was)
+            {
+                fs::write(&path, text.replace(was, is)).unwrap();
+            }
+        }
+        let listed = Manifest::load(&real.join(Manifest::NAME)).unwrap();
+        assert!(listed.entries.contains(&Entry::File(alias.join("aildb"))));
+        assert_eq!(
+            fs::read_link(home.join(".local/bin/aildb")).unwrap(),
+            alias.join("aildb")
+        );
+
+        let mut next = h.asked(&payload(), ALL);
+        next.dir = Some(if by_the_link {
+            alias.clone()
+        } else {
+            real.clone()
+        });
+        let done = install::install(&h.env(), &next, &mut |_| {}).unwrap();
+        assert_eq!(done.notes, Vec::<String>::new());
+        assert!(!real.join("OLD").exists());
+        assert!(
+            done.manifest
+                .entries
+                .contains(&Entry::File(real.join("aildb")))
+        );
+        assert_eq!(
+            fs::read_link(home.join(".local/bin/aildb")).unwrap(),
+            real.join("aildb")
+        );
+        assert!(
+            install::uninstall(&h.env(), next.dir.as_deref())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            tree(&home),
+            [
+                (PathBuf::from("alias"), "-> real".to_string()),
+                (PathBuf::from("real"), "/".to_string())
+            ]
+        );
+    }
+}
+
 /// The directories that are made for the lock of a directory are of
 /// the installation, and go with it or with its failure.
 #[test]
