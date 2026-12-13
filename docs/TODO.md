@@ -21,15 +21,14 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 
 ## Distribution
 
-- [ ] The workflow `.github/workflows/test.yml` was never run: the
-  repository has no remote.
-- [ ] The workflow `.github/workflows/release.yml` was never run
-  either: the variant of Vulkan for the processor of ARM, the
-  SDK of Vulkan and the toolkit of CUDA on the runner of
-  Windows, and `hdiutil` on those of macOS are what it assumes.
-- [ ] The installer run on Windows and on macOS: the registry, the
-  shortcut of the Start menu, the removal of a program that runs,
-  the bundle, and the window of the installer on each.
+- [ ] The installer used by a person on Windows and on macOS: the
+  workflow `release` installs each variant there without a window,
+  runs what it installed and removes it
+  ([install.md](install.md)), and nothing looked at the entry of
+  the registry, the shortcut of the Start menu, the bundle among
+  the applications, or the window of the installer on either.
+- [ ] The fetch of the variant of CUDA from a release: no release
+  of this repository has the payload yet.
 - [ ] The window of the installer used by a person on Linux: the
   dialogs of the system and the button that starts the window.
 - [ ] The installers signed, and the one of macOS notarized, with

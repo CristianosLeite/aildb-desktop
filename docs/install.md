@@ -668,6 +668,41 @@ that of CUDA in `docker.io/nvidia/cuda:13.3.1-devel-rockylinux8`:
   of the zebra; the window said its version; the removal left the
   settings and what the driver keeps, and nothing else.
 
+On 2026-12-13, at the revision `85f9345`, the two workflows ran
+for a pull request, with the engine a checkout of the default branch
+of aildb beside the sources, as they had it then:
+
+- `test` passed on `ubuntu-latest`, `windows-latest` and
+  `macos-latest`: the format, the lints and every test that the
+  system of the runner compiles.
+- `release` passed on its five runners: `ubuntu-latest` (cpu,
+  vulkan, cuda; 1 h 36 min), `ubuntu-24.04-arm` (cpu, vulkan; 14
+  min), `windows-2022` (cpu, vulkan, cuda; 1 h 46 min),
+  `macos-latest` (metal; 9 min) and `macos-15-intel` (cpu; 16 min).
+  Each built its installer with `make dist`, installed every variant
+  it has without a window, the one of CUDA from its file, ran
+  `aildb --version`, `aildb-desktop --version` and `aildb devices`
+  of what it installed, built and searched an index with the
+  variants of the processor and of Metal, and removed the
+  installation; the two of Linux also ran `make dist-check` in
+  AlmaLinux 8 and in six other images.
+- The runner of Windows needed, each found by a run that failed:
+  the archives written through the standard output, since its `tar`
+  takes `D:` for a host; a short directory for the build (`TARGET`),
+  since the build of llama.cpp for Vulkan makes paths beyond 260
+  characters; Ninja and the compiler by its name, since with the
+  projects of Visual Studio 18 the generator of shaders was
+  installed before it was configured; the linker of Visual Studio
+  named to cargo, since the `link` of the shell is found before it;
+  and Visual Studio 2022 (`windows-2022`), since the compiler of
+  CUDA 13.2 ends with an access violation under that of Visual
+  Studio 18.
+
+No runner has a graphics card: that a variant for one computes on a
+card is known for Linux x86-64 alone, from the runs above. What was
+committed after `85f9345` had not been run by the workflows when
+this was written.
+
 The payload was given as a file: no release has it, so the fetch of
 it from its address was not run but by `tests/wizard.rs`, against a
 server of the test. The installer was built without the text of the

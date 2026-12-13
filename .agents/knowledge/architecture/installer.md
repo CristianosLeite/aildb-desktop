@@ -99,19 +99,28 @@ follows was chosen on 2026-12-13 and waits for review.
   keeps the command that removes each. Rejected: writing
   `~/.codex/config.toml` or the files of Claude Code, whose formats
   are their own to change.
-- **Windows and macOS are written and not run.** The file
-  operations of macOS are tested on Linux; the module of Windows
-  was type-checked for its target. The installers are not signed:
-  Windows and macOS warn of a program they do not know.
+- **Windows and macOS are run by the workflows alone.** The tests
+  pass on the runners of both, and the workflow `release` builds
+  the installer of each, installs every variant without a window,
+  runs what it installed and removes it (2026-12-13, at `85f9345`).
+  No person used either: the registry, the shortcut, the bundle and
+  the window of the installer were not looked at. The installers
+  are not signed: Windows and macOS warn of a program they do not
+  know.
 
 ## What is not known yet
 
-- What the runners of Windows need for Vulkan and CUDA, and whether
-  the variant of Vulkan builds for the processor of ARM as it does
-  for x86-64: the workflow was never run. On Linux x86-64 it was
-  built on 2026-12-13, with `glslc` compiled from shaderc in the
-  container, since AlmaLinux 8 has no package of it, and it computed
-  on a card of NVIDIA.
+- Whether a variant for a card computes on one on Windows and on
+  the processor of ARM: the workflow builds them (2026-12-13, at
+  `85f9345`) on runners that have no card. On Linux x86-64 the
+  variant of Vulkan was built on 2026-12-13, with `glslc` compiled
+  from shaderc in the container, since AlmaLinux 8 has no package
+  of it, and it computed on a card of NVIDIA. What the runner of
+  Windows needs is in `docs/install.md`: Visual Studio 2022, since
+  the compiler of CUDA 13.2 ends with an access violation under
+  that of Visual Studio 18; Ninja; a short directory for the build;
+  and the linker of Visual Studio named, before the `link` of the
+  shell.
 - The variant of CUDA was built on Linux x86-64 on 2026-12-13 and
   computed on a card of NVIDIA, installed from its file; the fetch
   of it from a release was not run, since there is none.

@@ -16,9 +16,8 @@
 # installer, so that the workflow is tried before the tag that needs
 # it, and when it is started by hand.
 #
-# Until a run of it is seen, the toolkits of the runners are what
-# this file assumes of them: the packages of Vulkan in AlmaLinux 8,
-# the SDK of Vulkan and the toolkit of CUDA on Windows.
+# docs/install.md has the run in which each of its jobs first
+# passed, and what the runner of Windows needed for it.
 name: release
 
 on:

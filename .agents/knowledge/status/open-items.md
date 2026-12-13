@@ -15,4 +15,4 @@ in `docs/TODO.md`.
 - [ ] 2026-12-13 — The text shown for the libraries of NVIDIA, and the conditions of its agreement for distributing them ([page](../architecture/installer.md))
 - [ ] 2026-12-13 — The model that is fetched: nomic-embed-text v1.5 of 4 bits, pinned by revision and SHA-256, with its prefixes as the defaults of `gui.json` ([page](../architecture/installer.md))
 - [ ] 2026-12-13 — The MCP server added only for a directory that is named, by `claude mcp add --scope user` and `codex mcp add` ([page](../architecture/installer.md))
-- [ ] 2026-12-13 — Windows and macOS installed as written and never run; installers that are not signed; a bundle with no icon ([page](../architecture/installer.md))
+- [ ] 2026-12-13 — Windows and macOS installed by the workflow `release` alone, without a window, and used by no person; installers that are not signed; a bundle with no icon ([page](../architecture/installer.md))
