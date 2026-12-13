@@ -14,7 +14,7 @@ use serde_json::{Value as Json, json};
 use crate::VERSION;
 use crate::detect;
 use crate::fetch;
-use crate::licences::Agreed;
+use crate::licences::{self, Agreed};
 use crate::manifest::Manifest;
 use crate::mcp::{self, Client};
 use crate::model::{self, Model};
@@ -255,6 +255,16 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         manifest.save(&at)?;
         said(Said::Part("Writing the files"));
         asked.payload.unpack(&places.files, &mut manifest)?;
+        // the licences of what the executables are compiled from
+        // stay with them, as the texts this installer showed
+        manifest.file(
+            &places.files.join("THIRD-PARTY"),
+            licences::THIRD_PARTY.as_bytes(),
+        )?;
+        if asked.variant == "cuda" {
+            let text = licences::cuda().texts[0].1;
+            manifest.file(&places.files.join("NVIDIA-CUDA-LICENCE"), text.as_bytes())?;
+        }
         if let Some(installer) = &asked.uninstaller {
             let copy = places.files.join(system::executable(UNINSTALLER));
             manifest.written(&copy);

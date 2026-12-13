@@ -1,0 +1,145 @@
+# The installers of a release, for a tag v<version>: make dist on Linux
+# for both processors, on Windows and on macOS for both processors,
+# each of which builds the installer of its own system and machine
+# (tools/dist.sh), kept as artifacts of the run. Nothing is published:
+# a release and what is attached to it are made by hand, and the
+# payload of CUDA is attached under the name it was built with, which
+# the installer fetches it by. The engine is a checkout of aildb
+# beside this repository, as Cargo.toml names it.
+#
+# An installer for Linux is also run in a container without Rust, git
+# and network (make dist-check), and every installer installs without
+# a window where it was built, runs what it installed and takes it
+# away.
+#
+# It runs too for a pull request that changes what builds an
+# installer, so that the workflow is tried before the tag that needs
+# it, and when it is started by hand.
+#
+# Until a run of it is seen, the toolkits of the runners are what
+# this file assumes of them: the packages of Vulkan in AlmaLinux 8,
+# the SDK of Vulkan and the toolkit of CUDA on Windows.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - tools/dist.sh
+      - tools/dist-check.sh
+      - Containerfile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dist:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            variants: cpu vulkan cuda
+          - os: ubuntu-24.04-arm
+            variants: cpu vulkan
+          - os: windows-latest
+            variants: cpu vulkan cuda
+          - os: macos-latest
+            variants: metal
+          - os: macos-15-intel
+            variants: cpu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+        working-directory: aildb-desktop
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: aildb-desktop
+      - uses: actions/checkout@v5
+        with:
+          repository: CristianosLeite/aildb
+          path: aildb
+      - run: rustup toolchain install stable --profile minimal
+      # the SDK of Vulkan, whose installer answers its own questions
+      - if: runner.os == 'Windows'
+        run: |
+          curl -sL --fail --retry 3 -o "$RUNNER_TEMP/vulkan-sdk.exe" \
+            https://sdk.lunarg.com/sdk/download/latest/windows/vulkan_sdk.exe
+          "$RUNNER_TEMP/vulkan-sdk.exe" --root 'C:\VulkanSDK' --accept-licenses \
+            --default-answer --confirm-command install
+          echo 'VULKAN_SDK=C:\VulkanSDK' >> "$GITHUB_ENV"
+          echo 'C:\VulkanSDK\Bin' >> "$GITHUB_PATH"
+      # the toolkit of CUDA, which names itself by CUDA_PATH
+      - if: runner.os == 'Windows'
+        uses: Jimver/cuda-toolkit@v0.2.36
+      - run: REV="$GITHUB_SHA" VARIANTS="${{ matrix.variants }}" make dist
+      # in the oldest system the executables are built for, and in
+      # others
+      - if: runner.os == 'Linux'
+        run: |
+          make dist-check
+          for image in debian:11-slim ubuntu:20.04 ubuntu:22.04 rockylinux:9 debian:12-slim fedora:latest; do
+            IMAGE=docker.io/library/$image make dist-check
+          done
+      # the installer where it was built, for a user whose
+      # directories are those of the runner: each variant it carries
+      # installed without a window, the command it installed, and the
+      # removal
+      - run: |
+          case "$RUNNER_OS" in
+            Linux)
+              mkdir "$RUNNER_TEMP/i" && tar -xzf build/dist/aildb-installer-*.tar.gz -C "$RUNNER_TEMP/i"
+              installer=$(ls "$RUNNER_TEMP"/i/*/aildb-installer)
+              files=$HOME/.local/share/aildb ;;
+            Windows)
+              installer=$(ls build/dist/aildb-installer-*.exe)
+              files=$LOCALAPPDATA/Programs/aildb ;;
+            macOS)
+              hdiutil attach build/dist/aildb-installer-*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+              installer="$RUNNER_TEMP/dmg/Install aildb.app/Contents/MacOS/aildb-installer"
+              files=$HOME/Applications/aildb.app/Contents/MacOS ;;
+          esac
+          "$installer" --version
+          "$installer" --detect
+          printf '%s\n' '{"name":"east","vector":[1,0,0]}' \
+            '{"name":"north","vector":[0,1,0]}' '{"name":"up","vector":[0,0,1]}' > "$RUNNER_TEMP/records.jsonl"
+          for variant in ${{ matrix.variants }}; do
+            # the payload of CUDA is fetched from a release, which
+            # there is none of yet: it is given as the file it is
+            payload=
+            [ "$variant" = cuda ] && payload="--payload $(ls build/dist/aildb-payload-*-cuda.tar.gz)"
+            "$installer" --silent --accept-licences --variant "$variant" $payload --no-model
+            cat "$files/BUILD"
+            "$files/aildb" --version
+            "$files/aildb-desktop" --version
+            # a runner has no card: a variant for one says so by its
+            # devices or does not start, and neither fails the run
+            "$files/aildb" devices || true
+            if [ "$variant" != cuda ] && [ "$variant" != vulkan ]; then
+              rm -f "$RUNNER_TEMP/i.aildb"
+              "$files/aildb" build "$RUNNER_TEMP/i.aildb" -r "$RUNNER_TEMP/records.jsonl" --int8
+              "$files/aildb" search "$RUNNER_TEMP/i.aildb" -x 0.1,0.9,0.2 -k 2 | tee got
+              grep -q '"score":0.970495,"name":"north"' got
+            fi
+            "$files/aildb-installer" --uninstall --silent
+            # on Windows the directory goes once the uninstaller ends
+            [ "$RUNNER_OS" = Windows ] || [ ! -e "$files" ]
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aildb-installer-${{ matrix.os }}
+          path: |
+            aildb-desktop/build/dist/aildb-installer-*
+            aildb-desktop/build/dist/aildb-payload-*
+          if-no-files-found: error

@@ -116,12 +116,23 @@ fn third_party() -> String {
     );
     let cargo = std::env::var_os("CARGO").expect("cargo sets CARGO");
     let target = std::env::var("TARGET").expect("cargo sets TARGET");
-    let ran = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--locked", "--offline"])
-        .args(["--filter-platform", &target])
-        .current_dir(top)
-        .output()
-        .expect("cargo metadata is run");
+    // without the network where the crates are there already, as on
+    // a machine that builds and tests; a build that begins with
+    // nothing has only the crates of its own system, and the list
+    // is of the sources of them all
+    let metadata = |offline: bool| {
+        Command::new(&cargo)
+            .args(["metadata", "--format-version", "1", "--locked"])
+            .args(offline.then_some("--offline"))
+            .args(["--filter-platform", &target])
+            .current_dir(top)
+            .output()
+            .expect("cargo metadata is run")
+    };
+    let mut ran = metadata(true);
+    if !ran.status.success() {
+        ran = metadata(false);
+    }
     assert!(
         ran.status.success(),
         "cargo metadata: {}",

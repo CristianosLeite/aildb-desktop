@@ -110,6 +110,7 @@ fn an_installation_and_its_removal() {
             ".local/share/aildb/BUILD",
             ".local/share/aildb/LICENSE",
             ".local/share/aildb/NOTICE",
+            ".local/share/aildb/THIRD-PARTY",
             ".local/share/aildb/aildb",
             ".local/share/aildb/aildb-desktop",
             ".local/share/aildb/aildb-installer",
@@ -228,6 +229,7 @@ fn only_the_files() {
             "aildb/BUILD",
             "aildb/LICENSE",
             "aildb/NOTICE",
+            "aildb/THIRD-PARTY",
             "aildb/aildb",
             "aildb/aildb-desktop",
             "aildb/installed.json"

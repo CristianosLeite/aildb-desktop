@@ -330,6 +330,65 @@ are those of aildb: 2 for arguments that are not those of the
 command, 3 for a payload or a manifest that is not valid, or
 nothing installed, and 4 when the system refused something.
 
+## How the installers are built
+
+`make dist` runs `tools/dist.sh`. The sources of this repository at
+`REV` (the tag `v<version>` if there is one, `HEAD` otherwise) and
+those of aildb (`AILDB`, `../aildb`, at `AILDB_REV`, `HEAD`) are
+taken out of git into `build/dist/src`, side by side. For each
+variant of `VARIANTS` the window and the command are built with the
+features of the variant, both from this workspace, so that llama.cpp
+is compiled once for the two and they are of one `Cargo.lock`, and
+packed with `LICENSE`, `NOTICE` and `BUILD`, which says the versions,
+the revisions and how it was built. Then the installer is built with
+`AILDB_PAYLOAD_DIR` naming those archives, which `installer/build.rs`
+puts into it.
+
+| System | `VARIANTS` unless named | The installer |
+|---|---|---|
+| Linux | `cpu vulkan` | `aildb-installer-<version>-<machine>-linux.tar.gz`: the executable, `LICENSE`, `NOTICE` |
+| Windows | `cpu vulkan` | `aildb-installer-<version>-<machine>-windows.exe` |
+| macOS, a processor of Apple | `metal` | `aildb-installer-<version>-aarch64-macos.dmg`: `Install aildb.app` |
+| macOS, a processor of Intel | `cpu` | `aildb-installer-<version>-x86_64-macos.dmg` |
+
+Each has a `.sha256` beside it. The variant `cuda` is built when it
+is named. Its payload is not in the installer:
+`aildb-payload-<version>-<machine>-<system>-cuda.tar.gz` is written
+beside it, and the installer is compiled with its address in
+`RELEASE_URL` (the files of the release `v<version>` of this
+repository on GitHub, unless it is named), its size and its SHA-256.
+`CUDA_LICENCE` names the file of the agreement of NVIDIA that the
+installer shows. On Windows the libraries of CUDA that the
+executables load are packed beside them.
+
+On Linux everything is built in a container, `Containerfile`, by
+podman or docker: AlmaLinux 8, whose C library is of the version
+2.28, with the C++ library linked in (`static-stdcxx`), as the
+archive of aildb is. For Vulkan the headers and the loader are those
+of that system; the compiler of shaders, `glslc`, is in none of its
+repositories, so a stage builds it from the sources of shaderc at a
+tag and installs the headers of SPIR-V that shaderc names, which
+llama.cpp asks for. For CUDA the first stage is an image that has
+its toolkit (`CUDA_BASE`). `NATIVE=1`, and every other system, builds
+with the cargo and the toolkits of the machine.
+
+`make dist-check [MODEL=FILE] [IMAGE=...]` runs
+`tools/dist-check.sh`: the installer for Linux in a container
+without Rust, git and network, AlmaLinux 8 unless another is named.
+It refuses without the agreement and leaves the home empty,
+installs the variant of the processor, runs the command and the
+window it installed by their links, builds an index and searches it
+with the score that is expected, removes the installation and
+finds the home empty. With a model file it also indexes a directory
+and searches it in words.
+
+`.github/workflows/release.yml` runs `make dist` on the five runners
+that the workflow of aildb has, with `cuda` on Linux x86-64 and on
+Windows, runs `make dist-check` on Linux in seven systems, and on
+each runner installs every variant without a window, runs what was
+installed and removes it. It keeps the installers as artifacts and
+publishes nothing.
+
 ## What was checked
 
 `installer/tests/payload.rs` unpacks a payload and has archives
@@ -390,3 +449,31 @@ of the systems alone, since the crate of TLS compiles C that this
 machine has no compiler of Windows for. No test writes into the
 registry of the machine that runs it: an installation and its
 removal on Windows are for the job of the release workflow.
+
+On 2026-12-13, on Linux x86-64 (a Core i7-12700H, docker), at the
+revision that adds `tools/dist.sh`, with the engine at `05f48e6`:
+
+- `VARIANTS="cpu vulkan" make dist` built the executables of both
+  variants and the installer in the container and wrote
+  `aildb-installer-0.1.0-x86_64-linux.tar.gz`, 53964143 bytes. The
+  command is 10364560 bytes for the processor and 44433792 for
+  Vulkan, the window 24969728 and 59038456, and the installer with
+  both payloads in it 68560680.
+- `make dist-check` passed in AlmaLinux 8: the installer refused
+  without the agreement, installed, the command and the window said
+  their versions by their links, the index of three records was
+  searched with the score 0.970495, and after the removal the home
+  was empty.
+- On the machine itself, which has a GeForce RTX 3050 beside the
+  card of its processor, `--detect` of that installer said that
+  Vulkan works and took it. `--silent --accept-licences`, for a home
+  that was empty, installed the variant of Vulkan, fetched the
+  model, 84106624 bytes, and named it in `gui.json`. The installed
+  command listed both cards, indexed three files with `--device
+  gpu` and found the one of the zebra by `an animal with stripes`.
+  The removal left the settings, and what the drivers of the cards
+  keep under `.cache`, and nothing else.
+
+The variant of CUDA was not built: the image with its toolkit does
+not fit on the disk of that machine. The window of the installer was
+not opened, and neither was the window it installed.

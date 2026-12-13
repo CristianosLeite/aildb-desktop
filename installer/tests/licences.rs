@@ -269,3 +269,24 @@ fn the_command_asks_for_the_agreement() {
     assert_eq!(out, licences::all());
     assert!(out.len() > 100_000);
 }
+
+#[test]
+fn the_texts_stay_beside_the_executables() {
+    let top = tempfile::tempdir().unwrap();
+    let (env, a) = asked(top.path(), "cuda", false, Agreed::ALL);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(done.places.files.join("THIRD-PARTY")).unwrap(),
+        licences::THIRD_PARTY
+    );
+    assert_eq!(
+        std::fs::read_to_string(done.places.files.join("NVIDIA-CUDA-LICENCE")).unwrap(),
+        licences::cuda().texts[0].1
+    );
+    // the text of NVIDIA is of its variant alone
+    let other = tempfile::tempdir().unwrap();
+    let (env, a) = asked(other.path(), "cpu", false, Agreed::ALL);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.places.files.join("THIRD-PARTY").is_file());
+    assert!(!done.places.files.join("NVIDIA-CUDA-LICENCE").exists());
+}

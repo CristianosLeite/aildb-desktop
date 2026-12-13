@@ -14,6 +14,14 @@
 # make shots [DIR=build/shots]
 #                  every view, and every step of the installer, drawn
 #                  without a display and written as a PNG file
+# make dist [VARIANTS="cpu vulkan"] [REV=...] [NATIVE=1]
+#                  the installer of a release for this system and
+#                  machine, in build/dist, with the variants in it
+#                  (tools/dist.sh); on Linux in a container
+# make dist-check [MODEL=FILE] [IMAGE=...]
+#                  that installer in a container without Rust, git
+#                  and network: an installation, the commands it
+#                  installed and its removal (tools/dist-check.sh)
 CARGO ?= cargo
 DIR ?= build/shots
 TESTING = --features fake-embedder
@@ -37,4 +45,10 @@ shots:
 	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test $(TESTING) --test window
 	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test -p aildb-installer --test window
 
-.PHONY: all test shots
+.PHONY: all test shots dist dist-check
+
+dist:
+	sh tools/dist.sh
+
+dist-check:
+	sh tools/dist-check.sh
