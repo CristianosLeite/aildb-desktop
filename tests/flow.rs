@@ -199,7 +199,7 @@ fn a_directory_indexed_searched_and_browsed() {
     // the server is the command aildb, not this executable: the one
     // beside it, or the name alone, as here, where none is
     assert_eq!(work::engine(), Path::new("aildb"));
-    assert!(exports[0].1.contains(" -- \"aildb\" mcp -d "));
+    assert!(exports[0].1.contains(" -- aildb mcp -d "));
     let named = work::export(&dir, Path::new("/opt/aildb/aildb"));
     assert!(named[1].1.contains("command = \"/opt/aildb/aildb\""));
     assert_eq!(app.copied, Some(0));
@@ -417,4 +417,80 @@ fn a_build_opens_the_file_it_wrote() {
     assert!(a.is_file() && !b.exists());
     assert_eq!(app.target(), Some(a.as_path()));
     assert!(matches!(app.status, Status::Done(_)));
+}
+
+/// The line for Claude Code is one that a shell reads: each path is
+/// one argument, and the program that is started gets it as it is.
+#[test]
+fn the_line_for_a_shell_gives_each_path_as_it_is() {
+    use work::shell_argument;
+    assert_eq!(
+        shell_argument("/opt/aildb/aildb", false),
+        "/opt/aildb/aildb"
+    );
+    assert_eq!(
+        shell_argument("/a b/it's $HOME", false),
+        r"'/a b/it'\''s $HOME'"
+    );
+    assert_eq!(shell_argument("", false), "''");
+    // a path of Windows keeps its backslashes, single
+    assert_eq!(
+        shell_argument(r"C:\Users\RUNNER~1\aildb.exe", true),
+        r"C:\Users\RUNNER~1\aildb.exe"
+    );
+    assert_eq!(
+        shell_argument(r"C:\Program Files\aildb\aildb.exe", true),
+        r#""C:\Program Files\aildb\aildb.exe""#
+    );
+    let line = &work::export(Path::new(r"C:\work dir"), Path::new(r"C:\a\aildb.exe"))[0].1;
+    if cfg!(windows) {
+        assert_eq!(
+            line,
+            r#"claude mcp add aildb -- C:\a\aildb.exe mcp -s "C:\work dir""#
+        );
+    }
+}
+
+/// A shell of POSIX is given the arguments and prints what a program
+/// would get.
+#[cfg(unix)]
+#[test]
+fn a_shell_reads_the_arguments_back() {
+    for path in [
+        "/opt/aildb/aildb",
+        "/a b/c",
+        "/it's/a \"quote\"",
+        "/$HOME/`x`/\\n/*?[",
+        "~/x",
+        "-d",
+    ] {
+        let script = format!("printf '%s' {}", work::shell_argument(path, false));
+        let out = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), path, "{script}");
+    }
+}
+
+/// PowerShell is given the arguments and prints what it read.
+#[cfg(windows)]
+#[test]
+fn powershell_reads_the_arguments_back() {
+    for path in [
+        r"C:\Users\RUNNER~1\AppData\aildb.exe",
+        r"C:\Program Files\aildb\aildb.exe",
+        r"D:\a\work dir",
+    ] {
+        let script = format!("Write-Output {}", work::shell_argument(path, true));
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().trim_end(),
+            path,
+            "{script}"
+        );
+    }
 }

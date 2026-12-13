@@ -489,6 +489,32 @@ pub fn engine() -> PathBuf {
     }
 }
 
+/// A path as one argument of a command line that is typed: as it is
+/// where no character of it means something to a shell, and in
+/// quotes otherwise. For a shell of POSIX those are single quotes,
+/// in which nothing is special but the quote itself. For Windows
+/// they are double quotes, which the command prompt and PowerShell
+/// both read, and in which a `\` is itself: a path of Windows has no
+/// double quote in it.
+pub fn shell_argument(text: &str, windows: bool) -> String {
+    let plain = |c: char| {
+        c.is_ascii_alphanumeric()
+            || "_-.:/".contains(c)
+            || if windows {
+                "\\~".contains(c)
+            } else {
+                "@%+=,".contains(c)
+            }
+    };
+    if !text.is_empty() && text.chars().all(plain) {
+        text.to_string()
+    } else if windows {
+        format!("\"{text}\"")
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
 /// How the MCP server of a target is added to a client: a title and
 /// the text to copy, for each client.
 pub fn export(target: &Path, executable: &Path) -> Vec<(&'static str, String)> {
@@ -498,11 +524,12 @@ pub fn export(target: &Path, executable: &Path) -> Vec<(&'static str, String)> {
     let quoted = |s: &str| serde_json::Value::from(s).to_string();
     vec![
         (
+            // a line for a shell, which is not read as JSON is
             "Claude Code",
             format!(
                 "claude mcp add aildb -- {} mcp {flag} {}",
-                quoted(&exe),
-                quoted(&path)
+                shell_argument(&exe, cfg!(windows)),
+                shell_argument(&path, cfg!(windows))
             ),
         ),
         (

@@ -103,7 +103,12 @@ groups. The built file becomes the active target.
 **MCP.** Ready-to-copy cards for connecting AI clients to the active
 target via `aildb mcp`: Claude Code, Codex (`~/.codex/config.toml`),
 and JSON (`mcpServers`), each with a `Copy` icon button that confirms
-with a check icon once copied. The command named is `aildb`: the
+with a check icon once copied. The line for Claude Code is one for
+a shell: a path that has a space or another character a shell reads
+is in single quotes for a shell of POSIX, and on Windows in double
+quotes, which the command prompt and PowerShell both read, with its
+backslashes as they are. The other two are text of TOML and of JSON.
+The command named is `aildb`: the
 executable of that name beside `aildb-desktop` if present, otherwise
 the name alone. This executable is not a server.
 
