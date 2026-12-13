@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use aildb_desktop::settings::{RECENT, Settings, Tab};
+use aildb_desktop::settings::{Model, RECENT, Settings, Tab};
+use aildb_desktop::work::Indexing;
 
 #[test]
 fn settings_read_back() {
@@ -17,6 +18,11 @@ fn settings_read_back() {
     s.open(Path::new("/data/ação"));
     s.open(Path::new("/data/b.aildb"));
     s.pin(Path::new("/data/ação"));
+    s.model = Some(Model {
+        file: PathBuf::from("/models/m.gguf"),
+        document_prefix: "search_document: ".to_string(),
+        query_prefix: "search_query: ".to_string(),
+    });
     s.save(&file).unwrap();
     assert_eq!(Settings::load(&file), s);
     assert!(!file.with_extension("json.tmp").exists());
@@ -70,4 +76,32 @@ fn recent_and_pinned_targets() {
     s.remove(&path(0));
     assert_eq!(s.selected, None);
     assert!(!s.targets.iter().any(|t| t.path == path(0)));
+}
+
+/// The model of the settings is what the inputs of a directory
+/// without an index begin with, while its file is there.
+#[test]
+fn the_model_of_a_new_index() {
+    let top = tempfile::tempdir().unwrap();
+    let file = top.path().join("m.gguf");
+    let model = Model {
+        file: file.clone(),
+        document_prefix: "d: ".to_string(),
+        query_prefix: "q: ".to_string(),
+    };
+    let none = Indexing::of(top.path(), None);
+    assert_eq!(
+        (none.model.as_str(), none.document_prefix.as_str()),
+        ("", "")
+    );
+    // a file that is gone is not named
+    assert_eq!(Indexing::of(top.path(), Some(&model)), none);
+    std::fs::write(&file, b"a model").unwrap();
+    let with = Indexing::of(top.path(), Some(&model));
+    assert_eq!(with.model, file.to_str().unwrap());
+    assert_eq!(
+        (with.document_prefix.as_str(), with.query_prefix.as_str()),
+        ("d: ", "q: ")
+    );
+    assert!(with.store && with.groups);
 }

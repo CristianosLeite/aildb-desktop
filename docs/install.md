@@ -55,11 +55,49 @@ devices` of the installed executable must list a card. If it does
 not, the variant of the processor is installed in its place, where
 the installer has it, and a line says why.
 
+The variant of CUDA has the libraries of CUDA in it and is too
+large to carry. A release has it as a file, and an installer is
+built with its address, its SHA-256 and its size (`AILDB_CUDA_URL`,
+`AILDB_CUDA_SHA256`, `AILDB_CUDA_BYTES`); it then offers `cuda` and
+fetches the file into the directory of temporary files when that
+variant is taken. Built without them it offers no `cuda`, and the
+file is named by `--payload FILE --variant cuda`.
+
+## The model
+
+aildb computes embeddings with a model file of GGUF, and the window
+asks for one before it indexes. The installer fetches
+nomic-embed-text v1.5 as a file of 4 bits,
+`nomic-embed-text-v1.5.Q4_K_M.gguf`, 84106624 bytes, from the
+repository of its authors at the revision
+`0188c9bf409793f810680a5a431e7b899c46104c`, into the directory
+`models` of the installation. The file is taken only if its SHA-256
+is `d4e388894e09cf3816e8b0896d81d265b55e7a9fff9ab03fe8bf4ef5e11295ac`.
+
+It is written as `<name>.part` and takes its name once it is whole
+and its SHA-256 is that one. A fetch that was interrupted goes on
+from the bytes that are there, by a request for the rest; a server
+that answers with the whole file has it written anew. A file that
+is there with that SHA-256 is not fetched.
+
+The model is then named in the settings of the window, `gui.json`,
+with the prefixes it asks for, `search_document: ` and
+`search_query: `, so that the index of a directory that has none
+begins with them (`docs/desktop.md`). `--model FILE` names a file
+that is on the disk in its place: it stays where it is, and its
+prefixes are written only if its name begins with
+`nomic-embed-text`. `--no-model` leaves the settings as they are.
+
+An installation is whole without the model. If it cannot be
+fetched, the installer says so in a line and what it did stays; the
+window then asks for a model as it did.
+
 ## On Linux
 
 | What | Where |
 |---|---|
 | The files of the payload, the installer itself as `aildb-installer`, and `installed.json` | `$XDG_DATA_HOME/aildb`, or `~/.local/share/aildb` |
+| The model | `models` in that directory |
 | Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
 | The desktop entry `aildb-desktop.desktop` | `applications` of `$XDG_DATA_HOME` |
 | Its icon `aildb-desktop.svg` | `icons/hicolor/scalable/apps` of `$XDG_DATA_HOME` |
@@ -90,14 +128,19 @@ name is free. The desktop entry has an action `Uninstall aildb`
 that runs it.
 
 An installation over another takes the other away by its manifest
-first, once the new payload was read whole. An installation that
-fails takes away what it wrote.
+first, once the new payload was read whole, but for the model it
+fetched, which is the same for every version and goes on to the
+next manifest. An installation that fails takes away what it wrote.
+
+The settings of the window are the user's: they are in no manifest
+and stay when the installation is taken away. A model they name
+that is gone is not given to a new index.
 
 ## Without a window
 
 ```
 aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
-                [--no-path] [--no-shortcut] [--replace]
+                [--no-path] [--no-shortcut] [--replace] [--no-model | --model FILE]
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
 aildb-installer --version
@@ -128,6 +171,12 @@ a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after
 the removal with what it was; `detect.rs` has scripts in the place of
 `aildb` and `nvidia-smi` say what a machine has, and installs a
-variant for a card that lists none; `command.rs` starts the
-executable.
+variant for a card that lists none; `fetch.rs` fetches from a server
+of the test, whole, after a connection that was cut, after a fetch
+that was stopped, and a file with another SHA-256; `model.rs`
+installs with a model that is fetched, kept by an installation over
+it, not there, and on the disk; `command.rs` starts the executable.
+
+On 2026-12-13 the file of the model was fetched from its address
+with curl: 84106624 bytes with the SHA-256 that is expected.
 The tests of an installation run on Linux alone.

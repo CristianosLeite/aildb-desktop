@@ -49,6 +49,16 @@ impl Tab {
     }
 }
 
+/// The model that the index of a directory is given when it has none
+/// yet: its file and the prefixes it asks for. The installer of
+/// aildb writes it for the model it fetched.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Model {
+    pub file: PathBuf,
+    pub document_prefix: String,
+    pub query_prefix: String,
+}
+
 /// The most targets that are kept without a pin.
 pub const RECENT: usize = 12;
 
@@ -60,6 +70,8 @@ pub struct Settings {
     pub targets: Vec<Target>,
     /// The target that was open.
     pub selected: Option<PathBuf>,
+    /// The model of a new index, where one was chosen.
+    pub model: Option<Model>,
 }
 
 impl Settings {
@@ -107,6 +119,17 @@ impl Settings {
             tab: Tab::from_name(v["tab"].as_str().unwrap_or("")),
             targets,
             selected: v["selected"].as_str().map(PathBuf::from),
+            model: v["model"]["file"].as_str().map(|file| Model {
+                file: PathBuf::from(file),
+                document_prefix: v["model"]["document_prefix"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string(),
+                query_prefix: v["model"]["query_prefix"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string(),
+            }),
         }
     }
 
@@ -123,6 +146,11 @@ impl Settings {
             "tab": self.tab.name(),
             "targets": targets,
             "selected": self.selected.as_ref().and_then(|p| p.to_str()),
+            "model": self.model.as_ref().and_then(|m| Some(json!({
+                "file": m.file.to_str()?,
+                "document_prefix": m.document_prefix,
+                "query_prefix": m.query_prefix,
+            }))),
         });
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;

@@ -12,6 +12,7 @@ use aildb::error::{Error, Result};
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
+use crate::fetch::Remote;
 use crate::manifest::Manifest;
 
 include!(concat!(env!("OUT_DIR"), "/carried.rs"));
@@ -19,6 +20,30 @@ include!(concat!(env!("OUT_DIR"), "/carried.rs"));
 /// The names of the variants that are in this executable.
 pub fn carried() -> Vec<&'static str> {
     CARRIED.iter().map(|(name, _)| *name).collect()
+}
+
+/// The payload of CUDA, which is too large to carry: where a release
+/// has it, with its SHA-256 and its size, as the build of the
+/// installer was told them (`AILDB_CUDA_URL`, `AILDB_CUDA_SHA256`,
+/// `AILDB_CUDA_BYTES`). An installer built without them knows none.
+pub fn cuda() -> Option<Remote> {
+    let url = option_env!("AILDB_CUDA_URL").filter(|v| !v.is_empty())?;
+    let sha256 = option_env!("AILDB_CUDA_SHA256").filter(|v| !v.is_empty())?;
+    let bytes = option_env!("AILDB_CUDA_BYTES").and_then(|v| v.parse().ok());
+    Some(Remote {
+        url: url.to_string(),
+        sha256: sha256.to_ascii_lowercase(),
+        bytes: bytes.unwrap_or(0),
+    })
+}
+
+/// The variants this installer has or can fetch.
+pub fn offered() -> Vec<&'static str> {
+    let mut all = carried();
+    if cuda().is_some() {
+        all.push("cuda");
+    }
+    all
 }
 
 /// Where the bytes of a payload are.

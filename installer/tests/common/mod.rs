@@ -2,8 +2,12 @@
 //! listed whole.
 #![allow(dead_code)]
 
-use std::io::Write;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use aildb_installer::install::Said;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -117,4 +121,100 @@ pub fn tree(top: &Path) -> Vec<(PathBuf, String)> {
     let mut all = Vec::new();
     walk(top, top, &mut all);
     all
+}
+
+/// The name of a part of an installation kept, and nothing else it
+/// says.
+pub fn part(parts: &mut Vec<String>, said: Said) {
+    if let Said::Part(name) = said {
+        parts.push(name.to_string());
+    }
+}
+
+/// The SHA-256 of these bytes.
+pub fn sha256(bytes: &[u8]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("bytes");
+    std::fs::write(&file, bytes).unwrap();
+    aildb::embed::file_sha256(&file).unwrap()
+}
+
+/// How a server of a test answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The file, or the part of it that is asked for.
+    File,
+    /// So many bytes of what is asked for, and then the connection
+    /// is closed.
+    Cut(usize),
+    /// The whole file, whatever part is asked for.
+    Whole,
+    /// No such file.
+    Missing,
+}
+
+/// What `serve` gives: the address, the requests and the answer.
+pub type Served = (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Answer>>);
+
+/// A server of one file on this machine. It returns its address and
+/// the `Range` of each request it got, empty for one without. What
+/// it answers can be changed between two requests.
+pub fn serve(body: Vec<u8>, answer: Answer) -> Served {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/file", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let answer = Arc::new(Mutex::new(answer));
+    let (seen, how) = (asked.clone(), answer.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                if stream.read(&mut byte).unwrap_or(0) == 0 {
+                    break;
+                }
+                request.push(byte[0]);
+            }
+            let request = String::from_utf8_lossy(&request).to_ascii_lowercase();
+            let range = request
+                .lines()
+                .find_map(|l| l.strip_prefix("range: bytes="))
+                .unwrap_or("")
+                .to_string();
+            seen.lock().unwrap().push(range.clone());
+            let how = *how.lock().unwrap();
+            let from: usize = range.trim_end_matches('-').parse().unwrap_or(0);
+            let head = |status: &str, length: usize, more: &str| {
+                format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {length}\r\n{more}Connection: close\r\n\r\n"
+                )
+            };
+            let (head, sent) = match how {
+                Answer::Missing => (head("404 Not Found", 0, ""), &body[..0]),
+                Answer::Whole => (head("200 OK", body.len(), ""), &body[..]),
+                _ if from > body.len() => (head("416 Range Not Satisfiable", 0, ""), &body[..0]),
+                _ if range.is_empty() => (head("200 OK", body.len(), ""), &body[..]),
+                _ => (
+                    head(
+                        "206 Partial Content",
+                        body.len() - from,
+                        &format!(
+                            "Content-Range: bytes {from}-{}/{}\r\n",
+                            body.len() - 1,
+                            body.len()
+                        ),
+                    ),
+                    &body[from..],
+                ),
+            };
+            let sent = match how {
+                Answer::Cut(n) => &sent[..n.min(sent.len())],
+                _ => sent,
+            };
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(sent);
+        }
+    });
+    (url, asked, answer)
 }

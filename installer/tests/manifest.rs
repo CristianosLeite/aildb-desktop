@@ -17,6 +17,7 @@ fn a_manifest_read_back() {
             Entry::Directory(p("d")),
             Entry::File(p("d/f")),
             Entry::Link(p("l")),
+            Entry::Kept(p("d/model")),
             Entry::Line {
                 file: p(".profile"),
                 text: "export A=\"b\" # c".to_string(),
@@ -131,4 +132,38 @@ fn a_link_and_a_file_that_was_in_the_way() {
     assert!(manifest.undo().is_empty());
     assert_eq!(fs::read(p("aildb")).unwrap(), b"newer");
     assert_eq!(fs::read(p("aildb.before")).unwrap(), b"theirs");
+}
+
+/// An installation over another keeps what is the same for both, and
+/// the directories that are still there go on to the next manifest.
+#[test]
+fn what_an_installation_over_another_keeps() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&p("files/aildb"), b"old").unwrap();
+    manifest.directory(&p("files/models")).unwrap();
+    manifest.kept(&p("files/models/m.gguf")).unwrap();
+    fs::write(p("files/models/m.gguf"), b"a model").unwrap();
+    manifest.file(&p("other/shortcut"), b"x").unwrap();
+
+    let (left, carried) = manifest.replace();
+    assert!(left.is_empty());
+    assert!(!p("files/aildb").exists() && !p("other").exists());
+    assert_eq!(fs::read(p("files/models/m.gguf")).unwrap(), b"a model");
+    assert_eq!(
+        carried,
+        [
+            Entry::Directory(p("files")),
+            Entry::Directory(p("files/models")),
+            Entry::Kept(p("files/models/m.gguf")),
+        ]
+    );
+    // the next manifest takes them away with what it adds
+    let next = Manifest {
+        entries: carried,
+        ..Manifest::new("2", "cpu")
+    };
+    assert!(next.undo().is_empty());
+    assert_eq!(fs::read_dir(top.path()).unwrap().count(), 0);
 }

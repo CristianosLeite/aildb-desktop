@@ -59,6 +59,9 @@ impl Home {
             wanted,
             uninstaller: Some(installer),
             fallback: None,
+            model: None,
+            settings: None,
+            stop: Default::default(),
         }
     }
 }
@@ -80,7 +83,7 @@ fn an_installation_and_its_removal() {
 
     let mut said = Vec::new();
     let done = install::install(&h.env(), &h.asked(&payload(), ALL), &mut |s| {
-        said.push(s.to_string())
+        common::part(&mut said, s)
     })
     .unwrap();
     assert_eq!(done.notes, Vec::<String>::new());
@@ -287,7 +290,7 @@ fn an_installation_over_another() {
     let mut said = Vec::new();
     let mut asked = h.asked(&payload(), ALL);
     asked.variant = "vulkan".to_string();
-    let done = install::install(&h.env(), &asked, &mut |s| said.push(s.to_string())).unwrap();
+    let done = install::install(&h.env(), &asked, &mut |s| common::part(&mut said, s)).unwrap();
     assert!(said.contains(&"Removing the installation that was there".to_string()));
     assert_eq!(done.manifest.variant, "vulkan");
     assert!(!files.join("OLD").exists());

@@ -42,8 +42,8 @@ input. Each source shows a folder or database icon, opens on click,
 pins to the top via its pin icon, and leaves the list via its close
 icon, which removes nothing from disk.
 
-The source list, the active source, and the theme are kept in
-`gui.json`:
+The source list, the active source, the theme and the model of a
+new index are kept in `gui.json`:
 
 | System | File |
 |---|---|
@@ -54,6 +54,13 @@ The source list, the active source, and the theme are kept in
 The pinned targets are kept, and the twelve others that were opened
 last. A file that is not what the window wrote is taken for a first
 run. It is written by a file beside it that takes its name.
+
+`model` in it is a file of GGUF with its `document_prefix` and its
+`query_prefix`. The window has no input for it: the installer of
+aildb writes it for the model it fetched (`docs/install.md`). The
+inputs of the Index view begin with it for a directory that has no
+index yet, while the file is there; a directory that has an index
+shows what the index has.
 
 ## The views
 

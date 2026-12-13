@@ -19,9 +19,15 @@ path = "src/main.rs"
 # the error and the exit statuses of aildb; no embedding engine is in
 # the installer
 aildb = { path = "../../aildb", default-features = false }
+# the settings of the window, which get the model that was fetched
+aildb-desktop = { path = "..", default-features = false }
 flate2 = "1.1.11"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tar = "0.4.46"
+# the model file and a payload that the installer does not carry are
+# fetched; the bytes are compared by their SHA-256, so they are taken
+# as the server sends them
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

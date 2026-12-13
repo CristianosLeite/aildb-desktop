@@ -21,6 +21,9 @@ pub enum Entry {
     Link(PathBuf),
     /// A line that was added to a file of the user.
     Line { file: PathBuf, text: String },
+    /// A file that an installation over this one keeps, since it
+    /// is the same for every version: a model that was fetched.
+    Kept(PathBuf),
     /// A file of the user that was in the way and was given another
     /// name; it gets its name back.
     Moved { from: PathBuf, to: PathBuf },
@@ -68,6 +71,8 @@ impl Manifest {
                 Entry::Directory(path(&e["directory"])?)
             } else if !e["file"].is_null() {
                 Entry::File(path(&e["file"])?)
+            } else if !e["kept"].is_null() {
+                Entry::Kept(path(&e["kept"])?)
             } else if !e["link"].is_null() {
                 Entry::Link(path(&e["link"])?)
             } else if !e["line"].is_null() {
@@ -99,6 +104,7 @@ impl Manifest {
             entries.push(match e {
                 Entry::Directory(p) => json!({"directory": text(p)?}),
                 Entry::File(p) => json!({"file": text(p)?}),
+                Entry::Kept(p) => json!({"kept": text(p)?}),
                 Entry::Link(p) => json!({"link": text(p)?}),
                 Entry::Line { file, text: line } => {
                     json!({"line": {"file": text(file)?, "text": line}})
@@ -191,6 +197,45 @@ impl Manifest {
         Ok(())
     }
 
+    /// A file that is about to be written and that an installation
+    /// over this one keeps.
+    pub fn kept(&mut self, path: &Path) -> Result<()> {
+        text(path)?;
+        let entry = Entry::Kept(path.to_path_buf());
+        if !self.entries.contains(&entry) {
+            self.entries.push(entry);
+        }
+        Ok(())
+    }
+
+    /// What the manifest lists taken away for an installation over
+    /// it, but the files that one keeps. It returns a line for each
+    /// entry that could not be undone, and the entries the next
+    /// manifest begins with: the files that were kept and the
+    /// directories that are still there, in their order.
+    pub fn replace(&self) -> (Vec<String>, Vec<Entry>) {
+        let mut left = Vec::new();
+        for entry in self.entries.iter().rev() {
+            if matches!(entry, Entry::Kept(_)) {
+                continue;
+            }
+            if let Err(line) = undo(entry) {
+                left.push(line);
+            }
+        }
+        let carried = self
+            .entries
+            .iter()
+            .filter(|entry| match entry {
+                Entry::Kept(path) => path.is_file(),
+                Entry::Directory(path) => path.is_dir(),
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        (left, carried)
+    }
+
     /// Everything the manifest lists taken away, the last entry
     /// first. It goes on after an entry that cannot be undone, and
     /// returns a line for each of those.
@@ -213,7 +258,7 @@ fn undo(entry: &Entry) -> std::result::Result<(), String> {
         _ => Ok(()),
     };
     match entry {
-        Entry::File(path) => gone(fs::remove_file(path), path),
+        Entry::File(path) | Entry::Kept(path) => gone(fs::remove_file(path), path),
         Entry::Link(path) => match fs::symlink_metadata(path) {
             Ok(m) if m.is_symlink() => gone(fs::remove_file(path), path),
             // what has the name now is not the link that was made

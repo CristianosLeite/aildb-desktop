@@ -200,6 +200,9 @@ fn asked(top: &Path, variant: &str, aildb_of_it: &[u8], fallback: bool) -> (Env,
             replace: false,
         },
         uninstaller: None,
+        model: None,
+        settings: None,
+        stop: Default::default(),
         fallback: fallback.then(|| kept(top, "cpu.tar.gz", &payload_of(&aildb(&[PROCESSOR])))),
     };
     (env, asked, home.join("aildb"))
@@ -212,7 +215,7 @@ fn a_variant_that_has_no_card_here() {
     let top = tempfile::tempdir().unwrap();
     let (env, a, files) = asked(top.path(), "vulkan", &aildb(&[PROCESSOR, CARD]), true);
     let mut said = Vec::new();
-    let done = install::install(&env, &a, &mut |s| said.push(s.to_string())).unwrap();
+    let done = install::install(&env, &a, &mut |s| common::part(&mut said, s)).unwrap();
     assert_eq!(done.manifest.variant, "vulkan");
     assert_eq!(done.notes, Vec::<String>::new());
     assert_eq!(

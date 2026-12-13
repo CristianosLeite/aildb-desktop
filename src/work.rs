@@ -15,6 +15,8 @@ use aildb::search::filter::Filter;
 use aildb::search::{Query, search};
 use aildb::store::Index;
 
+use crate::settings::Model;
+
 /// An error as the window shows it: the line of the command and its
 /// exit status.
 fn said(e: Error) -> String {
@@ -192,8 +194,9 @@ pub struct Indexing {
 
 impl Indexing {
     /// The inputs of a directory: what its index has, or what a new
-    /// index gets.
-    pub fn of(dir: &Path) -> Indexing {
+    /// index gets, which is the model of the settings if its file is
+    /// there.
+    pub fn of(dir: &Path, model: Option<&Model>) -> Indexing {
         let path = index::index_path(dir);
         let config = Index::open(&path)
             .ok()
@@ -210,11 +213,18 @@ impl Indexing {
                 groups: c.groups,
                 integers: c.integers,
             },
-            None => Indexing {
-                store: true,
-                groups: true,
-                ..Default::default()
-            },
+            None => {
+                let model = model.filter(|m| m.file.is_file());
+                let of = |text: fn(&Model) -> String| model.map(text).unwrap_or_default();
+                Indexing {
+                    model: of(|m| m.file.to_string_lossy().into_owned()),
+                    document_prefix: of(|m| m.document_prefix.clone()),
+                    query_prefix: of(|m| m.query_prefix.clone()),
+                    store: true,
+                    groups: true,
+                    ..Default::default()
+                }
+            }
         }
     }
 

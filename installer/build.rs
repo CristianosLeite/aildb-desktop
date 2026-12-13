@@ -11,6 +11,10 @@ const CARRIED: [&str; 3] = ["cpu", "vulkan", "metal"];
 
 fn main() {
     println!("cargo:rerun-if-env-changed=AILDB_PAYLOAD_DIR");
+    // what `payload::cuda` is compiled with
+    for name in ["AILDB_CUDA_URL", "AILDB_CUDA_SHA256", "AILDB_CUDA_BYTES"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     let mut source = String::from("pub static CARRIED: &[(&str, &[u8])] = &[\n");
     if let Some(dir) = std::env::var_os("AILDB_PAYLOAD_DIR").filter(|d| !d.is_empty()) {
         let dir = PathBuf::from(dir);

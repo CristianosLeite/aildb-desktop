@@ -25,7 +25,7 @@ fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 
 const USAGE: &str = "\
 Usage: aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
-                       [--no-path] [--no-shortcut] [--replace]
+                       [--no-path] [--no-shortcut] [--replace] [--no-model | --model FILE]
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
        aildb-installer --version
@@ -101,6 +101,8 @@ fn installed_and_uninstalled_without_a_window() {
             "vulkan",
             "--payload",
             payload.to_str().unwrap(),
+            // nothing is fetched by a test
+            "--no-model",
         ],
     );
     assert_eq!(

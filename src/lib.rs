@@ -177,8 +177,8 @@ impl App {
         // Always launch directly into the text interaction screen.
         settings.tab = Tab::Search;
         let indexing = match settings.selected.as_deref() {
-            Some(p) if p.is_dir() => Indexing::of(p),
-            _ => Indexing::of(Path::new("")),
+            Some(p) if p.is_dir() => Indexing::of(p, settings.model.as_ref()),
+            _ => Indexing::of(Path::new(""), settings.model.as_ref()),
         };
         App {
             settings,
@@ -261,7 +261,7 @@ impl App {
 
     fn open(&mut self, path: &Path) {
         self.settings.open(path);
-        self.indexing = Indexing::of(path);
+        self.indexing = Indexing::of(path, self.settings.model.as_ref());
         self.clear_search_session();
         self.summary.clear();
         self.progress = None;
@@ -540,7 +540,7 @@ impl App {
                         );
                         self.summary = summary;
                         if let Some(dir) = self.target().map(Path::to_path_buf) {
-                            self.indexing = Indexing::of(&dir);
+                            self.indexing = Indexing::of(&dir, self.settings.model.as_ref());
                         }
                         self.browsed = Browsed::default();
                     }

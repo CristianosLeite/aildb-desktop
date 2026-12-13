@@ -1,16 +1,21 @@
 //! An installation made and taken away: the files of a payload, the
-//! installer itself as the uninstaller, and what the system needs to
-//! find them, all listed in the manifest. An installation that fails
-//! takes away what it wrote.
+//! installer itself as the uninstaller, what the system needs to
+//! find them and a model, all listed in the manifest. An
+//! installation that fails takes away what it wrote.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use aildb::error::{Error, Result};
+use aildb_desktop::settings::{self, Settings};
 
 use crate::VERSION;
 use crate::detect;
+use crate::fetch;
 use crate::manifest::Manifest;
+use crate::model::{self, Model};
 use crate::payload::Payload;
 use crate::system::{self, EXECUTABLES, Env, Places, UNINSTALLER, Wanted};
 
@@ -30,6 +35,22 @@ pub struct Asked {
     /// The payload of the processor, which is installed in the place
     /// of a variant for a card that turns out not to compute on one.
     pub fallback: Option<Payload>,
+    /// The model that the window gives a new index.
+    pub model: Option<Model>,
+    /// The settings of the window, where the model is written.
+    pub settings: Option<PathBuf>,
+    /// Set, it ends the fetch of the model.
+    pub stop: Arc<AtomicBool>,
+}
+
+/// What an installation says while it runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// A part of it begins.
+    Part(&'static str),
+    /// So many bytes of a file that is fetched are there, of so many,
+    /// or of 0 where the server does not say.
+    Fetched { done: u64, of: u64 },
 }
 
 /// An installation that was made.
@@ -45,55 +66,106 @@ pub struct Done {
 pub const PROCESSOR: &str = "cpu";
 
 /// The payload installed. An installation that is there already is
-/// taken away first, once the payload is known to be whole. `said` is
-/// given the name of each part as it begins.
+/// taken away first, once the payload is known to be whole, but for
+/// a model it fetched.
 ///
 /// A variant for a card is then asked for its devices. If it does not
 /// start, or lists no card, the payload of the processor is installed
 /// in its place where one was given, and a note says why.
-pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(&str)) -> Result<Done> {
+///
+/// The model comes last, and an installation without it is whole: a
+/// model that cannot be fetched is a note.
+pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let mut done = write(env, asked, said)?;
-    if asked.variant == PROCESSOR {
-        return Ok(done);
-    }
-    said("Asking the installed aildb for its devices");
-    let Err(why) = detect::check(&done.places.files) else {
-        return Ok(done);
-    };
-    match &asked.fallback {
-        Some(processor) => {
-            let again = Asked {
-                variant: PROCESSOR.to_string(),
-                payload: processor.clone(),
-                fallback: None,
-                ..asked.clone()
+    if asked.variant != PROCESSOR {
+        said(Said::Part("Asking the installed aildb for its devices"));
+        if let Err(why) = detect::check(&done.places.files) {
+            let processor = match &asked.fallback {
+                Some(processor) => {
+                    let again = Asked {
+                        variant: PROCESSOR.to_string(),
+                        payload: processor.clone(),
+                        fallback: None,
+                        ..asked.clone()
+                    };
+                    done = write(env, &again, said)?;
+                    ", and the one of the processor was installed"
+                }
+                None => "",
             };
-            let mut done = write(env, &again, said)?;
             done.notes.insert(
                 0,
                 format!(
-                    "the variant {} does not compute on a card here, and the one of the processor was installed: {why}",
+                    "the variant {} does not compute on a card here{processor}: {why}",
                     asked.variant
                 ),
             );
-            Ok(done)
-        }
-        None => {
-            done.notes.insert(
-                0,
-                format!(
-                    "the variant {} does not compute on a card here: {why}",
-                    asked.variant
-                ),
-            );
-            Ok(done)
         }
     }
+    if let Some(model) = &asked.model {
+        if let Err(e) = the_model(asked, model, &mut done, said) {
+            done.notes.push(format!(
+                "the model was not installed, and one is chosen in the window: {e}"
+            ));
+        }
+        done.manifest
+            .save(&done.places.files.join(Manifest::NAME))?;
+    }
+    Ok(done)
 }
 
-fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(&str)) -> Result<Done> {
+/// The model fetched, if it is to be, and named in the settings of
+/// the window with its prefixes.
+fn the_model(
+    asked: &Asked,
+    model: &Model,
+    done: &mut Done,
+    said: &mut dyn FnMut(Said),
+) -> Result<()> {
+    let (file, prefixes) = match model {
+        Model::Fetch(remote) => {
+            said(Said::Part("Fetching the model"));
+            let to = done.places.models.join(model::FILE);
+            done.manifest.directory(&done.places.models)?;
+            done.manifest.kept(&to)?;
+            done.manifest.written(&fetch::part(&to));
+            let whole = fetch::fetch(remote, &to, &asked.stop, &mut |done, of| {
+                said(Said::Fetched { done, of })
+            })?;
+            if !whole {
+                return Err(Error::Usage("its fetch was stopped".to_string()));
+            }
+            (to, (model::DOCUMENT_PREFIX, model::QUERY_PREFIX))
+        }
+        Model::File(file) => {
+            // the prefixes are those of the model of that name
+            let known = file
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("nomic-embed-text"));
+            let prefixes = if known {
+                (model::DOCUMENT_PREFIX, model::QUERY_PREFIX)
+            } else {
+                ("", "")
+            };
+            (file.clone(), prefixes)
+        }
+    };
+    if let Some(at) = &asked.settings {
+        let mut all = Settings::load(at);
+        all.model = Some(settings::Model {
+            file,
+            document_prefix: prefixes.0.to_string(),
+            query_prefix: prefixes.1.to_string(),
+        });
+        all.save(at)
+            .map_err(|e| Error::io(format!("cannot write {}", at.display()), e))?;
+    }
+    Ok(())
+}
+
+fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let places = system::places(env, asked.dir.as_deref())?;
-    said("Reading the payload");
+    said(Said::Part("Reading the payload"));
     let names = asked.payload.names()?;
     for name in EXECUTABLES {
         let name = system::executable(name);
@@ -103,16 +175,18 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(&str)) -> Result<Done> {
     }
     let at = places.files.join(Manifest::NAME);
     let mut notes = Vec::new();
-    if at.is_file() {
-        said("Removing the installation that was there");
-        notes.extend(Manifest::load(&at)?.undo());
-    }
     let mut manifest = Manifest::new(VERSION, &asked.variant);
+    if at.is_file() {
+        said(Said::Part("Removing the installation that was there"));
+        let (left, carried) = Manifest::load(&at)?.replace();
+        notes.extend(left);
+        manifest.entries = carried;
+    }
     let mut write = || -> Result<()> {
         manifest.directory(&places.files)?;
         manifest.written(&at);
         manifest.save(&at)?;
-        said("Writing the files");
+        said(Said::Part("Writing the files"));
         asked.payload.unpack(&places.files, &mut manifest)?;
         if let Some(installer) = &asked.uninstaller {
             let copy = places.files.join(system::executable(UNINSTALLER));
@@ -121,7 +195,7 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(&str)) -> Result<Done> {
                 .map_err(|e| Error::io(format!("cannot write {}", copy.display()), e))?;
         }
         manifest.save(&at)?;
-        said("Making the commands and the shortcut");
+        said(Said::Part("Making the commands and the shortcut"));
         system::integrate(env, &places, asked.wanted, &mut manifest, &mut notes)?;
         manifest.save(&at)
     };
