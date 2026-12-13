@@ -285,21 +285,31 @@ fn files_alone((env, mut asked): (Env, Asked)) -> (Env, Asked) {
 
 #[test]
 fn the_texts_stay_beside_the_executables() {
-    let top = tempfile::tempdir().unwrap();
-    let (env, a) = files_alone(asked(top.path(), "cuda", false, Agreed::ALL));
+    // a variant for a card is asked for its devices once it is
+    // written, and one that does not start is taken away: the
+    // `aildb` of the payload of the tests is a script of the shell,
+    // which Windows does not start
+    #[cfg(unix)]
+    {
+        let top = tempfile::tempdir().unwrap();
+        let (env, a) = files_alone(asked(top.path(), "cuda", false, Agreed::ALL));
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(done.places.files.join("THIRD-PARTY")).unwrap(),
+            licences::THIRD_PARTY
+        );
+        assert_eq!(
+            std::fs::read_to_string(done.places.files.join("NVIDIA-CUDA-LICENCE")).unwrap(),
+            licences::cuda().texts[0].1
+        );
+    }
+    // the text of NVIDIA is of its variant alone
+    let other = tempfile::tempdir().unwrap();
+    let (env, a) = files_alone(asked(other.path(), "cpu", false, Agreed::ALL));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(
         std::fs::read_to_string(done.places.files.join("THIRD-PARTY")).unwrap(),
         licences::THIRD_PARTY
     );
-    assert_eq!(
-        std::fs::read_to_string(done.places.files.join("NVIDIA-CUDA-LICENCE")).unwrap(),
-        licences::cuda().texts[0].1
-    );
-    // the text of NVIDIA is of its variant alone
-    let other = tempfile::tempdir().unwrap();
-    let (env, a) = files_alone(asked(other.path(), "cpu", false, Agreed::ALL));
-    let done = install::install(&env, &a, &mut |_| {}).unwrap();
-    assert!(done.places.files.join("THIRD-PARTY").is_file());
     assert!(!done.places.files.join("NVIDIA-CUDA-LICENCE").exists());
 }
