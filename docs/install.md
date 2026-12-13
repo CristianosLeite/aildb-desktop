@@ -698,10 +698,18 @@ of aildb beside the sources, as they had it then:
   CUDA 13.2 ends with an access violation under that of Visual
   Studio 18.
 
+On the same day, at the revision `439697d`, they ran again, with the
+engine fetched by cargo from its address at the tag `v0.3.0` and no
+checkout beside the sources: `test` passed on its three runners and
+`release` on its five, each doing what is said above
+(`ubuntu-latest` 1 h 53 min, `ubuntu-24.04-arm` 12 min,
+`windows-2022` 2 h 12 min, `macos-latest` 8 min, `macos-15-intel`
+16 min). That revision has the lock of an installer, the directory
+resolved once and the bounds of what a removal takes away, which
+the earlier run had not.
+
 No runner has a graphics card: that a variant for one computes on a
-card is known for Linux x86-64 alone, from the runs above. What was
-committed after `85f9345` had not been run by the workflows when
-this was written.
+card is known for Linux x86-64 alone, from the runs above.
 
 The payload was given as a file: no release has it, so the fetch of
 it from its address was not run but by `tests/wizard.rs`, against a

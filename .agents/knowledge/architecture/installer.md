@@ -102,7 +102,7 @@ follows was chosen on 2026-12-13 and waits for review.
 - **Windows and macOS are run by the workflows alone.** The tests
   pass on the runners of both, and the workflow `release` builds
   the installer of each, installs every variant without a window,
-  runs what it installed and removes it (2026-12-13, at `85f9345`).
+  runs what it installed and removes it (2026-12-13, at `439697d`).
   No person used either: the registry, the shortcut, the bundle and
   the window of the installer were not looked at. The installers
   are not signed: Windows and macOS warn of a program they do not
@@ -112,7 +112,7 @@ follows was chosen on 2026-12-13 and waits for review.
 
 - Whether a variant for a card computes on one on Windows and on
   the processor of ARM: the workflow builds them (2026-12-13, at
-  `85f9345`) on runners that have no card. On Linux x86-64 the
+  `439697d`) on runners that have no card. On Linux x86-64 the
   variant of Vulkan was built on 2026-12-13, with `glslc` compiled
   from shaderc in the container, since AlmaLinux 8 has no package
   of it, and it computed on a card of NVIDIA. What the runner of
