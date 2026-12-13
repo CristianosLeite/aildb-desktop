@@ -163,6 +163,19 @@ fn a_directory_indexed_searched_and_browsed() {
     assert_ne!(app.results[0].name, "sea.txt:1-1");
     send(&mut app, [Message::Stale(false)]);
     search(&mut app);
+    // a search leaves the refresh out, without a word, when the lock
+    // of the index is held (`work::search_directory`). Nothing else
+    // writes this index, but the other tests of this file start
+    // processes, and one that is started while a lock is open holds
+    // it for a moment after its writer let it go: the search is made
+    // again then. Seen once, on a runner of macOS.
+    for _ in 0..50 {
+        if app.results[0].name == "sea.txt:1-1" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        search(&mut app);
+    }
     assert_eq!(app.results[0].name, "sea.txt:1-1");
     // inputs that are wrong
     send(&mut app, [Message::Limit("many".into())]);

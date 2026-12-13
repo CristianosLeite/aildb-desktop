@@ -4,6 +4,9 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 
 ## The engine
 
+- [ ] A search of a directory whose index is locked by a writer is
+  made on the index as it is, and the window does not say that the
+  refresh was left out (`work::search_directory`).
 - [ ] The window has no input for the device of the engine
   (`aildb devices`, `--device` of the commands): llama.cpp chooses
   among the devices of the executable.
