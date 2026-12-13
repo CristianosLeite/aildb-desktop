@@ -141,7 +141,7 @@ for variant in $VARIANTS; do
 	} > "$out/BUILD"
 	# the files at the top of the archive, by their names
 	if [ "$variant" = cuda ]; then
-		(cd "$out" && tar -czf "$top/$dist/$cuda_name" -- *)
+		(cd "$out" && tar -czf - -- *) >"$top/$dist/$cuda_name"
 		sum "$dist/$cuda_name"
 		cuda_url=${RELEASE_URL-https://github.com/CristianosLeite/aildb-desktop/releases/download/v$version}/$cuda_name
 		cuda_sha256=$(cut -d ' ' -f 1 "$dist/$cuda_name.sha256")
@@ -151,7 +151,7 @@ for variant in $VARIANTS; do
 			cuda_licence=CUDA-LICENCE
 		fi
 	else
-		(cd "$out" && tar -czf "$top/$dist/src/payloads/$variant.tar.gz" -- *)
+		(cd "$out" && tar -czf - -- *) >"$top/$dist/src/payloads/$variant.tar.gz"
 	fi
 done
 
