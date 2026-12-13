@@ -399,7 +399,15 @@ by now, the file of that name is where the link leads and is someone
 else's: the removal leaves it, says so in a line, and takes the
 rest away; an installation over another does not write it, and one
 that was ended does not put a file back through the link, which is
-an error until the directory is one again.
+an error until the directory is one again. The same holds for the
+model: it is fetched only where the directory of the models is the
+one the installation named when it began, in the directory of the
+files or, on macOS, beside the settings. If that name, or the name
+of the model or of its part, is a link by now, nothing is fetched,
+and a line says that the model was not installed. The directories
+that the removal takes away once its lock is gone are those the
+file of the lock was in, above the directory of the installation,
+and no other.
 
 One installer is at work in a directory at a time. An installation
 and a removal hold a lock from before they read the manifest of the

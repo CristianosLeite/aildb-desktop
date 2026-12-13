@@ -739,6 +739,7 @@ impl Manifest {
             self.directory(parent)?;
         }
         text(path)?;
+        inside(self.root.as_deref(), path).map_err(Error::invalid)?;
         fs::create_dir(path)
             .map_err(|e| Error::io(format!("cannot make {}", path.display()), e))?;
         self.add(Entry::Directory(path.to_path_buf()))
@@ -805,6 +806,7 @@ impl Manifest {
     /// over this one keeps.
     pub fn kept(&mut self, path: &Path) -> Result<()> {
         text(path)?;
+        inside(self.root.as_deref(), path).map_err(Error::invalid)?;
         self.add(Entry::Kept(path.to_path_buf()))
     }
 

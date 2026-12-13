@@ -271,3 +271,67 @@ fn a_model_that_was_there_is_left() {
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert_eq!(fs::read(&model).unwrap(), b"put there afterwards");
 }
+
+/// The model is fetched only into the directory of the models of the
+/// installation: a name on the way that is a link by now leads to
+/// files of someone else, which are neither written nor taken away.
+#[test]
+fn a_directory_of_the_models_that_is_a_link_by_now() {
+    let top = tempfile::tempdir().unwrap();
+    let (url, requests, _) = serve(BODY.to_vec(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(BODY),
+        bytes: BODY.len() as u64,
+    };
+    let (env, a, home) = asked(top.path(), Model::Fetch(remote));
+    let models = home.join(".local/share/aildb/models");
+    install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(fs::read(models.join(model::FILE)).unwrap(), BODY);
+    let fetched = requests.lock().unwrap().len();
+
+    // the directory is moved aside, and its name leads to another
+    // with a file of the name of the model
+    let other = home.join("other");
+    fs::create_dir(&other).unwrap();
+    fs::create_dir(other.join("empty")).unwrap();
+    fs::write(other.join(model::FILE), b"of a person").unwrap();
+    fs::rename(&models, home.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&other, &models).unwrap();
+    let of_a_person = tree(&other);
+
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("the model was not installed")
+            && done.notes[0].contains("leads elsewhere"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(requests.lock().unwrap().len(), fetched);
+    assert_eq!(tree(&other), of_a_person);
+
+    // the same for the name of the model alone
+    fs::remove_file(&models).unwrap();
+    fs::create_dir(&models).unwrap();
+    std::os::unix::fs::symlink(other.join(model::FILE), models.join(model::FILE)).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(
+        done.notes.iter().any(|n| n.contains("leads elsewhere")),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(requests.lock().unwrap().len(), fetched);
+    assert_eq!(tree(&other), of_a_person);
+
+    // and the removal leaves the other directory as it is
+    fs::remove_file(models.join(model::FILE)).unwrap();
+    fs::remove_dir(&models).unwrap();
+    std::os::unix::fs::symlink(&other, &models).unwrap();
+    let _ = install::uninstall(&env, None).unwrap();
+    assert_eq!(tree(&other), of_a_person);
+    assert_eq!(
+        fs::read(home.join("moved").join(model::FILE)).unwrap(),
+        BODY
+    );
+}

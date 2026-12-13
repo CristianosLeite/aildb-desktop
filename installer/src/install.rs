@@ -197,6 +197,23 @@ fn the_model(
             let to = done.places.models.join(model::FILE);
             let part = fetch::part(&to);
             done.manifest.directory(&done.places.models)?;
+            // the directory of the models is where the system said
+            // it is when the installation began, in the directory of
+            // the files or beside the settings: if its name leads
+            // elsewhere by now, or the name of the model or of its
+            // part is a link, what is there is someone else's, and
+            // nothing is fetched over it
+            let models = &done.places.models;
+            let leads_elsewhere = system::resolved(models)? != *models
+                || [&to, &part]
+                    .iter()
+                    .any(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()));
+            if leads_elsewhere {
+                return Err(Error::invalid(format!(
+                    "{} is not where the models of this installation are any more, since a name on the way to it leads elsewhere: it was left as it is",
+                    to.display()
+                )));
+            }
             let there = |path: &Path| fs::symlink_metadata(path).is_ok();
             let ours = |path: &Path| {
                 done.manifest
@@ -434,7 +451,8 @@ pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
     let (manifest, mut left) = Manifest::open(&at)?;
     left.extend(manifest.undo());
     // a directory that only the file of the lock kept there goes
-    // with the lock
+    // with the lock: of those the manifest lists, the ones the file
+    // is in, which are above the directory of the installation
     lock.after(
         manifest
             .entries
