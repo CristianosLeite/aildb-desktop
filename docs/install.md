@@ -375,7 +375,11 @@ every link on the way to it followed, whatever name `--dir` or the
 home of the user gave it: the manifest, the paths in it, the links
 to the commands and the lock below are of that name, so that a
 directory that is reached by two names is one directory to the
-installer. What is not there yet keeps its names below what is.
+installer. What is not there yet keeps its names below what is. The
+name is asked once, before the lock is taken: an installation goes
+on in the directory it locked, also when it installs the variant of
+the processor in the place of another, and a link that leads
+elsewhere by then changes nothing.
 
 One installer is at work in a directory at a time. An installation
 and a removal hold a lock from before they read the manifest of the

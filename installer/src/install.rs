@@ -100,8 +100,12 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     }
     // one installer at a time in a directory, from before its
     // manifest is read until it is last written
-    let lock = system::lock(&system::places(env, asked.dir.as_deref())?.files)?;
-    let mut done = write(env, asked, lock.made(), said)?;
+    // where it goes is asked once: the directory that is locked is
+    // the one that is written, also when the name it was given by
+    // leads elsewhere by then
+    let places = system::places(env, asked.dir.as_deref())?;
+    let lock = system::lock(&places.files)?;
+    let mut done = write(env, asked, &places, lock.made(), said)?;
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
         if let Err(detect::Unfit { starts, why }) = detect::check(&done.places.files) {
@@ -116,7 +120,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                     // what was there is back before the other is
                     // written: it is what stays if that fails
                     done.manifest.rollback()?;
-                    done = write(env, &again, lock.made(), said)?;
+                    done = write(env, &again, &places, lock.made(), said)?;
                     ", and the one of the processor was installed"
                 }
                 // it computes on the processor, and stays
@@ -288,10 +292,16 @@ fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> 
 /// this one the name once it is to stay. One that fails takes away
 /// what it wrote.
 ///
-/// `made` is the directories that were made for the lock of the
-/// directory, which are of this installation as those it makes.
-fn write(env: &Env, asked: &Asked, made: &[PathBuf], said: &mut dyn FnMut(Said)) -> Result<Done> {
-    let places = system::places(env, asked.dir.as_deref())?;
+/// `places` is where it goes, the directory whose lock is held, and
+/// `made` is the directories that were made for that lock, which are
+/// of this installation as those it makes.
+fn write(
+    env: &Env,
+    asked: &Asked,
+    places: &Places,
+    made: &[PathBuf],
+    said: &mut dyn FnMut(Said),
+) -> Result<Done> {
     said(Said::Part("Reading the payload"));
     let names = asked.payload.names()?;
     for name in EXECUTABLES {
@@ -381,14 +391,14 @@ fn write(env: &Env, asked: &Asked, made: &[PathBuf], said: &mut dyn FnMut(Said))
         }
         manifest.save(&at)?;
         said(Said::Part("Making the commands and the shortcut"));
-        system::integrate(env, &places, asked.wanted, &mut manifest, &mut notes)?;
+        system::integrate(env, places, asked.wanted, &mut manifest, &mut notes)?;
         manifest.save(&at)
     };
     if let Err(e) = write() {
         return Err(undone(&mut manifest, e));
     }
     Ok(Done {
-        places,
+        places: places.clone(),
         manifest,
         notes,
     })

@@ -195,3 +195,38 @@ fn a_variant_that_does_not_start_and_nothing_to_install_in_its_place() {
     assert!(install::install(&env, &next, &mut |_| {}).is_err());
     assert_eq!(common::tree(&home), []);
 }
+
+/// The directory that is locked is the one that is written to the
+/// end: a link that named it and leads elsewhere by the time the
+/// variant of the processor is written changes nothing.
+#[test]
+fn the_directory_is_the_one_that_was_locked() {
+    let top = tempfile::tempdir().unwrap();
+    let home = top.path().join("home");
+    let (env, mut first, _) = asked(top.path(), "cpu", &aildb(&[PROCESSOR]), false);
+    fs::create_dir_all(home.join("a")).unwrap();
+    fs::create_dir_all(home.join("b")).unwrap();
+    std::os::unix::fs::symlink("a", home.join("alias")).unwrap();
+    first.dir = Some(home.join("alias/aildb"));
+    install::install(&env, &first, &mut |_| {}).unwrap();
+    assert!(home.join("a/aildb/aildb").is_file());
+
+    let none = top.path().join("next");
+    let (_, mut next, _) = asked(&none, "vulkan", &aildb(&[PROCESSOR]), true);
+    next.dir = first.dir.clone();
+    let alias = home.join("alias");
+    let done = install::install(&env, &next, &mut |said| {
+        if said == Said::Part("Asking the installed aildb for its devices") {
+            fs::remove_file(&alias).unwrap();
+            std::os::unix::fs::symlink("b", &alias).unwrap();
+        }
+    })
+    .unwrap();
+    assert_eq!(done.manifest.variant, "cpu");
+    assert_eq!(done.places.files, home.join("a/aildb"));
+    assert_eq!(common::tree(&home.join("b")), []);
+    assert!(!home.join("a/.aildb.lock").exists());
+    let dir = home.join("a/aildb");
+    assert!(install::uninstall(&env, Some(&dir)).unwrap().is_empty());
+    assert_eq!(common::tree(&home.join("a")), []);
+}
