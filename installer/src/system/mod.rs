@@ -11,14 +11,32 @@ use aildb::error::Result;
 
 use crate::manifest::Manifest;
 
+#[cfg(unix)]
+mod unix;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as this;
 
-#[cfg(not(target_os = "linux"))]
+/// Public for its tests, which a machine of any Unix runs: it writes
+/// files and links, and calls nothing of macOS.
+#[cfg(unix)]
+pub mod macos;
+#[cfg(target_os = "macos")]
+use macos as this;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as this;
+
+/// Public for its tests: the value `Path` of Windows as text.
+pub mod path_value;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod other;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 use other as this;
 
 /// The variables of the environment that say where things go. A test
@@ -84,10 +102,52 @@ pub fn executable(name: &str) -> String {
 /// A command as a shell would find it by its name: the first file of
 /// that name in the directories of `PATH`.
 pub fn find(env: &Env, name: &str) -> Option<PathBuf> {
-    let name = executable(name);
+    // on Windows a command is also a script of the command processor,
+    // as those that npm installs are
+    let names: Vec<String> = if cfg!(windows) {
+        ["exe", "cmd", "bat"]
+            .iter()
+            .map(|extension| format!("{name}.{extension}"))
+            .collect()
+    } else {
+        vec![name.to_string()]
+    };
     std::env::split_paths(env.var("PATH")?)
-        .map(|dir| dir.join(&name))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|file| file.is_file())
+}
+
+/// A directory taken out of the directories of the commands of the
+/// user, where the system keeps them as a setting: Windows.
+pub fn undo_path(dir: &Path) -> std::result::Result<(), String> {
+    #[cfg(windows)]
+    return windows::undo_path(dir);
+    #[cfg(not(windows))]
+    Err(format!(
+        "{} is taken out of Path only on Windows",
+        dir.display()
+    ))
+}
+
+/// A key of the registry of the user taken away: Windows.
+pub fn undo_key(key: &str) -> std::result::Result<(), String> {
+    #[cfg(windows)]
+    return windows::undo_key(key);
+    #[cfg(not(windows))]
+    Err(format!("the key {key} is removed only on Windows"))
+}
+
+/// A file that could not be removed is put out of the way, where the
+/// system lets that be done to a program that is running: Windows.
+/// Elsewhere the error stays what it was.
+pub fn aside(path: &Path, e: std::io::Error) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return windows::aside(path).map_err(|_| e);
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err(e)
+    }
 }
 
 /// The executables that every payload has.

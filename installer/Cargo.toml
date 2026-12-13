@@ -33,6 +33,16 @@ tar = "0.4.46"
 # as the server sends them
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
+# Windows keeps the directories of the commands of a user and the
+# list of its installed programs in the registry, and a shortcut of
+# its menu is a file of the format of the shell
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+mslnk = "0.1.8"
+# the one call that tells the running programs of a new Path, in the
+# versions that winreg takes
+windows-sys = { version = ">=0.59, <=0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
 [features]
 default = ["window"]
 # the window of the installer, which an executable that is distributed

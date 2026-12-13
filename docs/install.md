@@ -225,14 +225,68 @@ that is no link to the installed one, it is left and the installer
 says that the command is not found by its name. With `--replace` it
 is given the name `<name>.before-aildb-installer`.
 
-The installer does not install on Windows and macOS yet.
+## On macOS
+
+| What | Where |
+|---|---|
+| The files of the payload, the installer itself and `installed.json` | `~/Applications/aildb.app/Contents/MacOS` |
+| `Info.plist`, which makes that directory an application whose executable is the window | `~/Applications/aildb.app/Contents` |
+| The model | `~/Library/Application Support/aildb/models` |
+| Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
+
+The bundle is the window among the applications, so it is the
+shortcut: without one, `Info.plist` is not written. A directory
+named by `--dir` is no bundle, and the installer says that the
+window is then not among the applications; its model is in `models`
+of that directory. The links, and a program that has the name of
+one, are as on Linux, and the line goes to `~/.zprofile` unless
+`SHELL` names another shell than zsh.
+
+The bundle has no icon of its own, and the files of the licences
+are beside the executables in `Contents/MacOS`, where a bundle that
+is signed has only executables. Both wait for the signature of the
+bundle, which waits for review.
+
+## On Windows
+
+| What | Where |
+|---|---|
+| The files of the payload, the installer itself as `aildb-installer.exe`, and `installed.json` | `%LOCALAPPDATA%\Programs\aildb` |
+| The model | `models` in that directory |
+| The directory of the files, among those of the commands | the value `Path` of `HKEY_CURRENT_USER\Environment` |
+| The shortcut `aildb.lnk` | `Microsoft\Windows\Start Menu\Programs` of `%APPDATA%` |
+| The entry of the installed programs | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\aildb` |
+
+The commands are found by their directory and not by links, so no
+other program has their place and `--replace` changes nothing. The
+directory is put at the end of `Path` if it is not there, compared
+without regard to the case of its letters; the value keeps its type
+and what else it has, and the programs that are running are told
+that the environment changed, so that a terminal opened afterwards
+finds the commands. The entry of the installed programs has the
+name, the version, the directory, and the command that takes the
+installation away, with and without its window, by which the
+settings of Windows remove it.
+
+The removal takes the directory out of `Path` and removes the key.
+Windows removes no program while it runs, and the one that removes
+is among the files: it is given a name in the directory of
+temporary files, `aildb-installer-<number>.removed.exe`, where it
+stays, and its directory is then removed.
+
+A command of a client of MCP is found on Windows as `.exe`, `.cmd`
+or `.bat`.
+
+On any other system the installer says that it does not install
+there yet.
 
 ## The manifest and the removal
 
 `installed.json`, beside the executables, lists everything that was
 written, in the order it was written: each directory that was made,
-each file and link, the line of the profile, and a program that was
-given another name. `aildb-installer --uninstall` undoes that list
+each file and link, the line of the profile, a program that was
+given another name, on Windows the directory added to `Path` and the
+key of the registry, and an MCP server that a client took. `aildb-installer --uninstall` undoes that list
 from its last entry to its first, and nothing else: a directory
 that still has something in it stays, a link that is a file by now
 stays, the line is taken out of the profile and what else the file
@@ -318,3 +372,21 @@ and the dialogs of the system were not opened by a test.
 On 2026-12-13 the file of the model was fetched from its address
 with curl: 84106624 bytes with the SHA-256 that is expected.
 The tests of an installation run on Linux alone.
+
+What macOS does is files and links, so `system_macos.rs` runs it on
+any Unix: the places, the bundle with its `Info.plist`, the links
+and the line of `.zprofile`, all undone, and a directory that is no
+bundle. `path_value.rs` has the value `Path` of Windows as text: a
+directory added once and taken out with the rest as it was written.
+`manifest.rs` reads the entries of Windows back and shows that
+another system leaves them and says so.
+
+Nothing was run on macOS or on Windows. The code of Windows that
+calls the registry, writes the shortcut and tells the running
+programs (`installer/src/system/windows.rs`) was compiled on
+2026-12-13 on Linux for `x86_64-pc-windows-msvc` by `cargo check`
+and `cargo clippy`, in a package with the manifest and the module
+of the systems alone, since the crate of TLS compiles C that this
+machine has no compiler of Windows for. No test writes into the
+registry of the machine that runs it: an installation and its
+removal on Windows are for the job of the release workflow.

@@ -24,6 +24,12 @@ pub enum Entry {
     /// A file that an installation over this one keeps, since it
     /// is the same for every version: a model that was fetched.
     Kept(PathBuf),
+    /// A directory that was added to the value `Path` of a user of
+    /// Windows.
+    Path(PathBuf),
+    /// A key of the registry of a user of Windows, with what is
+    /// under it.
+    Key(String),
     /// An MCP server that was added to a client; the command of the
     /// client with these arguments removes it.
     Server {
@@ -92,6 +98,10 @@ impl Manifest {
                     file: path(&e["line"]["file"])?,
                     text: e["line"]["text"].as_str().ok_or_else(not_one)?.to_string(),
                 }
+            } else if !e["path"].is_null() {
+                Entry::Path(path(&e["path"])?)
+            } else if let Some(key) = e["key"].as_str() {
+                Entry::Key(key.to_string())
             } else if !e["server"].is_null() {
                 Entry::Server {
                     command: path(&e["server"]["command"])?,
@@ -141,6 +151,8 @@ impl Manifest {
                 Entry::Moved { from, to } => {
                     json!({"moved": {"from": text(from)?, "to": text(to)?}})
                 }
+                Entry::Path(path) => json!({"path": text(path)?}),
+                Entry::Key(key) => json!({"key": key}),
                 Entry::Server { command, remove } => {
                     json!({"server": {"command": text(command)?, "remove": remove}})
                 }
@@ -299,7 +311,15 @@ fn undo(entry: &Entry) -> std::result::Result<(), String> {
         _ => Ok(()),
     };
     match entry {
-        Entry::File(path) | Entry::Kept(path) => gone(fs::remove_file(path), path),
+        Entry::File(path) | Entry::Kept(path) => gone(
+            // the uninstaller is among the files, and on a system
+            // that removes no program while it runs it is put aside
+            fs::remove_file(path).or_else(|e| match e.kind() {
+                ErrorKind::NotFound => Err(e),
+                _ => crate::system::aside(path, e),
+            }),
+            path,
+        ),
         Entry::Link(path) => match fs::symlink_metadata(path) {
             Ok(m) if m.is_symlink() => gone(fs::remove_file(path), path),
             // what has the name now is not the link that was made
@@ -331,6 +351,8 @@ fn undo(entry: &Entry) -> std::result::Result<(), String> {
                 Ok(())
             }
         }
+        Entry::Path(dir) => crate::system::undo_path(dir),
+        Entry::Key(key) => crate::system::undo_key(key),
         Entry::Server { command, remove } => {
             let failed = |why: String| {
                 format!(

@@ -28,6 +28,12 @@ fn a_manifest_read_back() {
                 from: p("a"),
                 to: p("a.before"),
             },
+            Entry::Path(p("d")),
+            Entry::Key(r"Software\A\b".to_string()),
+            Entry::Server {
+                command: p("client"),
+                remove: vec!["mcp".to_string(), "remove".to_string()],
+            },
         ],
     };
     let at = p(Manifest::NAME);
@@ -168,4 +174,23 @@ fn what_an_installation_over_another_keeps() {
     };
     assert!(next.undo().is_empty());
     assert_eq!(fs::read_dir(top.path()).unwrap().count(), 0);
+}
+
+/// What only Windows keeps is taken away only there: elsewhere the
+/// entry is said to be left, and the rest is undone.
+#[cfg(not(windows))]
+#[test]
+fn what_is_of_windows_is_left_elsewhere_and_said() {
+    let top = tempfile::tempdir().unwrap();
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&top.path().join("d/f"), b"x").unwrap();
+    manifest.entries.push(Entry::Path(top.path().join("d")));
+    manifest
+        .entries
+        .push(Entry::Key("Software\\aildb".to_string()));
+    let left = manifest.undo();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(left[0].contains("only on Windows"), "{left:?}");
+    assert!(left[1].contains("only on Windows"), "{left:?}");
+    assert!(!top.path().join("d").exists());
 }
