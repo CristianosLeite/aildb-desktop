@@ -491,11 +491,13 @@ pub fn engine() -> PathBuf {
 
 /// A path as one argument of a command line that is typed: as it is
 /// where no character of it means something to a shell, and in
-/// quotes otherwise. For a shell of POSIX those are single quotes,
-/// in which nothing is special but the quote itself. For Windows
-/// they are double quotes, which the command prompt and PowerShell
-/// both read, and in which a `\` is itself: a path of Windows has no
-/// double quote in it.
+/// single quotes otherwise, in which a shell of POSIX and PowerShell
+/// both take every character for itself but the quote. A quote is
+/// written as each of them reads one there: for a shell of POSIX
+/// outside the quotes, and for PowerShell, which is the shell of
+/// the line on Windows, twice. Double quotes would not do there: in
+/// them PowerShell puts the value of a variable in the place of
+/// `$name`.
 pub fn shell_argument(text: &str, windows: bool) -> String {
     let plain = |c: char| {
         c.is_ascii_alphanumeric()
@@ -509,7 +511,7 @@ pub fn shell_argument(text: &str, windows: bool) -> String {
     if !text.is_empty() && text.chars().all(plain) {
         text.to_string()
     } else if windows {
-        format!("\"{text}\"")
+        format!("'{}'", text.replace('\'', "''"))
     } else {
         format!("'{}'", text.replace('\'', "'\\''"))
     }

@@ -105,9 +105,11 @@ target via `aildb mcp`: Claude Code, Codex (`~/.codex/config.toml`),
 and JSON (`mcpServers`), each with a `Copy` icon button that confirms
 with a check icon once copied. The line for Claude Code is one for
 a shell: a path that has a space or another character a shell reads
-is in single quotes for a shell of POSIX, and on Windows in double
-quotes, which the command prompt and PowerShell both read, with its
-backslashes as they are. The other two are text of TOML and of JSON.
+is in single quotes: for a shell of POSIX, and on Windows for
+PowerShell, where a path keeps its backslashes and a `$` in it is
+no variable; a quote in the path is written as each of the two
+reads one. The command prompt of Windows reads no single quotes, and
+the line is not for it. The other two are text of TOML and of JSON.
 The command named is `aildb`: the
 executable of that name beside `aildb-desktop` if present, otherwise
 the name alone. This executable is not a server.

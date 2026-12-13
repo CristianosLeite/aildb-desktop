@@ -518,13 +518,13 @@ fn the_line_for_a_shell_gives_each_path_as_it_is() {
     );
     assert_eq!(
         shell_argument(r"C:\Program Files\aildb\aildb.exe", true),
-        r#""C:\Program Files\aildb\aildb.exe""#
+        "'C:\\Program Files\\aildb\\aildb.exe'"
     );
     let line = &work::export(Path::new(r"C:\work dir"), Path::new(r"C:\a\aildb.exe"))[0].1;
     if cfg!(windows) {
         assert_eq!(
             line,
-            r#"claude mcp add aildb -- C:\a\aildb.exe mcp -s "C:\work dir""#
+            r"claude mcp add aildb -- C:\a\aildb.exe mcp -s 'C:\work dir'"
         );
     }
 }
@@ -551,17 +551,37 @@ fn a_shell_reads_the_arguments_back() {
     }
 }
 
-/// PowerShell is given the arguments and prints what it read.
-#[cfg(windows)]
+/// PowerShell is given the arguments and prints what it read, with
+/// a variable of the name that a path has after a `$` set: on
+/// Windows always, and elsewhere where it is installed.
 #[test]
 fn powershell_reads_the_arguments_back() {
+    let found = ["powershell", "pwsh"].into_iter().find(|name| {
+        std::process::Command::new(name)
+            .args(["-NoProfile", "-Command", "exit 0"])
+            .output()
+            .is_ok_and(|out| out.status.success())
+    });
+    let Some(powershell) = found else {
+        if cfg!(windows) {
+            panic!("Windows has no PowerShell");
+        }
+        return;
+    };
     for path in [
         r"C:\Users\RUNNER~1\AppData\aildb.exe",
         r"C:\Program Files\aildb\aildb.exe",
         r"D:\a\work dir",
+        r"C:\work dir\$draft",
+        r"C:\it's\a 'quote'\$draft",
+        r"C:\a`b\$(x)\{y};z&w",
+        "C:\\a \"b\" c",
     ] {
-        let script = format!("Write-Output {}", work::shell_argument(path, true));
-        let out = std::process::Command::new("powershell")
+        let script = format!(
+            "$draft = 'changed'; Write-Output {}",
+            work::shell_argument(path, true)
+        );
+        let out = std::process::Command::new(powershell)
             .args(["-NoProfile", "-Command", &script])
             .output()
             .unwrap();
