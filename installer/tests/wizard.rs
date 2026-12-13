@@ -16,7 +16,7 @@ use aildb_installer::model;
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
 use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
-use common::{Answer, CARD, PROCESSOR, aildb, payload_of, script, serve, sha256, tree};
+use common::{Answer, CARD, CLIENT, PROCESSOR, aildb, payload_of, script, serve, sha256, tree};
 
 const MODEL: &[u8] = b"a model of GGUF, as far as a test goes";
 
@@ -363,4 +363,36 @@ fn the_settings_are_those_of_the_window() {
         system::settings(&env),
         Some(Path::new("/c/aildb/gui.json").to_path_buf())
     );
+}
+
+#[test]
+fn the_server_goes_to_the_clients_that_are_chosen_for_a_directory_that_is_named() {
+    let m = Machine::new();
+    for client in ["claude", "codex"] {
+        fs::write(m.top.path().join("commands").join(client), CLIENT).unwrap();
+    }
+    let mut w = Wizard::new(m.setup(None), false);
+    look(&mut w);
+    let names = |clients: &[aildb_installer::mcp::Client]| -> Vec<&'static str> {
+        clients.iter().map(|c| c.name).collect()
+    };
+    assert_eq!(names(&w.clients), ["Claude Code", "Codex"]);
+    // each client is chosen, and nothing is added while no
+    // directory is named
+    assert_eq!(names(&w.mcp_clients), ["Claude Code", "Codex"]);
+    assert!(w.asked().unwrap().mcp.is_none());
+
+    send(&mut w, [Message::McpDir(" /work/of mine ".to_string())]);
+    let (directory, clients) = w.asked().unwrap().mcp.unwrap();
+    assert_eq!(directory, PathBuf::from("/work/of mine"));
+    assert_eq!(names(&clients), ["Claude Code", "Codex"]);
+
+    send(&mut w, [Message::McpClient(0, false)]);
+    let (_, clients) = w.asked().unwrap().mcp.unwrap();
+    assert_eq!(names(&clients), ["Codex"]);
+    send(&mut w, [Message::McpClient(1, false)]);
+    assert!(w.asked().unwrap().mcp.is_none());
+    send(&mut w, [Message::McpClient(0, true)]);
+    let (_, clients) = w.asked().unwrap().mcp.unwrap();
+    assert_eq!(names(&clients), ["Claude Code"]);
 }

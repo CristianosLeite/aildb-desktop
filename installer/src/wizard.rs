@@ -20,6 +20,7 @@ use crate::fetch::{self, Remote};
 use crate::install::{self, Asked, Done, PROCESSOR, Said};
 use crate::licences::{self, Agreed, Licence};
 use crate::manifest::Manifest;
+use crate::mcp::{self, Client};
 use crate::model::Model;
 use crate::payload::Payload;
 use crate::system::{self, Env, Wanted};
@@ -99,6 +100,11 @@ pub enum Message {
     Model(Chosen),
     ModelFile(String),
     PickModel,
+    /// The directory of the MCP server.
+    McpDir(String),
+    PickMcpDir,
+    /// A client is given the server, or not.
+    McpClient(usize, bool),
     /// A file that has the payload of CUDA, in the place of a fetch.
     PickCuda,
     Said(Said),
@@ -130,6 +136,12 @@ pub struct Wizard {
     pub wanted: Wanted,
     pub model: Chosen,
     pub model_file: String,
+    /// The clients of MCP that are on the machine, those that are
+    /// given the server, and the directory it is of: none while it
+    /// is empty.
+    pub clients: Vec<Client>,
+    pub mcp_clients: Vec<Client>,
+    pub mcp_dir: String,
     /// The part of the installation that is running, and how far a
     /// fetch is.
     pub part: &'static str,
@@ -152,6 +164,7 @@ impl Wizard {
         let dir = system::places(&setup.env, None)
             .map(|p| p.files.display().to_string())
             .unwrap_or_default();
+        let clients = mcp::clients(&setup.env);
         let mut licences = licences::own();
         licences.extend(licences::third_party().iter().cloned());
         Wizard {
@@ -171,6 +184,9 @@ impl Wizard {
             },
             model: Chosen::Fetch,
             model_file: String::new(),
+            mcp_clients: clients.clone(),
+            clients,
+            mcp_dir: String::new(),
             part: "",
             fetched: None,
             stop: Arc::default(),
@@ -304,6 +320,8 @@ impl Wizard {
             settings: self.setup.settings.clone(),
             stop: self.stop.clone(),
             agreed: self.agreed,
+            mcp: (!self.mcp_dir.trim().is_empty() && !self.mcp_clients.is_empty())
+                .then(|| (PathBuf::from(self.mcp_dir.trim()), self.mcp_clients.clone())),
         })
     }
 
@@ -466,6 +484,20 @@ impl Wizard {
                 if let Some(path) = picked {
                     self.model_file = path.display().to_string();
                     self.model = Chosen::File;
+                }
+            }
+            Message::McpDir(text) => self.mcp_dir = text,
+            Message::PickMcpDir => {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    self.mcp_dir = path.display().to_string();
+                }
+            }
+            Message::McpClient(at, on) => {
+                if let Some(client) = self.clients.get(at) {
+                    self.mcp_clients.retain(|c| c != client);
+                    if on {
+                        self.mcp_clients.push(client.clone());
+                    }
                 }
             }
             Message::PickCuda => {

@@ -63,6 +63,7 @@ impl Home {
             settings: None,
             stop: Default::default(),
             agreed: aildb_installer::licences::Agreed::ALL,
+            mcp: None,
         }
     }
 }

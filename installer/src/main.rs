@@ -14,6 +14,7 @@ use aildb_installer::fetch;
 use aildb_installer::install::{self, Asked};
 use aildb_installer::licences::{self, Agreed};
 use aildb_installer::manifest::Manifest;
+use aildb_installer::mcp;
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::{self, Payload};
 use aildb_installer::system::{self, Env, Wanted};
@@ -22,7 +23,7 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE]
+                       [--no-model | --model FILE] [--mcp DIRECTORY]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -40,6 +41,7 @@ struct Args {
     no_shortcut: bool,
     replace: bool,
     no_model: bool,
+    mcp: Option<PathBuf>,
     licences: bool,
     accept: bool,
     model: Option<PathBuf>,
@@ -71,6 +73,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             },
             "--payload" => parsed.payload = Some(PathBuf::from(value()?)),
             "--dir" => parsed.dir = Some(PathBuf::from(value()?)),
+            "--mcp" => parsed.mcp = Some(PathBuf::from(value()?)),
             _ => return usage(),
         }
     }
@@ -227,6 +230,7 @@ fn run(args: Args) -> Result<()> {
         settings: system::settings(&env),
         stop: Default::default(),
         agreed: Agreed::ALL,
+        mcp: args.mcp.map(|directory| (directory, mcp::clients(&env))),
     };
     let done = install::install(&env, &asked, &mut |_| {})?;
     for line in &done.notes {

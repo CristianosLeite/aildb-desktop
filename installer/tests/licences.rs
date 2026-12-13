@@ -177,6 +177,7 @@ fn asked(top: &Path, variant: &str, model: bool, agreed: Agreed) -> (Env, Asked)
         settings: Some(home.join("gui.json")),
         stop: Default::default(),
         agreed,
+        mcp: None,
     };
     (Env::of(&[("HOME", &home)]), asked)
 }

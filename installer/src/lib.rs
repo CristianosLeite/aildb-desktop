@@ -10,6 +10,7 @@ pub mod fetch;
 pub mod install;
 pub mod licences;
 pub mod manifest;
+pub mod mcp;
 pub mod model;
 pub mod payload;
 pub mod system;

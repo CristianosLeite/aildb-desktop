@@ -208,6 +208,7 @@ fn asked(top: &Path, variant: &str, aildb_of_it: &[u8], fallback: bool) -> (Env,
         settings: None,
         stop: Default::default(),
         agreed: aildb_installer::licences::Agreed::ALL,
+        mcp: None,
         fallback: fallback.then(|| kept(top, "cpu.tar.gz", &payload_of(&aildb(&[PROCESSOR])))),
     };
     (env, asked, home.join("aildb"))

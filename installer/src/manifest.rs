@@ -24,6 +24,12 @@ pub enum Entry {
     /// A file that an installation over this one keeps, since it
     /// is the same for every version: a model that was fetched.
     Kept(PathBuf),
+    /// An MCP server that was added to a client; the command of the
+    /// client with these arguments removes it.
+    Server {
+        command: PathBuf,
+        remove: Vec<String>,
+    },
     /// A file of the user that was in the way and was given another
     /// name; it gets its name back.
     Moved { from: PathBuf, to: PathBuf },
@@ -86,6 +92,16 @@ impl Manifest {
                     file: path(&e["line"]["file"])?,
                     text: e["line"]["text"].as_str().ok_or_else(not_one)?.to_string(),
                 }
+            } else if !e["server"].is_null() {
+                Entry::Server {
+                    command: path(&e["server"]["command"])?,
+                    remove: e["server"]["remove"]
+                        .as_array()
+                        .ok_or_else(not_one)?
+                        .iter()
+                        .filter_map(|a| a.as_str().map(str::to_string))
+                        .collect(),
+                }
             } else if !e["moved"].is_null() {
                 Entry::Moved {
                     from: path(&e["moved"]["from"])?,
@@ -124,6 +140,9 @@ impl Manifest {
                 }
                 Entry::Moved { from, to } => {
                     json!({"moved": {"from": text(from)?, "to": text(to)?}})
+                }
+                Entry::Server { command, remove } => {
+                    json!({"server": {"command": text(command)?, "remove": remove}})
                 }
             });
         }
@@ -229,12 +248,15 @@ impl Manifest {
     /// What the manifest lists taken away for an installation over
     /// it, but the files that one keeps. It returns a line for each
     /// entry that could not be undone, and the entries the next
-    /// manifest begins with: the files that were kept and the
-    /// directories that are still there, in their order.
+    /// manifest begins with: the files that were kept, the
+    /// directories that are still there and the MCP servers that
+    /// clients were given, in their order.
     pub fn replace(&self) -> (Vec<String>, Vec<Entry>) {
         let mut left = Vec::new();
         for entry in self.entries.iter().rev() {
-            if matches!(entry, Entry::Kept(_)) {
+            // a client keeps its server, whose executable is at the
+            // same path after the installation
+            if matches!(entry, Entry::Kept(_) | Entry::Server { .. }) {
                 continue;
             }
             if let Err(line) = undo(entry) {
@@ -247,6 +269,7 @@ impl Manifest {
             .filter(|entry| match entry {
                 Entry::Kept(path) => path.is_file(),
                 Entry::Directory(path) => path.is_dir(),
+                Entry::Server { .. } => true,
                 _ => false,
             })
             .cloned()
@@ -306,6 +329,29 @@ fn undo(entry: &Entry) -> std::result::Result<(), String> {
                 fs::write(file, kept).map_err(failed)
             } else {
                 Ok(())
+            }
+        }
+        Entry::Server { command, remove } => {
+            let failed = |why: String| {
+                format!(
+                    "the MCP server was not removed from its client ({} {}): {why}",
+                    command.display(),
+                    remove.join(" ")
+                )
+            };
+            match crate::detect::run(std::process::Command::new(command).args(remove)) {
+                Ok(ran) if ran.status.success() => Ok(()),
+                Ok(ran) => Err(failed(
+                    String::from_utf8_lossy(&ran.stderr)
+                        .lines()
+                        .next()
+                        .unwrap_or("its command failed")
+                        .trim()
+                        .to_string(),
+                )),
+                // a client that is gone has no server to remove
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(failed(e.to_string())),
             }
         }
         Entry::Moved { from, to } => {

@@ -16,6 +16,7 @@ use crate::detect;
 use crate::fetch;
 use crate::licences::Agreed;
 use crate::manifest::Manifest;
+use crate::mcp::{self, Client};
 use crate::model::{self, Model};
 use crate::payload::Payload;
 use crate::system::{self, EXECUTABLES, Env, Places, UNINSTALLER, Wanted};
@@ -42,6 +43,8 @@ pub struct Asked {
     pub settings: Option<PathBuf>,
     /// Set, it ends the fetch of the model.
     pub stop: Arc<AtomicBool>,
+    /// A directory whose MCP server is added to these clients.
+    pub mcp: Option<(PathBuf, Vec<Client>)>,
     /// The licences that were agreed to. Nothing is written while
     /// one that this installation needs is not among them.
     pub agreed: Agreed,
@@ -113,6 +116,22 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                 ),
             );
         }
+    }
+    if let Some((directory, clients)) = &asked.mcp {
+        said(Said::Part("Adding the MCP server to its clients"));
+        let added = mcp::add(
+            clients,
+            &done.places.files,
+            directory,
+            &mut done.manifest,
+            &mut done.notes,
+        );
+        if let Err(e) = added {
+            done.notes
+                .push(format!("the MCP server was not added: {e}"));
+        }
+        done.manifest
+            .save(&done.places.files.join(Manifest::NAME))?;
     }
     if let Some(model) = &asked.model {
         if let Err(e) = the_model(asked, model, &mut done, said) {

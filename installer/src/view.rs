@@ -714,6 +714,49 @@ impl Wizard {
             Chosen::Nothing => {}
         }
         content = content.push(card(model));
+
+        if !self.clients.is_empty() {
+            let mut clients = row![].spacing(20);
+            for (at, client) in self.clients.iter().enumerate() {
+                clients = clients.push(check(
+                    client.name,
+                    self.mcp_clients.contains(client),
+                    move |on| Message::McpClient(at, on),
+                ));
+            }
+            let mut server = column![
+                text("MCP server").size(15),
+                text(
+                    "An agent searches a directory that aildb indexed through the server \
+                     aildb mcp. Name a directory to add its server to the clients on this \
+                     machine, or leave it empty: the MCP view of the window gives the lines \
+                     for any directory later."
+                )
+                .size(12)
+                .style(theme::secondary_text),
+                row![
+                    field("Directory", "none", &self.mcp_dir, Message::McpDir).width(Length::Fill),
+                    action(Icon::Folder, "Browse", false, Some(Message::PickMcpDir)),
+                ]
+                .spacing(10)
+                .align_y(Alignment::End),
+                clients,
+            ]
+            .spacing(10);
+            let dir = std::path::Path::new(self.mcp_dir.trim());
+            if !self.mcp_dir.trim().is_empty() && !dir.join(".aildb").is_file() {
+                server = server.push(
+                    text(if dir.is_dir() {
+                        "This directory has no index yet: the server starts once it is indexed in the window."
+                    } else {
+                        "This is no directory."
+                    })
+                    .size(12)
+                    .style(theme::accent_text),
+                );
+            }
+            content = content.push(card(server));
+        }
         scrolled(content)
     }
 

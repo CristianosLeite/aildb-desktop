@@ -18,7 +18,7 @@ use aildb_installer::install::Said;
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
 use aildb_installer::wizard::{Message, Setup, Step, Wizard};
-use common::{CARD, PROCESSOR, aildb, payload_of};
+use common::{CARD, CLIENT, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
 
@@ -66,6 +66,9 @@ fn setup(top: &Path) -> Setup {
         Payload::File(path)
     };
     let path = home.join(".local/bin");
+    for client in ["claude", "codex"] {
+        fs::write(path.join(client), CLIENT).unwrap();
+    }
     let env = Env::of(&[("HOME", home.as_path()), ("PATH", path.as_path())]);
     Setup {
         settings: system::settings(&env),

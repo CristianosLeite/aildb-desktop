@@ -27,7 +27,7 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE]
+                       [--no-model | --model FILE] [--mcp DIRECTORY]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect

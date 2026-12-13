@@ -38,7 +38,7 @@ impl Device {
 /// just written can still be open for writing in a process that
 /// another thread started at that moment, and the system then refuses
 /// to run it: it is tried again for a second.
-fn run(command: &mut Command) -> std::io::Result<Output> {
+pub fn run(command: &mut Command) -> std::io::Result<Output> {
     let mut tries = 0;
     loop {
         match command.stdin(Stdio::null()).output() {

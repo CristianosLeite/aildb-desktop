@@ -93,6 +93,33 @@ review.
 The manifest keeps what was agreed to, by the names of the licences,
 and when, in seconds since 1970.
 
+## The MCP server
+
+`aildb mcp` is the server of one directory or one file, and does not
+start without one (`docs/mcp.md` of aildb): so the installer adds a
+server to a client only for a directory that is named to it, in the
+step of the options or by `--mcp DIRECTORY`, and the MCP view of
+the window goes on giving the lines for any other. The clients are
+Claude Code and Codex, each where its command, `claude` or `codex`,
+is among those of the user. The installer writes no file of a
+client: it runs the command of each,
+
+```
+claude mcp add --scope user aildb -- <files>/aildb mcp -d DIRECTORY
+codex mcp add aildb -- <files>/aildb mcp -d DIRECTORY
+```
+
+after `mcp get aildb` said that the client has no server of that
+name. A client that has one keeps it, and one whose command fails is
+passed over, each with a line in what the installation says; so is a
+directory that has no index yet, whose server starts once it is
+indexed. The manifest keeps, for each client that took the server,
+its command and the arguments that remove it (`mcp remove [--scope
+user] aildb`), which the removal runs; a client whose command is gone
+by then is passed over. An installation over another leaves the
+servers with their clients, since the executable is at the same
+path.
+
 ## What is installed
 
 A payload is one variant of aildb, a tar archive compressed by gzip
@@ -227,7 +254,7 @@ that is gone is not given to a new index.
 ```
 aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                 [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                [--no-model | --model FILE]
+                [--no-model | --model FILE] [--mcp DIRECTORY]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
@@ -267,7 +294,13 @@ it, not there, and on the disk; `licences.rs` shows that every crate
 of the executables is named and is in `Cargo.lock`, that llama.cpp
 is among the texts, that nothing is written before each agreement
 an installation needs, and that the command refuses without
-`--accept-licences`; `command.rs` starts the executable. These are
+`--accept-licences`; `mcp.rs` has scripts in the place of the
+commands of the clients, which keep what they were called with: the
+server added to each and removed with the installation, a client
+that has the name already, one that fails, a directory without an
+index and one that is none, an installation over another, and a
+client that is gone at the removal; `command.rs` starts the
+executable. These are
 compiled without the window. `wizard.rs` gives the state of the
 window the messages that clicks send and does the work of each as
 its thread does: the steps of an installation, with each button

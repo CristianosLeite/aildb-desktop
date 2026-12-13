@@ -76,6 +76,21 @@ pub fn aildb(lines: &[&str]) -> Vec<u8> {
     script.into_bytes()
 }
 
+/// A script in the place of the command of a client of MCP: it
+/// writes its arguments to `<script>.log`, a line for each call, and
+/// keeps in `<script>.state` whether it has the server, which
+/// `mcp get` answers by its status. It runs no command.
+pub const CLIENT: &str = r#"#!/bin/sh
+echo "$@" >> "$0.log"
+state=
+[ -f "$0.state" ] && read state < "$0.state"
+case "$2" in
+get) [ "$state" = added ] ;;
+add) echo added > "$0.state" ;;
+remove) echo removed > "$0.state" ;;
+esac
+"#;
+
 /// A payload as a release has one, whose executables are scripts:
 /// its `aildb` lists a processor and a card.
 pub fn payload() -> Vec<u8> {
