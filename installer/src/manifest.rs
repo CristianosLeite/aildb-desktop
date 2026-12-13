@@ -262,7 +262,8 @@ impl Manifest {
     /// taken away and each file it wrote over is put back. One that
     /// was ended once it was whole, before what was left of the other
     /// was taken away, is finished. The lines are what could not be
-    /// undone. Where a file that was written over cannot be put
+    /// undone. What it lists below its directory is given the name
+    /// of the directory of `at`: see `rebase`. Where a file that was written over cannot be put
     /// back it is an error, and the file beside the manifest stays,
     /// so that the next start tries again.
     pub fn open(at: &Path) -> Result<(Manifest, Vec<String>)> {
@@ -278,12 +279,14 @@ impl Manifest {
                     journal.display()
                 )));
             };
+            unfinished.rebase(at);
             if let Some(over) = &mut unfinished.over {
                 over.journal = Some(journal);
             }
             left.extend(unfinished.rollback()?);
         }
         let mut manifest = Manifest::read(at)?;
+        manifest.rebase(at);
         if manifest.over.is_some() {
             left.extend(manifest.clean());
             manifest.save(at)?;
@@ -343,28 +346,64 @@ impl Manifest {
         });
     }
 
-    /// Every path of a file, a directory or a link among the entries
-    /// given the name that `name` gives it. An installation that was
-    /// made through a link listed its files by the name it was given
-    /// then; the directory is known by one name now, and an entry is
-    /// the same file as one that is to be written only if both have
-    /// that name. What is text in something else, the directory in
-    /// the value `Path` of Windows and the command of a client,
-    /// stays as it was written, since it is found and undone as
-    /// text.
-    pub fn named_by(&mut self, name: &dyn Fn(&Path) -> PathBuf) {
-        for entry in &mut self.entries {
-            match entry {
-                Entry::Directory(path)
-                | Entry::File(path)
-                | Entry::Link(path)
-                | Entry::Kept(path)
-                | Entry::Line { file: path, .. } => *path = name(path),
-                Entry::Moved { from, to } => {
-                    *from = name(from);
-                    *to = name(to);
+    /// The paths below the directory of the installation given the
+    /// name of the directory the manifest was read from. A manifest
+    /// lists itself, and so says by which name its directory was
+    /// known when it was written: through a link, in an installer
+    /// of before, or where it was before it was moved. That name may
+    /// lead elsewhere by now, and what is undone or written over is
+    /// what is in the directory of the manifest and nothing else.
+    /// What is outside that directory, the links to the commands,
+    /// a desktop entry, a line of a profile, stays as it was
+    /// written.
+    fn rebase(&mut self, at: &Path) {
+        let Some(files) = at.parent() else {
+            return;
+        };
+        let listed = |entry: &Entry| match entry {
+            Entry::File(path) if path.file_name() == at.file_name() => {
+                path.parent().map(Path::to_path_buf)
+            }
+            _ => None,
+        };
+        let known = self.entries.iter().find_map(listed).or_else(|| {
+            self.over
+                .as_ref()
+                .and_then(|over| over.owned.iter().find_map(listed))
+        });
+        let Some(then) = known.filter(|then| then != files) else {
+            return;
+        };
+        let name = |path: &mut PathBuf| {
+            if let Ok(below) = path.strip_prefix(&then) {
+                *path = files.join(below);
+            }
+        };
+        let all = |entries: &mut Vec<Entry>| {
+            for entry in entries {
+                match entry {
+                    Entry::Directory(path)
+                    | Entry::File(path)
+                    | Entry::Link(path)
+                    | Entry::Kept(path)
+                    | Entry::Line { file: path, .. } => name(path),
+                    Entry::Moved { from, to } => {
+                        name(from);
+                        name(to);
+                    }
+                    Entry::Path(_) | Entry::Key(_) | Entry::Server { .. } => {}
                 }
-                Entry::Path(_) | Entry::Key(_) | Entry::Server { .. } => {}
+            }
+        };
+        all(&mut self.entries);
+        if let Some(over) = &mut self.over {
+            all(&mut over.owned);
+            for (from, to) in &mut over.saved {
+                name(from);
+                name(to);
+            }
+            if let Some(aside) = &mut over.aside {
+                name(aside);
             }
         }
     }

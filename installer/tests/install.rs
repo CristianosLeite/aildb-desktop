@@ -902,6 +902,68 @@ fn an_installation_that_was_listed_by_the_name_of_a_link() {
     }
 }
 
+/// The name by which a manifest lists its directory may lead
+/// elsewhere by now: what is removed, and what is written over, is
+/// what is in the directory of the manifest.
+#[test]
+fn a_manifest_whose_link_leads_elsewhere_by_now() {
+    for removed in [true, false] {
+        let h = Home::new();
+        let home = h.home();
+        let real = home.join("real/aildb");
+        fs::create_dir_all(home.join("real")).unwrap();
+        let alias = home.join("alias/aildb");
+        let old = archive(&[
+            program("aildb-desktop", b"old"),
+            program("aildb", b"old"),
+            file("OLD", b"only the old one has it"),
+        ]);
+        let none = Wanted {
+            path: false,
+            shortcut: false,
+            replace: false,
+        };
+        let mut first = h.asked(&old, none);
+        first.dir = Some(real.clone());
+        install::install(&h.env(), &first, &mut |_| {}).unwrap();
+        // listed by the name of a link, as an installer of before
+        // listed it, and the link leads to another directory now
+        let at = real.join(Manifest::NAME);
+        let text = fs::read_to_string(&at).unwrap();
+        let (was, is) = (real.to_str().unwrap(), alias.to_str().unwrap());
+        fs::write(&at, text.replace(was, is)).unwrap();
+        let other = home.join("other/aildb");
+        fs::create_dir_all(&other).unwrap();
+        for name in ["aildb", "aildb-desktop", "OLD", Manifest::NAME] {
+            fs::write(other.join(name), b"of a person").unwrap();
+        }
+        std::os::unix::fs::symlink("other", home.join("alias")).unwrap();
+        let of_a_person = tree(&home.join("other"));
+
+        if removed {
+            assert!(
+                install::uninstall(&h.env(), Some(&real))
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(tree(&home.join("real")), []);
+        } else {
+            let mut next = h.asked(&payload(), none);
+            next.dir = Some(real.clone());
+            let done = install::install(&h.env(), &next, &mut |_| {}).unwrap();
+            assert_eq!(done.notes, Vec::<String>::new());
+            assert!(!real.join("OLD").exists());
+            assert!(
+                install::uninstall(&h.env(), Some(&real))
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(tree(&home.join("real")), []);
+        }
+        assert_eq!(tree(&home.join("other")), of_a_person);
+    }
+}
+
 /// A lock that cannot be made leaves nothing, and is made the next
 /// time.
 #[test]

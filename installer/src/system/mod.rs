@@ -492,19 +492,6 @@ pub fn resolved(path: &Path) -> Result<PathBuf> {
     }
 }
 
-/// A path whose directory is resolved and whose last name is kept:
-/// the name of a file or of a link itself, and not of what a link
-/// leads to. A path that cannot be resolved is given back as it is.
-pub fn resolved_name(path: &Path) -> PathBuf {
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) if path.is_absolute() => match resolved(parent) {
-            Ok(parent) => parent.join(name),
-            Err(_) => path.to_path_buf(),
-        },
-        _ => path.to_path_buf(),
-    }
-}
-
 /// On Windows a path that the system resolved begins with `\\?\`,
 /// which the programs that read `Path` and a shortcut do not all
 /// take: it is written as a person writes it.

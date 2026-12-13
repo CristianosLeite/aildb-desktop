@@ -25,20 +25,12 @@ pub fn home(env: &Env) -> Result<PathBuf> {
 /// this one's now, with the program that the other moved out of its
 /// way, and one that someone else made is left to them. Anything
 /// else that has the name is given another name if that is asked
-/// for, and otherwise left: the line says so. A link of the other
-/// installation that leads to that file by another name of its
-/// directory, as one that was installed through a link has it, is
-/// made again with the name the directory is known by.
+/// for, and otherwise left: the line says so. A link that the other
+/// installation made and that leads elsewhere, as one that was
+/// installed through a link has it by the name of that link, is its
+/// link all the same, and is made again.
 fn link(link: &Path, to: &Path, wanted: Wanted, manifest: &mut Manifest) -> Result<Option<String>> {
     let entry = Entry::Link(link.to_path_buf());
-    let by_another_name = || {
-        fs::read_link(link)
-            .ok()
-            .filter(|target| target.is_absolute())
-            .and_then(|target| super::resolved(&target).ok())
-            .as_deref()
-            == Some(to)
-    };
     match fs::symlink_metadata(link) {
         Ok(m) if m.is_symlink() && fs::read_link(link).ok().as_deref() == Some(to) => {
             if manifest.owned(&entry) {
@@ -51,7 +43,7 @@ fn link(link: &Path, to: &Path, wanted: Wanted, manifest: &mut Manifest) -> Resu
             }
             return Ok(None);
         }
-        Ok(m) if m.is_symlink() && manifest.owned(&entry) && by_another_name() => {
+        Ok(m) if m.is_symlink() && manifest.owned(&entry) => {
             if let Some(moved) = manifest.moved_by_the_other(link) {
                 manifest.add(moved)?;
             }
