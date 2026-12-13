@@ -30,7 +30,10 @@
 # the executables need no newer C library than the one of that
 # container. With NATIVE=1, and on every other system, they are
 # built by the cargo of the machine, for the machine, with the
-# toolkits it has.
+# toolkits it has, in the directory TARGET names, build/dist/target
+# without it. On Windows a short one is named: the build of llama.cpp
+# for Vulkan makes paths under it that the compiler of that system
+# does not open beyond 260 characters.
 set -eu
 
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -92,7 +95,7 @@ echo "$revision" > "$dist/src.revision"
 src=$top/$dist/src/aildb-desktop
 # one directory for every build of the machine, whatever a
 # configuration of cargo above the sources names
-CARGO_TARGET_DIR=$top/$dist/target
+CARGO_TARGET_DIR=${TARGET-$top/$dist/target}
 export CARGO_TARGET_DIR
 
 cuda_name=aildb-payload-$version-$machine-$system-cuda.tar.gz

@@ -405,7 +405,13 @@ repositories, so a stage builds it from the sources of shaderc at a
 tag and installs the headers of SPIR-V that shaderc names, which
 llama.cpp asks for. For CUDA the first stage is an image that has
 its toolkit (`CUDA_BASE`). `NATIVE=1`, and every other system, builds
-with the cargo and the toolkits of the machine.
+with the cargo and the toolkits of the machine, in `build/dist/target`
+or in the directory `TARGET` names. On Windows `TARGET` is to be a
+short path, as `C:/t`: for Vulkan the build of llama.cpp configures a
+project of its own some ten directories below, and the compiler of
+that system opens no path of more than 260 characters (in a
+checkout of the workflow, `error C1041: cannot open program
+database`).
 
 `make dist-check [MODEL=FILE] [IMAGE=...]` runs
 `tools/dist-check.sh`: the installer for Linux in a container

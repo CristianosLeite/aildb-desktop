@@ -83,7 +83,12 @@ jobs:
       # the toolkit of CUDA, which names itself by CUDA_PATH
       - if: runner.os == 'Windows'
         uses: Jimver/cuda-toolkit@v0.2.36
-      - run: REV="$GITHUB_SHA" VARIANTS="${{ matrix.variants }}" make dist
+      # on Windows the directory of the build is a short one: for
+      # Vulkan, llama.cpp makes paths under it that are beyond the 260
+      # characters its compiler opens
+      - run: |
+          [ "$RUNNER_OS" != Windows ] || export TARGET=C:/t
+          REV="$GITHUB_SHA" VARIANTS="${{ matrix.variants }}" make dist
       # in the oldest system the executables are built for, and in
       # others
       - if: runner.os == 'Linux'
