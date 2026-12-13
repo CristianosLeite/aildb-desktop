@@ -1,0 +1,131 @@
+---
+title: The installer
+last-verified: 2026-12-13
+sources: docs/install.md, installer/, tools/dist.sh, Containerfile, .github/workflows/release.yml
+status: current
+---
+
+# The installer
+
+`aildb-installer`, the package of `installer/`, puts the window and
+the command `aildb` on a machine in the variant that fits its
+graphics card, fetches an embedding model, makes the shortcuts, adds
+the MCP server to the clients and takes all of it away again. What
+follows was chosen on 2026-12-13 and waits for review.
+
+- **In this repository, a package of its own.** The installer
+  installs the window and the command together, and draws its window
+  with the palette, the styles and the icons of aildb-desktop, so it
+  is a member of this workspace, which names aildb as a dependency.
+  It has no embedding engine in it, and the feature `window` keeps
+  the libraries of a window out of the tests of what needs none: a
+  test executable is 80 MB with it off and 370 MB with it on.
+  Rejected: in the repository of aildb, which has no window and no
+  dependency of one.
+- **Nothing is compiled on the machine of the user.** llama.cpp is
+  compiled when a release is built, once for each system and card,
+  and the installer takes the variant that works. A build on the
+  machine would need CMake, a C++ compiler, libclang and the toolkit
+  of the card, minutes of a processor, and would fail in ways an
+  installer cannot mend.
+- **The variant is found by trying it.** The payload of Vulkan is
+  unpacked to a temporary directory and its `aildb devices` is run:
+  a card it lists is a card it computes on. `nvidia-smi -L` says
+  that a card is of NVIDIA. The order is metal, cuda, vulkan, cpu,
+  the person can take another, and a variant that does not start
+  after it is installed gives way to the one of the processor.
+  Rejected: reading the loader of Vulkan or the driver, which says
+  what is installed and not what works.
+- **The variants of the processor, of Vulkan and of Metal are in
+  the installer; the one of CUDA is fetched.** Its executables have
+  the libraries of CUDA in them and are hundreds of megabytes each.
+  The address, the size and the SHA-256 are compiled in, and a file
+  on the disk stands in for the fetch.
+- **Both executables are built from this workspace.**
+  `cargo build -p aildb-desktop -p aildb` compiles llama.cpp once
+  for the two, and they are of one `Cargo.lock`, which is also the
+  one `THIRD-PARTY` is written from.
+- **For the user, with no administrator.** Every place is one of
+  the user who installs: no prompt for a password, and a removal
+  that needs none. Rejected: a package of each system (deb, rpm,
+  msi, pkg), which is one format and one tool for each, installs for
+  the machine and cannot choose a variant by trying it.
+- **The removal undoes a list.** `installed.json` has every
+  directory, file, link, line, value and server that was written, in
+  its order, and nothing that is not in it is touched. Rejected:
+  removing the directories by their names, which takes what a person
+  put there.
+- **One installer in a directory at a time, by a lock that the
+  system lets go.** An installation over another keeps a file beside
+  the manifest by which the next start undoes it if it was ended;
+  that start cannot tell an installer that was ended from one that
+  is at work, so both hold a lock of the directory, a file beside
+  it that is locked as aildb locks an index (`File::try_lock`) and
+  taken away at the end. Who finds it held ends with status 5. On
+  Unix the name is taken away while the file is locked, and who
+  locks a file looks whether it is still the one of the name; on
+  Windows the file is opened so that it cannot be taken away while
+  it is open. The file is made exclusively and has a line that
+  says what it is, written before the file has the name (a file
+  beside it that is linked to the name, `fs::hard_link`, which takes
+  no name that is taken and follows no link; where the file system
+  gives no second name nothing is installed, rejected being a file
+  made and then written, which an installer that is ended leaves
+  empty and unusable); one that is there without that line, or a link,
+  is someone else's and stops the installer. The directory is
+  resolved, every link followed, before its lock and its manifest
+  are named, so that two names of one directory have one lock; on
+  Windows the prefix `\\?\` of a resolved path is taken off, since
+  it goes into `Path` and a shortcut. Chosen on 2026-12-13. Rejected: a file made and
+  removed, with the number of the process in it, which stays after a
+  kill and needs a way to ask whether a process lives; a lock in the
+  home of the user, which a directory that is named does not need
+  to have; a lock in the directory itself, which is made and taken
+  away under it.
+- **The licences are agreed to before anything is written.** One
+  agreement for aildb, llama.cpp and the crates, and one each for
+  the libraries of CUDA and the model where they are taken; the
+  library refuses to install without them, not the window alone.
+  `THIRD-PARTY` is written by the build from `cargo metadata`.
+- **The model is pinned.** nomic-embed-text v1.5 of 4 bits, by a
+  revision of its repository, its size and its SHA-256, so that
+  what is installed is what was looked at; the fetch goes on from
+  where it was cut. It is a default and not a part of aildb: `gui.json`
+  names it and a person names another.
+- **The MCP server by the commands of the clients.** `aildb mcp`
+  serves one directory or file and does not start without one, so
+  the installer adds a server only for a directory that is named.
+  It runs `claude mcp add --scope user` and `codex mcp add`, and
+  keeps the command that removes each. Rejected: writing
+  `~/.codex/config.toml` or the files of Claude Code, whose formats
+  are their own to change.
+- **Windows and macOS are run by the workflows alone.** The tests
+  pass on the runners of both, and the workflow `release` builds
+  the installer of each, installs every variant without a window,
+  runs what it installed and removes it (2026-12-13, at `439697d`).
+  No person used either: the registry, the shortcut, the bundle and
+  the window of the installer were not looked at. The installers
+  are not signed: Windows and macOS warn of a program they do not
+  know.
+
+## What is not known yet
+
+- Whether a variant for a card computes on one on Windows and on
+  the processor of ARM: the workflow builds them (2026-12-13, at
+  `439697d`) on runners that have no card. On Linux x86-64 the
+  variant of Vulkan was built on 2026-12-13, with `glslc` compiled
+  from shaderc in the container, since AlmaLinux 8 has no package
+  of it, and it computed on a card of NVIDIA. What the runner of
+  Windows needs is in `docs/install.md`: Visual Studio 2022, since
+  the compiler of CUDA 13.2 ends with an access violation under
+  that of Visual Studio 18; Ninja; a short directory for the build;
+  and the linker of Visual Studio named, before the `link` of the
+  shell.
+- The variant of CUDA was built on Linux x86-64 on 2026-12-13 and
+  computed on a card of NVIDIA, installed from its file; the fetch
+  of it from a release was not run, since there is none.
+- Which text NVIDIA asks to be shown for its libraries. Its
+  agreement lists `cudart`, `cublas` and `cublasLt` among the files
+  that may be distributed with an application (Attachment A, read on
+  2026-12-13 at https://docs.nvidia.com/cuda/eula/index.html), on
+  conditions that are the owner's to read.

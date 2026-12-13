@@ -1,0 +1,467 @@
+//! An installation made and taken away: the files of a payload, the
+//! installer itself as the uninstaller, what the system needs to
+//! find them and a model, all listed in the manifest. An
+//! installation that fails takes away what it wrote.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use aildb::error::{Error, Result};
+use serde_json::{Value as Json, json};
+
+use crate::VERSION;
+use crate::detect;
+use crate::fetch;
+use crate::licences::{self, Agreed};
+use crate::manifest::{Entry, Manifest};
+use crate::mcp::{self, Client};
+use crate::model::{self, Model};
+use crate::payload::Payload;
+use crate::system::{self, EXECUTABLES, Env, Places, UNINSTALLER, Wanted};
+
+/// What is asked of an installation.
+#[derive(Clone, Debug)]
+pub struct Asked {
+    /// The name of the variant, which the manifest keeps.
+    pub variant: String,
+    pub payload: Payload,
+    /// The directory of the files, where it is not the one of the
+    /// system.
+    pub dir: Option<PathBuf>,
+    pub wanted: Wanted,
+    /// The executable of the installer, which is copied beside the
+    /// others as the uninstaller.
+    pub uninstaller: Option<PathBuf>,
+    /// The payload of the processor, which is installed in the place
+    /// of a variant for a card that turns out not to compute on one.
+    pub fallback: Option<Payload>,
+    /// The model that the window gives a new index.
+    pub model: Option<Model>,
+    /// The settings of the window, where the model is written.
+    pub settings: Option<PathBuf>,
+    /// Set, it ends the fetch of the model.
+    pub stop: Arc<AtomicBool>,
+    /// A directory whose MCP server is added to these clients.
+    pub mcp: Option<(PathBuf, Vec<Client>)>,
+    /// The licences that were agreed to. Nothing is written while
+    /// one that this installation needs is not among them.
+    pub agreed: Agreed,
+}
+
+/// What an installation says while it runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// A part of it begins.
+    Part(&'static str),
+    /// So many bytes of a file that is fetched are there, of so many,
+    /// or of 0 where the server does not say.
+    Fetched { done: u64, of: u64 },
+}
+
+/// An installation that was made.
+#[derive(Clone, Debug)]
+pub struct Done {
+    pub places: Places,
+    pub manifest: Manifest,
+    /// What a person should know of it, a line each.
+    pub notes: Vec<String>,
+}
+
+/// The name of the variant that needs no card.
+pub const PROCESSOR: &str = "cpu";
+
+/// The payload installed. An installation that is there already is
+/// kept until this one is whole, and then what this one did not write
+/// again is taken away, but for a model it fetched.
+///
+/// A variant for a card is asked for its devices once its files are
+/// written. If it does not start, or lists no card, and a payload of
+/// the processor was given, what was written is taken away and that
+/// payload is installed in its place, and a note says why. Without
+/// such a payload a variant that starts and lists no card stays,
+/// with a note, since it computes on the processor; one that does
+/// not start is taken away, and the installation fails. Only then
+/// is the installation the one of the directory: until the variant
+/// that stays is chosen and written, an installation that was there
+/// is the one that a failure leaves.
+///
+/// The model comes last, and an installation without it is whole: a
+/// model that cannot be fetched is a note.
+pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
+    let fetches = matches!(asked.model, Some(Model::Fetch(_)));
+    let missing = asked.agreed.missing(&asked.variant, fetches);
+    if !missing.is_empty() {
+        return Err(Error::Usage(format!(
+            "nothing is installed before these are agreed to: {}",
+            missing.join(", ")
+        )));
+    }
+    // one installer at a time in a directory, from before its
+    // manifest is read until it is last written
+    // where it goes is asked once: the directory that is locked is
+    // the one that is written, also when the name it was given by
+    // leads elsewhere by then
+    let places = system::places(env, asked.dir.as_deref())?;
+    let lock = system::lock(&places.files)?;
+    let mut done = write(env, asked, &places, lock.made(), said)?;
+    if asked.variant != PROCESSOR {
+        said(Said::Part("Asking the installed aildb for its devices"));
+        if let Err(detect::Unfit { starts, why }) = detect::check(&done.places.files) {
+            let processor = match &asked.fallback {
+                Some(processor) => {
+                    let again = Asked {
+                        variant: PROCESSOR.to_string(),
+                        payload: processor.clone(),
+                        fallback: None,
+                        ..asked.clone()
+                    };
+                    // what was there is back before the other is
+                    // written: it is what stays if that fails
+                    done.manifest.rollback()?;
+                    done = write(env, &again, &places, lock.made(), said)?;
+                    ", and the one of the processor was installed"
+                }
+                // it computes on the processor, and stays
+                None if starts => "",
+                // it does nothing at all, and nothing is put in
+                // its place: what was there is the installation
+                None => {
+                    let e = Error::invalid(format!(
+                        "the variant {} does not start here, and this installer has none of the processor to install in its place: {why}",
+                        asked.variant
+                    ));
+                    return Err(undone(&mut done.manifest, e));
+                }
+            };
+            done.notes.insert(
+                0,
+                format!(
+                    "the variant {} does not compute on a card here{processor}: {why}",
+                    asked.variant
+                ),
+            );
+        }
+    }
+    // whole: its manifest is the one of the directory now, and what
+    // the installation before it had and this one has not goes
+    let at = done.places.files.join(Manifest::NAME);
+    if done.manifest.replaces() {
+        said(Said::Part("Removing the installation that was there"));
+    }
+    if let Err(e) = done.manifest.publish(&at) {
+        return Err(undone(&mut done.manifest, e));
+    }
+    let left = done.manifest.settle(&at)?;
+    done.notes.extend(left);
+    if let Some((directory, clients)) = &asked.mcp {
+        said(Said::Part("Adding the MCP server to its clients"));
+        let added = mcp::add(
+            clients,
+            &done.places.files,
+            directory,
+            &mut done.manifest,
+            &mut done.notes,
+        );
+        if let Err(e) = added {
+            done.notes
+                .push(format!("the MCP server was not added: {e}"));
+        }
+        done.manifest
+            .save(&done.places.files.join(Manifest::NAME))?;
+    }
+    if let Some(model) = &asked.model {
+        if let Err(e) = the_model(asked, model, &mut done, said) {
+            done.notes.push(format!(
+                "the model was not installed, and one is chosen in the window: {e}"
+            ));
+        }
+        done.manifest
+            .save(&done.places.files.join(Manifest::NAME))?;
+    }
+    Ok(done)
+}
+
+/// The model fetched, if it is to be, and named in the settings of
+/// the window with its prefixes.
+fn the_model(
+    asked: &Asked,
+    model: &Model,
+    done: &mut Done,
+    said: &mut dyn FnMut(Said),
+) -> Result<()> {
+    let (file, prefixes) = match model {
+        Model::Fetch(remote) => {
+            said(Said::Part("Fetching the model"));
+            let to = done.places.models.join(model::FILE);
+            let part = fetch::part(&to);
+            done.manifest.directory(&done.places.models)?;
+            // the directory of the models is where the system said
+            // it is when the installation began, in the directory of
+            // the files or beside the settings: if its name leads
+            // elsewhere by now, or the name of the model or of its
+            // part is a link, what is there is someone else's, and
+            // nothing is fetched over it
+            let models = &done.places.models;
+            let leads_elsewhere = system::resolved(models)? != *models
+                || [&to, &part]
+                    .iter()
+                    .any(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()));
+            if leads_elsewhere {
+                return Err(Error::invalid(format!(
+                    "{} is not where the models of this installation are any more, since a name on the way to it leads elsewhere: it was left as it is",
+                    to.display()
+                )));
+            }
+            let there = |path: &Path| fs::symlink_metadata(path).is_ok();
+            let ours = |path: &Path| {
+                done.manifest
+                    .entries
+                    .contains(&Entry::Kept(path.to_path_buf()))
+            };
+            if there(&to) && !ours(&to) {
+                // a file of someone else: it is used if it is the
+                // model, and it is never written, nor listed, so
+                // that no removal takes it away
+                let same = to.is_file() && aildb::embed::file_sha256(&to)? == remote.sha256;
+                if !same {
+                    return Err(Error::invalid(format!(
+                        "{} is there already and is not the model that is fetched: it was left as it is",
+                        to.display()
+                    )));
+                }
+            } else {
+                if there(&part) && !ours(&part) {
+                    return Err(Error::invalid(format!(
+                        "{} is there already and is no file of an installation of aildb: it was left as it is",
+                        part.display()
+                    )));
+                }
+                // the part is listed before it is written, and the
+                // model only once it is whole: a fetch that fails
+                // lists no file that someone may put there later
+                done.manifest.kept(&part)?;
+                let whole = fetch::fetch(remote, &to, &asked.stop, &mut |done, of| {
+                    said(Said::Fetched { done, of })
+                })?;
+                if !whole {
+                    return Err(Error::Usage("its fetch was stopped".to_string()));
+                }
+                done.manifest
+                    .entries
+                    .retain(|e| *e != Entry::Kept(part.clone()));
+                done.manifest.kept(&to)?;
+            }
+            (to, (model::DOCUMENT_PREFIX, model::QUERY_PREFIX))
+        }
+        Model::File(file) => {
+            // the prefixes are those of the model of that name
+            let known = file
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("nomic-embed-text"));
+            let prefixes = if known {
+                (model::DOCUMENT_PREFIX, model::QUERY_PREFIX)
+            } else {
+                ("", "")
+            };
+            (file.clone(), prefixes)
+        }
+    };
+    match &asked.settings {
+        Some(at) => name_the_model(at, &file, prefixes),
+        None => Ok(()),
+    }
+}
+
+/// The member `model` of the settings of the window, `gui.json`, as
+/// `docs/desktop.md` has it; what else the file has stays. It is
+/// written here, and not by the code of the window, so that what
+/// installs without a window has nothing of one in it:
+/// `tests/model.rs` has the window read it.
+fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> {
+    let file = file.to_str().ok_or_else(|| {
+        Error::invalid(format!(
+            "the path {} is not UTF-8 and cannot be kept in the settings",
+            file.display()
+        ))
+    })?;
+    let mut all = fs::read(at)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
+        .filter(Json::is_object)
+        .unwrap_or_else(|| json!({}));
+    all["model"] = json!({
+        "file": file,
+        "document_prefix": prefixes.0,
+        "query_prefix": prefixes.1,
+    });
+    let wrote = |e| Error::io(format!("cannot write {}", at.display()), e);
+    if let Some(dir) = at.parent() {
+        fs::create_dir_all(dir).map_err(wrote)?;
+    }
+    crate::manifest::replace(at, format!("{all:#}\n").as_bytes()).map_err(wrote)
+}
+
+/// The files of the payload written, with what makes them found.
+/// Over another installation nothing of the other is taken away, and
+/// its manifest is still the one of the directory: `install` gives
+/// this one the name once it is to stay. One that fails takes away
+/// what it wrote.
+///
+/// `places` is where it goes, the directory whose lock is held, and
+/// `made` is the directories that were made for that lock, which are
+/// of this installation as those it makes.
+fn write(
+    env: &Env,
+    asked: &Asked,
+    places: &Places,
+    made: &[PathBuf],
+    said: &mut dyn FnMut(Said),
+) -> Result<Done> {
+    said(Said::Part("Reading the payload"));
+    let names = asked.payload.names()?;
+    for name in EXECUTABLES {
+        let name = system::executable(name);
+        if !names.iter().any(|n| n == Path::new(&name)) {
+            return Err(Error::invalid(format!("the payload has no {name}")));
+        }
+    }
+    let at = places.files.join(Manifest::NAME);
+    let mut notes = Vec::new();
+    let mut manifest = Manifest::new(VERSION, &asked.variant);
+    let fetches = matches!(asked.model, Some(Model::Fetch(_)));
+    manifest.agreed = asked
+        .agreed
+        .needed(&asked.variant, fetches)
+        .into_iter()
+        .map(|(name, _)| name.to_string())
+        .collect();
+    manifest.agreed_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let replaces = at.is_file();
+    if replaces {
+        // nothing of it is taken away before this one is whole,
+        // and what an installation that was ended left is settled
+        // first
+        let (old, left) = Manifest::open(&at)?;
+        notes.extend(left);
+        manifest.over(&old, &at);
+    }
+    // what is in the directory under a name that is to be written,
+    // and is of no installation, is someone else's: nothing is
+    // written then
+    let mut writes: Vec<PathBuf> = names.clone();
+    writes.push(PathBuf::from(Manifest::NAME));
+    writes.push(PathBuf::from("THIRD-PARTY"));
+    if asked.variant == "cuda" {
+        writes.push(PathBuf::from("NVIDIA-CUDA-LICENCE"));
+    }
+    if asked.uninstaller.is_some() {
+        writes.push(PathBuf::from(system::executable(UNINSTALLER)));
+    }
+    for name in &writes {
+        let path = places.files.join(name);
+        if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_dir())
+            && !manifest.owned(&Entry::File(path.clone()))
+        {
+            return Err(Error::invalid(format!(
+                "{} is there already and is no file of an installation of aildb: nothing was written",
+                path.display()
+            )));
+        }
+    }
+    let mut write = || -> Result<()> {
+        for dir in made.iter().filter(|dir| dir.is_dir()) {
+            manifest.add(Entry::Directory(dir.clone()))?;
+        }
+        manifest.directory(&places.files)?;
+        // from here on each entry is on the disk before what it
+        // names: over another installation in a file beside its
+        // manifest, which stays as it is until this one is whole
+        manifest.bind(&at);
+        if replaces {
+            manifest.add(Entry::File(at.clone()))?;
+        } else {
+            manifest.claim(&at)?;
+        }
+        manifest.save(&at)?;
+        said(Said::Part("Writing the files"));
+        asked.payload.unpack(&places.files, &mut manifest)?;
+        // the licences of what the executables are compiled from
+        // stay with them, as the texts this installer showed
+        manifest.file(
+            &places.files.join("THIRD-PARTY"),
+            licences::THIRD_PARTY.as_bytes(),
+        )?;
+        if asked.variant == "cuda" {
+            let text = licences::cuda().texts[0].1;
+            manifest.file(&places.files.join("NVIDIA-CUDA-LICENCE"), text.as_bytes())?;
+        }
+        if let Some(installer) = &asked.uninstaller {
+            let copy = places.files.join(system::executable(UNINSTALLER));
+            manifest.claim(&copy)?;
+            fs::copy(installer, &copy)
+                .map_err(|e| Error::io(format!("cannot write {}", copy.display()), e))?;
+        }
+        manifest.save(&at)?;
+        said(Said::Part("Making the commands and the shortcut"));
+        system::integrate(env, places, asked.wanted, &mut manifest, &mut notes)?;
+        manifest.save(&at)
+    };
+    if let Err(e) = write() {
+        return Err(undone(&mut manifest, e));
+    }
+    Ok(Done {
+        places: places.clone(),
+        manifest,
+        notes,
+    })
+}
+
+/// What an installation that failed for `e` wrote is taken away, and
+/// the error is `e`; where a file of the installation that was there
+/// cannot be put back, the error says that as well.
+fn undone(manifest: &mut Manifest, e: Error) -> Error {
+    match manifest.rollback() {
+        Ok(_) => e,
+        Err(Error::Io(text, io)) => Error::Io(format!("{e}; and {text}"), io),
+        Err(other) => other,
+    }
+}
+
+/// The installation of a directory, or of where the system keeps one,
+/// taken away by its manifest. It returns a line for each thing that
+/// could not be removed.
+pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
+    let places = system::places(env, dir)?;
+    let at = places.files.join(Manifest::NAME);
+    // before anything is asked of the directory: an installer that
+    // is at work in it is neither undone nor taken away
+    let mut lock = system::lock(&places.files)?;
+    if !at.is_file() {
+        return Err(Error::invalid(format!(
+            "nothing is installed in {}",
+            places.files.display()
+        )));
+    }
+    // an installation over it that was ended is settled first
+    let (manifest, mut left) = Manifest::open(&at)?;
+    left.extend(manifest.undo());
+    // a directory that only the file of the lock kept there goes
+    // with the lock: of those the manifest lists, the ones the file
+    // is in, which are above the directory of the installation
+    lock.after(
+        manifest
+            .entries
+            .iter()
+            .rev()
+            .filter_map(|entry| match entry {
+                Entry::Directory(dir) => Some(dir.clone()),
+                _ => None,
+            }),
+    );
+    Ok(left)
+}

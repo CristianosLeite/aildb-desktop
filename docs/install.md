@@ -1,0 +1,721 @@
+# The installer
+
+`aildb-installer` puts aildb on a machine for the user who runs it:
+the window `aildb-desktop` and the command `aildb`, which is the
+command line and the MCP server, with what the system needs to find
+them. It asks for no administrator and writes nothing outside the
+directories of that user. It is the package of `installer/`, built
+apart from the window, and has no embedding engine in it.
+
+## The window
+
+Started without an argument, `aildb-installer` opens a window, drawn
+by iced with the palette, the styles and the icons of aildb-desktop.
+A bar at its top names the five steps and has the switch between the
+dark and the light palette; the step is below it, and at the bottom
+the buttons that go back and on. A button that cannot be pressed yet
+gives no message.
+
+1. **Welcome.** What the installer does. Where an installation is
+   there already, its version and variant, and a button that goes
+   to its removal.
+2. **Licences.** The list of what is installed with its licences,
+   and the text of the one that is chosen in it. `Next` waits for
+   the agreement.
+3. **Graphics card.** The machine is looked at, on a thread of its
+   own, and the variants are shown with what each computes on or
+   why it does not work here; the one that fits is chosen. A variant
+   that does not work cannot be chosen. For CUDA the licence of
+   NVIDIA is shown and agreed to there, and a file can be chosen in
+   the place of the fetch.
+4. **Options.** The directory of the files, whether the commands
+   are found by their names, whether a shortcut is made, and the
+   model: the one that is fetched, with its licence to agree to, a
+   file on the disk, or none. A program that has the name of a
+   command already is said there, with the choice to give it
+   another name.
+5. **Install.** The part that is running, and for a fetch a bar and
+   its bytes; the fetch of the model can be passed over, and the
+   one of CUDA stopped. Then what was installed and each line the
+   installation said, with a button that starts aildb-desktop; or
+   why it failed, from where the options are open again. Where the
+   variant of CUDA could not be fetched, nothing was written, and
+   the step says that its file can be named or another variant
+   taken, with a button to the step of the graphics card.
+
+`aildb-installer --uninstall` opens the window on the removal: what
+is installed, what is taken away and what stays, and a button. The
+installation is the one in the directory `--dir` names, or the one
+the executable is the uninstaller of, as for a removal without a
+window, and only otherwise the one in the place of the system; the
+window that installs begins with the same directory.
+
+An executable built without the feature `window`
+(`--no-default-features`) has no window and installs by `--silent`
+alone. On Windows the executable is a program of the desktop and is
+given no console.
+
+## The licences
+
+Nothing is installed before the licences of what is installed are
+agreed to: `install` writes nothing, and the fetch of CUDA asks no
+server, while one that the installation needs is missing.
+
+| What | Licence | Asked |
+|---|---|---|
+| aildb, aildb-desktop and the installer | Apache License 2.0, `LICENSE` | always |
+| llama.cpp | MIT License, in `NOTICE` | always |
+| The crates compiled into the executables | each its own, in `THIRD-PARTY` | always |
+| The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
+| The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
+
+The first three are one agreement, the second step of the window;
+the other two are asked where the variant and the model are chosen.
+`--silent` installs only with `--accept-licences`, which agrees to
+all of them, and `--licences` prints every text.
+
+`THIRD-PARTY` is written by the build of the installer
+(`installer/build.rs`) and never by hand. `cargo metadata` lists, for
+the `Cargo.lock` of the build and the system that is built for,
+every crate that aildb-desktop and the installer depend on as a
+library; what only a test or a build script uses is in no executable
+and is left out. For each crate the file has its name and version,
+its licence as its manifest says it, where it is from, and the
+licence files at the top of its sources; a text that several crates
+have is in the file once. llama.cpp is compiled from the sources that
+the crate llama-cpp-sys-2 carries, and its `LICENSE`, with that of
+what it carries of others, is among the texts of that crate. A
+crate whose sources have no licence file is listed with its licence
+and no text.
+
+The text of the agreement of NVIDIA is the file that
+`AILDB_CUDA_LICENCE` names when the installer is built, which is to
+be the one of the toolkit the variant was built with. Built without
+it, the installer says that the libraries are distributed under
+that agreement and where it is read,
+https://docs.nvidia.com/cuda/eula/index.html. Which text NVIDIA
+asks to be shown for the libraries that are passed on waits for
+review.
+
+The manifest keeps what was agreed to, by the names of the licences,
+and when, in seconds since 1970.
+
+## The MCP server
+
+`aildb mcp` is the server of one directory or one file, and does not
+start without one (`docs/mcp.md` of aildb): so the installer adds a
+server to a client only for a directory that is named to it, in the
+step of the options or by `--mcp DIRECTORY`, and the MCP view of
+the window goes on giving the lines for any other. The clients are
+Claude Code and Codex, each where its command, `claude` or `codex`,
+is among those of the user. The installer writes no file of a
+client: it runs the command of each,
+
+```
+claude mcp add --scope user aildb -- <files>/aildb mcp -d DIRECTORY
+codex mcp add aildb -- <files>/aildb mcp -d DIRECTORY
+```
+
+after `mcp get aildb` said that the client has no server of that
+name. A client that has one keeps it, and one whose command fails is
+passed over, each with a line in what the installation says; so is a
+directory that has no index yet, whose server starts once it is
+indexed. The manifest keeps, for each client that took the server,
+its command and the arguments that remove it (`mcp remove [--scope
+user] aildb`), which the removal runs; a client whose command is gone
+by then is passed over. An installation over another leaves the
+servers with their clients, since the executable is at the same
+path.
+
+## What is installed
+
+A payload is one variant of aildb, a tar archive compressed by gzip
+whose files are at its top: the executables `aildb-desktop` and
+`aildb`, `LICENSE`, `NOTICE` and `BUILD`. An installer is built with
+its payloads in it: each file `<variant>.tar.gz` of the directory
+that `AILDB_PAYLOAD_DIR` names when it is built, of the variants
+`cpu`, `vulkan` and `metal`. Built without that variable it carries
+none, and a payload is a file named by `--payload`.
+
+A payload is read whole before anything is written. One that has an
+entry that is no file or directory, or a path that leaves the
+directory it is unpacked into, is refused, and so is one without
+both executables.
+
+## The variant
+
+An executable of aildb computes on a graphics card only if it was
+built for one, so a release has a variant for each: `cpu`, the
+processor alone, `vulkan`, a card of any maker by Vulkan, `cuda`, a
+card of NVIDIA, and on macOS the one variant `metal`. The installer
+finds which fits:
+
+- The variant of Vulkan is tried where it is. Its payload is
+  unpacked into a directory of its own under the one of temporary
+  files, its `aildb devices` is run, and the directory is taken
+  away. It works if it lists a device that is no processor; if it
+  does not start, as on a machine without the library of Vulkan, its
+  first line of error is why.
+- A card of NVIDIA is known by `nvidia-smi -L`, the command that
+  comes with its driver. With one, the variant of CUDA works.
+
+What is taken without a choice is `metal` where the installer has
+it, then `cuda` for a card of NVIDIA, then `vulkan` for a card of
+its own (`"kind":"gpu"`), then `cpu`. A card that is a part of the
+processor (`"kind":"igpu"`) makes Vulkan an offer, and the processor
+is taken.
+
+`aildb-installer --detect` prints what was found: a line
+`nvidia: NAME` for each card of NVIDIA, and for each variant of the
+installer whether it works, whether it is the one taken, and what
+it computes on or why it does not.
+
+A variant for a card is asked again once its files are written:
+`aildb devices` of the executable in its place must list a card. If
+it does not, what was written is taken away and the variant of the
+processor is installed in its place, where the installer has it, and
+a line says why. An installation that was there is the one of the
+directory until the variant that stays is written: if the variant of
+the processor cannot be installed either, the installation that was
+there is as it was, and where there was none nothing is installed.
+
+An installer that has no variant of the processor, as the one of
+macOS that carries `metal` alone, has nothing to install in the
+place of a variant. One that starts and lists no card stays then,
+with a line that says so, since it computes on the processor. One
+that does not start is taken away and the installation fails with
+status 3: the installation that was there is as it was.
+
+The variant of CUDA has the libraries of CUDA in it and is too
+large to carry. A release has it as a file, and an installer is
+built with its address, its SHA-256 and its size (`AILDB_CUDA_URL`,
+`AILDB_CUDA_SHA256`, `AILDB_CUDA_BYTES`); it then offers `cuda` and
+fetches the file into the directory of temporary files when that
+variant is taken. Built without them it offers no `cuda`, and the
+file is named by `--payload FILE --variant cuda`.
+
+## The model
+
+aildb computes embeddings with a model file of GGUF, and the window
+asks for one before it indexes. The installer fetches
+nomic-embed-text v1.5 as a file of 4 bits,
+`nomic-embed-text-v1.5.Q4_K_M.gguf`, 84106624 bytes, from the
+repository of its authors at the revision
+`0188c9bf409793f810680a5a431e7b899c46104c`, into the directory
+`models` of the installation. The file is taken only if its SHA-256
+is `d4e388894e09cf3816e8b0896d81d265b55e7a9fff9ab03fe8bf4ef5e11295ac`.
+
+It is written as `<name>.part` and takes its name once it is whole
+and its SHA-256 is that one. A fetch that was interrupted goes on
+from the bytes that are there, by a request for the rest; a server
+that answers with the whole file has it written anew. A file that
+is there with that SHA-256 is not fetched.
+
+The model is then named in the settings of the window, `gui.json`,
+with the prefixes it asks for, `search_document: ` and
+`search_query: `, so that the index of a directory that has none
+begins with them (`docs/desktop.md`). `--model FILE` names a file
+that is on the disk in its place: it stays where it is, and its
+prefixes are written only if its name begins with
+`nomic-embed-text`. `--no-model` leaves the settings as they are.
+
+An installation is whole without the model. If it cannot be
+fetched, the installer says so in a line and what it did stays; the
+window then asks for a model as it did.
+
+A file that has the name of the model in that directory already,
+and that no installation fetched, is someone else's. If it is the
+model, by its SHA-256, nothing is fetched and the settings name it;
+otherwise the installer says in a line that it was left as it is.
+In both cases it is in no manifest, and the removal leaves it. The
+same holds for a part of a fetch that no installation began. The
+model is listed in the manifest once it is whole, and not before: a
+fetch that fails lists nothing that the removal would take away
+later.
+
+## On Linux
+
+| What | Where |
+|---|---|
+| The files of the payload, the installer itself as `aildb-installer`, and `installed.json` | `$XDG_DATA_HOME/aildb`, or `~/.local/share/aildb` |
+| The model | `models` in that directory |
+| Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
+| The desktop entry `aildb-desktop.desktop` | `applications` of `$XDG_DATA_HOME` |
+| Its icon `aildb-desktop.svg` | `icons/hicolor/scalable/apps` of `$XDG_DATA_HOME` |
+
+Where `~/.local/bin` is not among the directories of `PATH`, the
+line `export PATH="$HOME/.local/bin:$PATH" # added by aildb-installer`
+is added to `~/.profile`, or to `~/.zprofile` when `SHELL` is zsh,
+and the installer says that it holds from the next login on.
+
+Where `~/.local/bin` has a program named `aildb` or `aildb-desktop`
+that is no link to the installed one, it is left and the installer
+says that the command is not found by its name. With `--replace` it
+is given the name `<name>.before-aildb-installer`, unless something
+has that name, and has its own name again when the installation is
+removed, also after installations over that one. A link to the
+installed executable that someone else made is left to them: it is
+in no manifest, and the removal leaves it.
+
+## On macOS
+
+| What | Where |
+|---|---|
+| The files of the payload, the installer itself and `installed.json` | `~/Applications/aildb.app/Contents/MacOS` |
+| `Info.plist`, which makes that directory an application whose executable is the window | `~/Applications/aildb.app/Contents` |
+| The model | `~/Library/Application Support/aildb/models` |
+| Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
+
+The bundle is the window among the applications, so it is the
+shortcut: without one, `Info.plist` is not written. A directory
+named by `--dir` is no bundle, and the installer says that the
+window is then not among the applications; its model is in `models`
+of that directory. The links, and a program that has the name of
+one, are as on Linux, and the line goes to `~/.zprofile` unless
+`SHELL` names another shell than zsh.
+
+The bundle has no icon of its own, and the files of the licences
+are beside the executables in `Contents/MacOS`, where a bundle that
+is signed has only executables. Both wait for the signature of the
+bundle, which waits for review.
+
+## On Windows
+
+| What | Where |
+|---|---|
+| The files of the payload, the installer itself as `aildb-installer.exe`, and `installed.json` | `%LOCALAPPDATA%\Programs\aildb` |
+| The model | `models` in that directory |
+| The directory of the files, among those of the commands | the value `Path` of `HKEY_CURRENT_USER\Environment` |
+| The shortcut `aildb.lnk` | `Microsoft\Windows\Start Menu\Programs` of `%APPDATA%` |
+| The entry of the installed programs | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\aildb` |
+
+The commands are found by their directory and not by links, so no
+other program has their place and `--replace` changes nothing. The
+directory is put at the end of `Path` if it is not there, compared
+without regard to the case of its letters; the value keeps its type
+and what else it has, and the programs that are running are told
+that the environment changed, so that a terminal opened afterwards
+finds the commands. The entry of the installed programs has the
+name, the version, the directory, and the command that takes the
+installation away, with and without its window, by which the
+settings of Windows remove it.
+
+The removal takes the directory out of `Path` and removes the key.
+Windows removes no program while it runs, and the one that removes
+is among the files: it is given a name in the directory of
+temporary files, `aildb-installer-<number>.removed.exe`, where it
+stays, and its directory is then removed.
+
+A command of a client of MCP is found on Windows as `.exe`, `.cmd`
+or `.bat`.
+
+On any other system the installer says that it does not install
+there yet.
+
+## The manifest and the removal
+
+`installed.json`, beside the executables, lists everything that was
+written, in the order it was written: each directory that was made,
+each file and link, the line of the profile, a program that was
+given another name, on Windows the directory added to `Path` and the
+key of the registry, and an MCP server that a client took. `aildb-installer --uninstall` undoes that list
+from its last entry to its first, and nothing else: a directory
+that still has something in it stays, a link that is a file by now
+stays, the line is taken out of the profile and what else the file
+has is kept, and a program that was moved gets its name back if the
+name is free. The desktop entry has an action `Uninstall aildb`
+that runs it.
+
+The installer writes over nothing that it did not write. A file
+that is in the directory of the files already, under a name of the
+payload, of the manifest, of the licences or of the uninstaller, and
+that no manifest there lists, is someone else's: nothing is written
+then, and the installer says which file it is. So is a desktop entry
+or another file of that kind that an installation would write. A
+directory that has other names in it is installed into, and the
+removal leaves them.
+
+An installation over another takes nothing of the other away before
+it is whole itself, and leaves the manifest of the other as it is
+until then: its own is written beside it, as
+`installed.json.upgrade`, with what the other wrote and where each
+file of the other that it wrote over was moved, a directory
+`.replaced-<number>-<number>` that it makes under a name nothing
+had. Each entry is in that file before what it names is written. A
+link and a line of the profile that the other made are taken as its
+own. When it is whole, and a variant for a card has listed one, its
+manifest takes the name `installed.json`,
+which is the moment from which it is the one installed; then what
+the other wrote and it did not write again is taken away, with the
+files that were moved, but for the model the other fetched, which is
+the same for every version and goes on to the next manifest, and an
+MCP server that a client took.
+
+An installation that fails, at any step, takes away what it wrote
+and puts each file of the other back: the other is then as it was,
+with its executables, its manifest, its links and its shortcut. One
+that is ended, as a process that is killed is, leaves
+`installed.json.upgrade`: the next installation or removal in that
+directory first undoes it by that file, as if it had failed, and
+then goes on. One that is ended after its manifest took the name is
+finished by the next instead. A first installation that is ended
+leaves a manifest of what it wrote so far, which the next is
+written over and which the removal takes away. On Windows the entry
+of the installed programs may say the version that failed.
+
+A file of the other that cannot be put back, since something else
+has its name by now, is an error of the installation or the removal
+that tried, which then does nothing else: `installed.json.upgrade`
+and the directory of the files that were moved stay, and each start
+of the installer in that directory tries again, and fails in the
+same way, until the file is back.
+
+A directory is known by the name the system itself gives it, with
+every link on the way to it followed, whatever name `--dir` or the
+home of the user gave it: the manifest, the paths in it, the links
+to the commands and the lock below are of that name, so that a
+directory that is reached by two names is one directory to the
+installer. What is not there yet keeps its names below what is. The
+name is asked once, before the lock is taken: an installation goes
+on in the directory it locked, also when it installs the variant of
+the processor in the place of another, and a link that leads
+elsewhere by then changes nothing.
+
+A manifest lists itself, and so says by which name its directory
+was known when it was written: through a link, by an installer of
+before, or where the directory was before it was moved. That name
+may lead elsewhere by now. What a manifest lists below its directory
+is therefore read by the name of the directory the manifest is in,
+before anything is undone, written over or put back: a removal and
+an installation over another touch the files of that directory and
+no file of the same name elsewhere. What is listed outside the
+directory, the links to the commands, the desktop entry and the
+line of a profile, is read as it is written, and a link to a command
+that the other installation made is made again, wherever it led.
+
+What is listed below the directory is touched only where it is in
+the directory still. If a directory on the way to a file is a link
+by now, the file of that name is where the link leads and is someone
+else's: the removal leaves it, says so in a line, and takes the
+rest away; an installation over another does not write it, and one
+that was ended does not put a file back through the link, which is
+an error until the directory is one again. The same holds for the
+model: it is fetched only where the directory of the models is the
+one the installation named when it began, in the directory of the
+files or, on macOS, beside the settings. If that name, or the name
+of the model or of its part, is a link by now, nothing is fetched,
+and a line says that the model was not installed. The directories
+that the removal takes away once its lock is gone are those the
+file of the lock was in, above the directory of the installation,
+and no other.
+
+One installer is at work in a directory at a time. An installation
+and a removal hold a lock from before they read the manifest of the
+directory until they last write it, the fetch of the model included:
+a file beside the directory, `.<its name>.lock`, as
+`~/.local/share/.aildb.lock`, which the system unlocks when the
+process ends, however it ends, and which is taken away when the lock
+is let go. Another installation or removal in that directory does
+not wait: it ends with status 5 and has changed nothing, so that an
+installation that is still at work is never taken for one that was
+ended, and is neither undone nor removed. The directories that are
+made for that file are listed in the manifest as the others.
+
+The file is made under a name that nothing has, and has one line in
+it that says what it is from the moment it has the name: the line is
+written to a file of another name beside it,
+`.<its name>.lock.<number>-<number>.tmp`, which is then given the
+name of the lock as well, as the system does only if nothing has
+that name, and loses its own. An installer that is ended, or a disk
+that takes no more, leaves no file of the name of the lock without
+its line, and a lock that cannot be made leaves nothing: the next
+start makes it. A file system that gives a file no second name, as
+FAT does, has no lock: the installer ends there with status 4 before
+it writes anything, since a file made under the name and then
+written would, if the installer were ended between the two, be one
+that is no lock and that nothing may take away. One that is there already is taken as a
+lock only if it is a file with that line, which an installer that
+was ended left. Anything else of that name is someone else's: a file
+with other bytes or with none, a directory, or a link, which is not
+followed. It is neither written nor taken away, and the installer
+ends with status 3 before it writes anything.
+
+The names that the installer takes for a moment are ones that
+nothing has: the file that takes the name of the manifest, or of the
+settings of the window, is made as `<name>.<number>-<number>.tmp`
+and only if no such file is there, and the same holds for the
+directory above. What is in the directory under such a name is left
+as it is, and a file `installed.json.upgrade` that no installation
+wrote stops an installation over another before it writes.
+
+The settings of the window are the user's: they are in no manifest
+and stay when the installation is taken away. A model they name
+that is gone is not given to a new index.
+
+## Without a window
+
+```
+aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
+                [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
+                [--no-model | --model FILE] [--mcp DIRECTORY]
+aildb-installer --licences
+aildb-installer --uninstall --silent [--dir DIRECTORY]
+aildb-installer --detect
+aildb-installer --version
+```
+
+A directory or a file that is named from the working directory is
+kept as it is from the root, in the manifest, the links, the
+settings of the window and a client of MCP: the installation is
+found and removed from any other directory.
+
+A second installation in another directory does not write over the
+links and the shortcut of the first: it is installed with
+`--no-path --no-shortcut`, or it fails and says which file is the
+other's.
+
+`--variant` names a payload of the installer; without it the
+variant is the one that fits the machine. With `--payload` it is
+what the manifest says the file is, `cpu` if it is not given.
+`--dir` is the directory of the files in the place of the one of
+the system. `--no-path` makes no links and changes no profile, and
+`--no-shortcut` writes no desktop entry. `--uninstall` takes the
+directory that is named, or the one the executable is in when a
+manifest is beside it, or the one of the system.
+
+It prints one line when it is done, and what a person should know
+as lines `aildb-installer: ...` on the standard error. The statuses
+are those of aildb: 2 for arguments that are not those of the
+command, 3 for a payload or a manifest that is not valid, or
+nothing installed, 4 when the system refused something, and 5 when
+another installer is at work in the directory.
+
+## How the installers are built
+
+`make dist` runs `tools/dist.sh`. The sources of this repository at
+`REV` (the tag `v<version>` if there is one, `HEAD` otherwise) are
+taken out of git into `build/dist/src`; the engine is the revision
+of aildb that `Cargo.lock` has, which cargo fetches. For each
+variant of `VARIANTS` the window and the command are built with the
+features of the variant, both from this workspace, so that llama.cpp
+is compiled once for the two and they are of one `Cargo.lock`, and
+packed with `LICENSE`, `NOTICE` and `BUILD`, which says the versions,
+the revisions and how it was built. Then the installer is built with
+`AILDB_PAYLOAD_DIR` naming those archives, which `installer/build.rs`
+puts into it.
+
+| System | `VARIANTS` unless named | The installer |
+|---|---|---|
+| Linux | `cpu vulkan` | `aildb-installer-<version>-<machine>-linux.tar.gz`: the executable, `LICENSE`, `NOTICE` |
+| Windows | `cpu vulkan` | `aildb-installer-<version>-<machine>-windows.exe` |
+| macOS, a processor of Apple | `metal` | `aildb-installer-<version>-aarch64-macos.dmg`: `Install aildb.app` |
+| macOS, a processor of Intel | `cpu` | `aildb-installer-<version>-x86_64-macos.dmg` |
+
+Each has a `.sha256` beside it. The variant `cuda` is built when it
+is named. Its payload is not in the installer:
+`aildb-payload-<version>-<machine>-<system>-cuda.tar.gz` is written
+beside it, and the installer is compiled with its address in
+`RELEASE_URL` (the files of the release `v<version>` of this
+repository on GitHub, unless it is named), its size and its SHA-256.
+`CUDA_LICENCE` names the file of the agreement of NVIDIA that the
+installer shows. On Windows the libraries of CUDA that the
+executables load are packed beside them.
+
+On Linux everything is built in a container, `Containerfile`, by
+podman or docker: AlmaLinux 8, whose C library is of the version
+2.28, with the C++ library linked in (`static-stdcxx`), as the
+archive of aildb is. For Vulkan the headers and the loader are those
+of that system; the compiler of shaders, `glslc`, is in none of its
+repositories, so a stage builds it from the sources of shaderc at a
+tag and installs the headers of SPIR-V that shaderc names, which
+llama.cpp asks for. For CUDA the first stage is an image that has
+its toolkit (`CUDA_BASE`). `NATIVE=1`, and every other system, builds
+with the cargo and the toolkits of the machine, in `build/dist/target`
+or in the directory `TARGET` names. On Windows `TARGET` is to be a
+short path, as `C:/t`: for Vulkan the build of llama.cpp configures a
+project of its own some ten directories below, and the compiler of
+that system opens no path of more than 260 characters (in a
+checkout of the workflow, `error C1041: cannot open program
+database`). There llama.cpp is also built by Ninja
+(`CMAKE_GENERATOR=Ninja`, with the compiler of Visual Studio named by
+its environment): with the projects of Visual Studio 18 and CMake 4.5
+the steps of its generator of shaders ran out of their order, the
+installation before the configuration, and the variant of Vulkan was
+not built.
+
+`make dist-check [MODEL=FILE] [IMAGE=...]` runs
+`tools/dist-check.sh`: the installer for Linux in a container
+without Rust, git and network, AlmaLinux 8 unless another is named.
+It refuses without the agreement and leaves the home empty,
+installs the variant of the processor, runs the command and the
+window it installed by their links, builds an index and searches it
+with the score that is expected, removes the installation and
+finds the home empty. With a model file it also indexes a directory
+and searches it in words.
+
+`.github/workflows/release.yml` runs `make dist` on the five runners
+that the workflow of aildb has, with `cuda` on Linux x86-64 and on
+Windows, runs `make dist-check` on Linux in seven systems, and on
+each runner installs every variant without a window, runs what was
+installed and removes it. It keeps the installers as artifacts and
+publishes nothing. Since 2026-12-13 it runs when `main` changes, as
+a merge of a pull request does, and when it is started by hand, and
+no longer for a pull request or for a tag: the runs written below
+were for a pull request, as it ran then.
+
+## What was checked
+
+`installer/tests/payload.rs` unpacks a payload and has archives
+refused; `manifest.rs` reads a manifest back, undoes each kind of
+entry, and ends an installation over another after each of its
+steps, which the next start undoes or finishes; `install.rs` ends
+one at three of its parts and installs over it or removes it, and
+installs into a home of its own, with and
+without `~/.local/bin` on `PATH`, over another installation, beside
+a program of the same name, with a payload that is not valid and
+with a shortcut that cannot be written, and compares the home after
+the removal with what it was; `detect.rs` has scripts in the place of
+`aildb` and `nvidia-smi` say what a machine has, and
+`detect_fallback.rs` installs a variant for a card that lists none;
+`fetch.rs` fetches from a server
+of the test, whole, after a connection that was cut, after a fetch
+that was stopped, and a file with another SHA-256; `model.rs`
+installs with a model that is fetched, kept by an installation over
+it, not there, and on the disk; `licences.rs` shows that every crate
+of the executables is named and is in `Cargo.lock`, that llama.cpp
+is among the texts, that nothing is written before each agreement
+an installation needs, and that the command refuses without
+`--accept-licences`; `mcp.rs` has scripts in the place of the
+commands of the clients, which keep what they were called with: the
+server added to each and removed with the installation, a client
+that has the name already, one that fails, a directory without an
+index and one that is none, an installation over another, and a
+client that is gone at the removal; `command.rs` starts the
+executable. These are
+compiled without the window. `wizard.rs` gives the state of the
+window the messages that clicks send and does the work of each as
+its thread does: the steps of an installation, with each button
+that waits, an installation that fails, the removal, the variant of
+CUDA fetched once its licence is agreed to, and the settings read
+by the code of aildb-desktop. `window.rs` draws every step without
+a display at 900x720 with the simulator of iced and clicks through
+them; `make shots` writes each as a PNG file.
+
+On 2026-12-13, on Linux x86-64, `make test` passed, and the fourteen
+pictures of the steps were looked at, in the dark palette and the
+welcome in the light one. The window was not opened on a display,
+and the dialogs of the system were not opened by a test.
+
+On 2026-12-13 the file of the model was fetched from its address
+with curl: 84106624 bytes with the SHA-256 that is expected.
+The tests of an installation run on Linux alone.
+
+What macOS does is files and links, so `system_macos.rs` runs it on
+any Unix: the places, the bundle with its `Info.plist`, the links
+and the line of `.zprofile`, all undone, and a directory that is no
+bundle. `path_value.rs` has the value `Path` of Windows as text: a
+directory added once and taken out with the rest as it was written.
+`manifest.rs` reads the entries of Windows back and shows that
+another system leaves them and says so.
+
+Nothing was run on macOS or on Windows. The code of Windows that
+calls the registry, writes the shortcut and tells the running
+programs (`installer/src/system/windows.rs`) was compiled on
+2026-12-13 on Linux for `x86_64-pc-windows-msvc` by `cargo check`
+and `cargo clippy`, in a package with the manifest and the module
+of the systems alone, since the crate of TLS compiles C that this
+machine has no compiler of Windows for. No test writes into the
+registry of the machine that runs it: an installation and its
+removal on Windows are for the job of the release workflow.
+
+On 2026-12-13, on Linux x86-64 (a Core i7-12700H, docker), at the
+revision that adds `tools/dist.sh`, with the engine at `05f48e6`:
+
+- `VARIANTS="cpu vulkan" make dist` built the executables of both
+  variants and the installer in the container and wrote
+  `aildb-installer-0.1.0-x86_64-linux.tar.gz`, 53964143 bytes. The
+  command is 10364560 bytes for the processor and 44433792 for
+  Vulkan, the window 24969728 and 59038456, and the installer with
+  both payloads in it 68560680.
+- `make dist-check` passed in AlmaLinux 8: the installer refused
+  without the agreement, installed, the command and the window said
+  their versions by their links, the index of three records was
+  searched with the score 0.970495, and after the removal the home
+  was empty.
+- On the machine itself, which has a GeForce RTX 3050 beside the
+  card of its processor, `--detect` of that installer said that
+  Vulkan works and took it. `--silent --accept-licences`, for a home
+  that was empty, installed the variant of Vulkan, fetched the
+  model, 84106624 bytes, and named it in `gui.json`. The installed
+  command listed both cards, indexed three files with `--device
+  gpu` and found the one of the zebra by `an animal with stripes`.
+  The removal left the settings, and what the drivers of the cards
+  keep under `.cache`, and nothing else.
+
+On the same day and machine, at the revision `2a2b06a`,
+`VARIANTS="cpu vulkan cuda" make dist` built the three variants,
+that of CUDA in `docker.io/nvidia/cuda:13.3.1-devel-rockylinux8`:
+
+- The payload `aildb-payload-0.1.0-x86_64-linux-cuda.tar.gz` is
+  1027180422 bytes; its command is 713625448 bytes and its window
+  728263968, each with the libraries of CUDA in it. The archive of
+  the installer is 53955877 bytes.
+- `--detect` of that installer, which is compiled with the address
+  of the payload, said that CUDA works for the GeForce RTX 3050 and
+  took it, before Vulkan.
+- `--silent --accept-licences --variant cuda --payload` with that
+  file, for a home that was empty, installed the variant, with
+  `NVIDIA-CUDA-LICENCE` and `THIRD-PARTY` beside the executables,
+  and fetched the model. The installed command listed the card as
+  `CUDA0`, indexed three files with `--device gpu` and found the one
+  of the zebra; the window said its version; the removal left the
+  settings and what the driver keeps, and nothing else.
+
+On 2026-12-13, at the revision `85f9345`, the two workflows ran
+for a pull request, with the engine a checkout of the default branch
+of aildb beside the sources, as they had it then:
+
+- `test` passed on `ubuntu-latest`, `windows-latest` and
+  `macos-latest`: the format, the lints and every test that the
+  system of the runner compiles.
+- `release` passed on its five runners: `ubuntu-latest` (cpu,
+  vulkan, cuda; 1 h 36 min), `ubuntu-24.04-arm` (cpu, vulkan; 14
+  min), `windows-2022` (cpu, vulkan, cuda; 1 h 46 min),
+  `macos-latest` (metal; 9 min) and `macos-15-intel` (cpu; 16 min).
+  Each built its installer with `make dist`, installed every variant
+  it has without a window, the one of CUDA from its file, ran
+  `aildb --version`, `aildb-desktop --version` and `aildb devices`
+  of what it installed, built and searched an index with the
+  variants of the processor and of Metal, and removed the
+  installation; the two of Linux also ran `make dist-check` in
+  AlmaLinux 8 and in six other images.
+- The runner of Windows needed, each found by a run that failed:
+  the archives written through the standard output, since its `tar`
+  takes `D:` for a host; a short directory for the build (`TARGET`),
+  since the build of llama.cpp for Vulkan makes paths beyond 260
+  characters; Ninja and the compiler by its name, since with the
+  projects of Visual Studio 18 the generator of shaders was
+  installed before it was configured; the linker of Visual Studio
+  named to cargo, since the `link` of the shell is found before it;
+  and Visual Studio 2022 (`windows-2022`), since the compiler of
+  CUDA 13.2 ends with an access violation under that of Visual
+  Studio 18.
+
+On the same day, at the revision `439697d`, they ran again, with the
+engine fetched by cargo from its address at the tag `v0.3.0` and no
+checkout beside the sources: `test` passed on its three runners and
+`release` on its five, each doing what is said above
+(`ubuntu-latest` 1 h 53 min, `ubuntu-24.04-arm` 12 min,
+`windows-2022` 2 h 12 min, `macos-latest` 8 min, `macos-15-intel`
+16 min). That revision has the lock of an installer, the directory
+resolved once and the bounds of what a removal takes away, which
+the earlier run had not.
+
+No runner has a graphics card: that a variant for one computes on a
+card is known for Linux x86-64 alone, from the runs above.
+
+The payload was given as a file: no release has it, so the fetch of
+it from its address was not run but by `tests/wizard.rs`, against a
+server of the test. The installer was built without the text of the
+agreement of NVIDIA and says where it is read. The window of the
+installer was not opened, and neither was the window it installed.
