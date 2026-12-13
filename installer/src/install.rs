@@ -79,7 +79,10 @@ pub const PROCESSOR: &str = "cpu";
 /// A variant for a card is asked for its devices once its files are
 /// written. If it does not start, or lists no card, and a payload of
 /// the processor was given, what was written is taken away and that
-/// payload is installed in its place, and a note says why. Only then
+/// payload is installed in its place, and a note says why. Without
+/// such a payload a variant that starts and lists no card stays,
+/// with a note, since it computes on the processor; one that does
+/// not start is taken away, and the installation fails. Only then
 /// is the installation the one of the directory: until the variant
 /// that stays is chosen and written, an installation that was there
 /// is the one that a failure leaves.
@@ -101,7 +104,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     let mut done = write(env, asked, lock.made(), said)?;
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
-        if let Err(why) = detect::check(&done.places.files) {
+        if let Err(detect::Unfit { starts, why }) = detect::check(&done.places.files) {
             let processor = match &asked.fallback {
                 Some(processor) => {
                     let again = Asked {
@@ -116,7 +119,17 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                     done = write(env, &again, lock.made(), said)?;
                     ", and the one of the processor was installed"
                 }
-                None => "",
+                // it computes on the processor, and stays
+                None if starts => "",
+                // it does nothing at all, and nothing is put in
+                // its place: what was there is the installation
+                None => {
+                    let e = Error::invalid(format!(
+                        "the variant {} does not start here, and this installer has none of the processor to install in its place: {why}",
+                        asked.variant
+                    ));
+                    return Err(undone(&mut done.manifest, e));
+                }
             };
             done.notes.insert(
                 0,

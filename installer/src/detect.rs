@@ -252,16 +252,29 @@ impl Found {
     }
 }
 
+/// Why an installed variant does not compute on a card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unfit {
+    /// Whether its `aildb` started and listed its devices: one that
+    /// did computes on the processor, and one that did not does
+    /// nothing at all.
+    pub starts: bool,
+    pub why: String,
+}
+
 /// Whether an installed variant computes on a card, as it was
 /// installed for: its `aildb devices` lists one. The error says why
 /// it does not.
-pub fn check(files: &Path) -> std::result::Result<Vec<Device>, String> {
+pub fn check(files: &Path) -> std::result::Result<Vec<Device>, Unfit> {
     let aildb: PathBuf = files.join(system::executable("aildb"));
-    let all = devices(&aildb)?;
+    let all = devices(&aildb).map_err(|why| Unfit { starts: false, why })?;
     if all.iter().any(Device::is_card) {
         Ok(all)
     } else {
-        Err(format!("{} lists no graphics card", aildb.display()))
+        Err(Unfit {
+            starts: true,
+            why: format!("{} lists no graphics card", aildb.display()),
+        })
     }
 }
 

@@ -53,6 +53,7 @@ fn the_devices_of_an_executable() {
     assert!(
         detect::check(top.path())
             .unwrap_err()
+            .why
             .ends_with("lists no graphics card")
     );
 

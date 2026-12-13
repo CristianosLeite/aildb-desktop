@@ -156,3 +156,42 @@ fn what_was_installed_stays_until_a_variant_is_chosen_and_written() {
     );
     assert_eq!(common::tree(&home), []);
 }
+
+/// A variant that does not start, with no payload of the processor
+/// to install in its place, as an installer that carries one variant
+/// alone has none: the installation fails, and what was installed
+/// stays.
+#[test]
+fn a_variant_that_does_not_start_and_nothing_to_install_in_its_place() {
+    let top = tempfile::tempdir().unwrap();
+    let home = top.path().join("home");
+    let (env, first, files) = asked(top.path(), "cpu", &aildb(&[PROCESSOR]), false);
+    install::install(&env, &first, &mut |_| {}).unwrap();
+    let before = common::tree(&home);
+
+    let fails = b"#!/bin/sh\necho 'no libvulkan.so.1' >&2\nexit 127\n";
+    let none = top.path().join("next");
+    let (_, mut next, _) = asked(&none, "metal", fails, false);
+    next.dir = first.dir.clone();
+    match install::install(&env, &next, &mut |_| {}) {
+        Err(aildb::error::Error::Invalid(text)) => {
+            assert!(
+                text.starts_with("the variant metal does not start here")
+                    && text.ends_with(": no libvulkan.so.1"),
+                "{text}"
+            );
+        }
+        other => panic!("{:?}", other.map(|done| done.notes)),
+    }
+    assert_eq!(common::tree(&home), before);
+    assert_eq!(fs::read(files.join("aildb")).unwrap(), aildb(&[PROCESSOR]));
+
+    // and where nothing was installed, nothing is
+    assert!(
+        install::uninstall(&env, first.dir.as_deref())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(install::install(&env, &next, &mut |_| {}).is_err());
+    assert_eq!(common::tree(&home), []);
+}

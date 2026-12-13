@@ -179,6 +179,13 @@ directory until the variant that stays is written: if the variant of
 the processor cannot be installed either, the installation that was
 there is as it was, and where there was none nothing is installed.
 
+An installer that has no variant of the processor, as the one of
+macOS that carries `metal` alone, has nothing to install in the
+place of a variant. One that starts and lists no card stays then,
+with a line that says so, since it computes on the processor. One
+that does not start is taken away and the installation fails with
+status 3: the installation that was there is as it was.
+
 The variant of CUDA has the libraries of CUDA in it and is too
 large to carry. A release has it as a file, and an installer is
 built with its address, its SHA-256 and its size (`AILDB_CUDA_URL`,
