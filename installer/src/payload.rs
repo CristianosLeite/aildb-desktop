@@ -111,7 +111,7 @@ impl Payload {
                     if let Some(parent) = path.parent() {
                         manifest.directory(parent)?;
                     }
-                    manifest.written(&path);
+                    manifest.claim(&path)?;
                     // the mode of the entry goes with it, so that an
                     // executable is one
                     entry

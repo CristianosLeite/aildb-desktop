@@ -297,10 +297,28 @@ has is kept, and a program that was moved gets its name back if the
 name is free. The desktop entry has an action `Uninstall aildb`
 that runs it.
 
-An installation over another takes the other away by its manifest
-first, once the new payload was read whole, but for the model it
-fetched, which is the same for every version and goes on to the
-next manifest. An installation that fails takes away what it wrote.
+The installer writes over nothing that it did not write. A file
+that is in the directory of the files already, under a name of the
+payload, of the manifest, of the licences or of the uninstaller, and
+that no manifest there lists, is someone else's: nothing is written
+then, and the installer says which file it is. So is a desktop entry
+or another file of that kind that an installation would write. A
+directory that has other names in it is installed into, and the
+removal leaves them.
+
+An installation over another takes nothing of the other away before
+it is whole itself. A file of the other that it writes is first
+moved into `.replaced-<number>` in the directory of the files; a
+link and a line of the profile that the other made are taken as its
+own. When it is whole, what the other wrote and it did not write
+again is taken away, with the files that were moved, but for the
+model the other fetched, which is the same for every version and
+goes on to the next manifest, and an MCP server that a client took.
+An installation that fails, at any step, takes away what it wrote
+and puts each file of the other back: the other is then as it was,
+with its executables, its manifest, its links and its shortcut. On
+Windows the entry of the installed programs may then say the version
+that failed.
 
 The settings of the window are the user's: they are in no manifest
 and stay when the installation is taken away. A model they name

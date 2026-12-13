@@ -153,7 +153,11 @@ pub fn integrate(
     if wanted.path {
         let dir = places.files.to_string_lossy().into_owned();
         let (value, vtype) = path_value().map_err(|e| registry("read Path", e))?;
-        if let Some(with) = path_value::added(&value, &dir) {
+        let entry = Entry::Path(places.files.clone());
+        if path_value::added(&value, &dir).is_none() && manifest.owned(&entry) {
+            // the directory an installation in the same place added
+            manifest.entries.push(entry);
+        } else if let Some(with) = path_value::added(&value, &dir) {
             // the entry first, so that what was written is taken out
             manifest.entries.push(Entry::Path(places.files.clone()));
             set_path_value(&with, vtype).map_err(|e| registry("write Path", e))?;
@@ -181,7 +185,7 @@ pub fn integrate(
                 };
                 let mut link = mslnk::ShellLink::new(&window).map_err(failed)?;
                 link.set_name(Some("Index a directory and search it in words".to_string()));
-                manifest.entries.push(Entry::File(at.clone()));
+                manifest.claim(&at)?;
                 link.create_lnk(&at).map_err(failed)?;
             }
             None => notes.push(

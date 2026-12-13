@@ -15,7 +15,7 @@ use crate::VERSION;
 use crate::detect;
 use crate::fetch;
 use crate::licences::{self, Agreed};
-use crate::manifest::Manifest;
+use crate::manifest::{Entry, Manifest};
 use crate::mcp::{self, Client};
 use crate::model::{self, Model};
 use crate::payload::Payload;
@@ -243,15 +243,40 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    if at.is_file() {
-        said(Said::Part("Removing the installation that was there"));
-        let (left, carried) = Manifest::load(&at)?.replace();
-        notes.extend(left);
-        manifest.entries = carried;
+    let replaces = at.is_file();
+    if replaces {
+        // nothing of it is taken away before this one is whole
+        let aside = places
+            .files
+            .join(format!(".replaced-{}", std::process::id()));
+        manifest.over(&Manifest::load(&at)?, aside);
+    }
+    // what is in the directory under a name that is to be written,
+    // and is of no installation, is someone else's: nothing is
+    // written then
+    let mut writes: Vec<PathBuf> = names.clone();
+    writes.push(PathBuf::from(Manifest::NAME));
+    writes.push(PathBuf::from("THIRD-PARTY"));
+    if asked.variant == "cuda" {
+        writes.push(PathBuf::from("NVIDIA-CUDA-LICENCE"));
+    }
+    if asked.uninstaller.is_some() {
+        writes.push(PathBuf::from(system::executable(UNINSTALLER)));
+    }
+    for name in &writes {
+        let path = places.files.join(name);
+        if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_dir())
+            && !manifest.owned(&Entry::File(path.clone()))
+        {
+            return Err(Error::invalid(format!(
+                "{} is there already and is no file of an installation of aildb: nothing was written",
+                path.display()
+            )));
+        }
     }
     let mut write = || -> Result<()> {
         manifest.directory(&places.files)?;
-        manifest.written(&at);
+        manifest.claim(&at)?;
         manifest.save(&at)?;
         said(Said::Part("Writing the files"));
         asked.payload.unpack(&places.files, &mut manifest)?;
@@ -267,7 +292,7 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         }
         if let Some(installer) = &asked.uninstaller {
             let copy = places.files.join(system::executable(UNINSTALLER));
-            manifest.written(&copy);
+            manifest.claim(&copy)?;
             fs::copy(installer, &copy)
                 .map_err(|e| Error::io(format!("cannot write {}", copy.display()), e))?;
         }
@@ -277,9 +302,15 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         manifest.save(&at)
     };
     if let Err(e) = write() {
-        manifest.undo();
+        manifest.rollback();
         return Err(e);
     }
+    // whole: what the installation before it had and this one has
+    // not goes now
+    if replaces {
+        said(Said::Part("Removing the installation that was there"));
+    }
+    notes.extend(manifest.settle());
     Ok(Done {
         places,
         manifest,

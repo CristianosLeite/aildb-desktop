@@ -354,3 +354,90 @@ fn an_installation_that_fails_takes_itself_away() {
     }
     assert_eq!(tree(&home), before);
 }
+
+/// A file that is in the directory already, under a name the
+/// installation writes, is someone else's: nothing is written, and
+/// it is as it was.
+#[test]
+fn a_file_of_someone_else_is_not_written_over() {
+    for name in ["BUILD", "aildb", "THIRD-PARTY", "installed.json"] {
+        let h = Home::new();
+        let dir = h.top.path().join("mine");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join(name), b"of a person").unwrap();
+        fs::write(dir.join("other"), b"another").unwrap();
+        let mut asked = h.asked(&payload(), ALL);
+        asked.dir = Some(dir.clone());
+        let before = tree(h.top.path());
+        match install::install(&h.env(), &asked, &mut |_| {}) {
+            // a file of the name of the manifest that is none is
+            // said to be none
+            Err(Error::Invalid(text)) if name == Manifest::NAME => {
+                assert!(text.ends_with("is no manifest"), "{text}")
+            }
+            Err(Error::Invalid(text)) => {
+                assert!(
+                    text.contains("is no file of an installation of aildb"),
+                    "{text}"
+                );
+                assert!(text.contains(name), "{text}");
+            }
+            other => panic!("{other:?} for {name}"),
+        }
+        assert_eq!(tree(h.top.path()), before, "{name}");
+        assert_eq!(fs::read(dir.join(name)).unwrap(), b"of a person");
+    }
+    // a directory that has other names in it is installed into, and
+    // the removal leaves them
+    let h = Home::new();
+    let dir = h.top.path().join("mine");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("other"), b"another").unwrap();
+    let mut asked = h.asked(&payload(), ALL);
+    asked.dir = Some(dir.clone());
+    install::install(&h.env(), &asked, &mut |_| {}).unwrap();
+    assert!(install::uninstall(&h.env(), Some(&dir)).unwrap().is_empty());
+    assert_eq!(fs::read(dir.join("other")).unwrap(), b"another");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+/// An installation over another that fails, as late as where the
+/// commands are made found, leaves the other as it was: its
+/// executables, its manifest and its links.
+#[test]
+fn an_installation_over_another_that_fails_leaves_the_other() {
+    let h = Home::new();
+    let home = h.home();
+    let old = archive(&[
+        program("aildb-desktop", b"old"),
+        program("aildb", b"old"),
+        file("OLD", b"only the old one has it"),
+    ]);
+    install::install(&h.env(), &h.asked(&old, ALL), &mut |_| {}).unwrap();
+    // the directory of the links is no longer among those of the
+    // commands, and the profile that would get a line is no text
+    fs::write(home.join(".profile"), [0xff, 0xfe, b'\n']).unwrap();
+    let env = Env::of(&[
+        ("HOME", home.to_str().unwrap()),
+        ("PATH", "/usr/bin"),
+        ("SHELL", "/bin/bash"),
+    ]);
+    let before = tree(&home);
+    let mut asked = h.asked(&payload(), ALL);
+    asked.variant = "vulkan".to_string();
+    match install::install(&env, &asked, &mut |_| {}) {
+        Err(Error::Io(text, _)) => assert!(text.contains(".profile"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(tree(&home), before);
+    let files = home.join(".local/share/aildb");
+    assert_eq!(fs::read(files.join("aildb")).unwrap(), b"old");
+    assert_eq!(
+        Manifest::load(&files.join(Manifest::NAME)).unwrap().variant,
+        "cpu"
+    );
+    // and it is still taken away whole
+    fs::remove_file(home.join(".profile")).unwrap();
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+}

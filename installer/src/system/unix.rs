@@ -26,8 +26,13 @@ pub fn home(env: &Env) -> Result<PathBuf> {
 fn link(link: &Path, to: &Path, wanted: Wanted, manifest: &mut Manifest) -> Result<Option<String>> {
     match fs::symlink_metadata(link) {
         Ok(m) if m.is_symlink() && fs::read_link(link).ok().as_deref() == Some(to) => {
-            fs::remove_file(link)
-                .map_err(|e| Error::io(format!("cannot remove {}", link.display()), e))?;
+            // the link of an installation in the same place: it
+            // stays, and is this one's
+            let entry = Entry::Link(link.to_path_buf());
+            if !manifest.entries.contains(&entry) {
+                manifest.entries.push(entry);
+            }
+            return Ok(None);
         }
         Ok(_) if wanted.replace => {
             let mut kept = link.as_os_str().to_os_string();

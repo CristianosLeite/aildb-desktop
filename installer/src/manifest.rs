@@ -52,6 +52,22 @@ pub struct Manifest {
     pub agreed: Vec<String>,
     pub agreed_at: u64,
     pub entries: Vec<Entry>,
+    /// The installation this one is written over, while it is
+    /// written. It is no part of the file.
+    over: Over,
+}
+
+/// What an installation over another knows of the other until it
+/// is whole: what the other wrote, which is the only thing that may
+/// be written over, and where each file that was written over is
+/// kept, so that the other is put back if this one fails.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Over {
+    owned: Vec<Entry>,
+    /// The directory of the files that were written over.
+    aside: Option<PathBuf>,
+    /// Each of them: where it was, and where it is kept.
+    saved: Vec<(PathBuf, PathBuf)>,
 }
 
 fn text(path: &Path) -> Result<&str> {
@@ -74,7 +90,143 @@ impl Manifest {
             agreed: Vec::new(),
             agreed_at: 0,
             entries: Vec::new(),
+            over: Over::default(),
         }
+    }
+
+    /// This installation is written over `old`. It begins with what
+    /// the other keeps for every version: the files that are kept,
+    /// the directories that are still there and the MCP servers that
+    /// clients were given. Nothing of the other is taken away yet:
+    /// a file of it that this one writes is first moved into
+    /// `aside`, and what this one did not write again is taken away
+    /// by `settle`, once it is whole.
+    pub fn over(&mut self, old: &Manifest, aside: PathBuf) {
+        self.entries = old
+            .entries
+            .iter()
+            .filter(|entry| match entry {
+                Entry::Kept(path) => path.is_file(),
+                Entry::Directory(path) => path.is_dir(),
+                Entry::Server { .. } => true,
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        self.over = Over {
+            owned: old.entries.clone(),
+            aside: Some(aside),
+            saved: Vec::new(),
+        };
+    }
+
+    /// Whether the installation that is written over wrote this.
+    pub fn owned(&self, entry: &Entry) -> bool {
+        self.over.owned.contains(entry)
+    }
+
+    /// A file that is about to be written, which becomes an entry
+    /// before it is there. A file of that name that the installation
+    /// written over wrote is moved aside first; any other file of
+    /// that name is someone else's, and it is an error to write it.
+    pub fn claim(&mut self, path: &Path) -> Result<()> {
+        text(path)?;
+        let entry = Entry::File(path.to_path_buf());
+        if self.entries.contains(&entry) {
+            return Ok(());
+        }
+        match fs::symlink_metadata(path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::io(format!("cannot look at {}", path.display()), e)),
+            Ok(_) if self.owned(&entry) => self.set_aside(path)?,
+            Ok(_) => {
+                return Err(Error::invalid(format!(
+                    "{} is there already and is no file of an installation of aildb: it was left as it is",
+                    path.display()
+                )));
+            }
+        }
+        self.entries.push(entry);
+        Ok(())
+    }
+
+    fn set_aside(&mut self, path: &Path) -> Result<()> {
+        let failed = |e| Error::io(format!("cannot keep a copy of {}", path.display()), e);
+        // without a directory for them nothing is put back, so
+        // nothing is written over
+        let Some(aside) = self.over.aside.clone() else {
+            return Err(failed(std::io::Error::other("no directory was named")));
+        };
+        fs::create_dir_all(&aside).map_err(failed)?;
+        let to = aside.join(self.over.saved.len().to_string());
+        // a rename where the two are on one file system, which also
+        // moves a program that is running; a copy otherwise
+        if fs::rename(path, &to).is_err() {
+            fs::copy(path, &to).map_err(failed)?;
+            fs::remove_file(path).map_err(failed)?;
+        }
+        self.over.saved.push((path.to_path_buf(), to));
+        Ok(())
+    }
+
+    /// The installation is whole: what the one it was written over
+    /// wrote, and this one did not write again, is taken away, and so
+    /// are the files that were kept aside. It returns a line for each
+    /// entry that could not be undone.
+    pub fn settle(&mut self) -> Vec<String> {
+        let over = std::mem::take(&mut self.over);
+        let mut left = Vec::new();
+        for entry in over.owned.iter().rev() {
+            if self.entries.contains(entry) || matches!(entry, Entry::Directory(_)) {
+                continue;
+            }
+            // a file that is kept and gone, and nothing else, is
+            // not among the entries by now
+            if let Err(line) = undo(entry) {
+                left.push(line);
+            }
+        }
+        if let Some(aside) = over.aside {
+            let _ = fs::remove_dir_all(aside);
+        }
+        left
+    }
+
+    /// The installation failed: what it wrote is taken away, the
+    /// last entry first, but what the installation it was written
+    /// over wrote too, and each file of that one that was written
+    /// over is put back. Without another installation it is `undo`.
+    pub fn rollback(&mut self) -> Vec<String> {
+        let over = std::mem::take(&mut self.over);
+        let mut left = Vec::new();
+        for entry in self.entries.iter().rev() {
+            if over.owned.contains(entry) {
+                continue;
+            }
+            if let Err(line) = undo(entry) {
+                left.push(line);
+            }
+        }
+        for (path, kept) in over.saved.iter().rev() {
+            let back = fs::rename(kept, path).or_else(|_| {
+                fs::copy(kept, path)
+                    .map(|_| ())
+                    .and_then(|()| fs::remove_file(kept))
+            });
+            if let Err(e) = back {
+                left.push(format!(
+                    "cannot put {} back from {}: {e}",
+                    path.display(),
+                    kept.display()
+                ));
+            }
+        }
+        if let Some(aside) = over.aside {
+            // it stays if a file could not be put back
+            let _ = fs::remove_dir(aside);
+        }
+        self.entries.clear();
+        left
     }
 
     pub fn load(path: &Path) -> Result<Manifest> {
@@ -133,6 +285,7 @@ impl Manifest {
                 .collect(),
             agreed_at: v["agreed"]["at"].as_u64().unwrap_or(0),
             entries,
+            over: Over::default(),
         })
     }
 
@@ -186,8 +339,9 @@ impl Manifest {
         Ok(())
     }
 
-    /// A file that is about to be written: it is an entry before it
-    /// is there, so that a part of it is taken away too.
+    /// A file of the installer's own that is about to be written, at
+    /// a name that only it writes: it is an entry before it is
+    /// there, so that a part of it is taken away too.
     pub fn written(&mut self, path: &Path) {
         let entry = Entry::File(path.to_path_buf());
         if !self.entries.contains(&entry) {
@@ -196,13 +350,13 @@ impl Manifest {
     }
 
     /// A file written with these bytes, in a directory that is made
-    /// if it is missing.
+    /// if it is missing, where `claim` lets it be written.
     pub fn file(&mut self, path: &Path, bytes: &[u8]) -> Result<()> {
         text(path)?;
         if let Some(parent) = path.parent() {
             self.directory(parent)?;
         }
-        self.written(path);
+        self.claim(path)?;
         fs::write(path, bytes).map_err(|e| Error::io(format!("cannot write {}", path.display()), e))
     }
 
@@ -217,7 +371,16 @@ impl Manifest {
             Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
             Err(e) => return Err(failed(e)),
         };
+        let entry = Entry::Line {
+            file: file.to_path_buf(),
+            text: line.to_string(),
+        };
         if all.lines().any(|l| l == line) {
+            // the line of the installation that is written over is
+            // this one's now
+            if self.owned(&entry) && !self.entries.contains(&entry) {
+                self.entries.push(entry);
+            }
             return Ok(());
         }
         if !all.is_empty() && !all.ends_with('\n') {
@@ -225,10 +388,7 @@ impl Manifest {
         }
         all.push_str(line);
         all.push('\n');
-        self.entries.push(Entry::Line {
-            file: file.to_path_buf(),
-            text: line.to_string(),
-        });
+        self.entries.push(entry);
         fs::write(file, all).map_err(failed)
     }
 
@@ -255,38 +415,6 @@ impl Manifest {
             self.entries.push(entry);
         }
         Ok(())
-    }
-
-    /// What the manifest lists taken away for an installation over
-    /// it, but the files that one keeps. It returns a line for each
-    /// entry that could not be undone, and the entries the next
-    /// manifest begins with: the files that were kept, the
-    /// directories that are still there and the MCP servers that
-    /// clients were given, in their order.
-    pub fn replace(&self) -> (Vec<String>, Vec<Entry>) {
-        let mut left = Vec::new();
-        for entry in self.entries.iter().rev() {
-            // a client keeps its server, whose executable is at the
-            // same path after the installation
-            if matches!(entry, Entry::Kept(_) | Entry::Server { .. }) {
-                continue;
-            }
-            if let Err(line) = undo(entry) {
-                left.push(line);
-            }
-        }
-        let carried = self
-            .entries
-            .iter()
-            .filter(|entry| match entry {
-                Entry::Kept(path) => path.is_file(),
-                Entry::Directory(path) => path.is_dir(),
-                Entry::Server { .. } => true,
-                _ => false,
-            })
-            .cloned()
-            .collect();
-        (left, carried)
     }
 
     /// Everything the manifest lists taken away, the last entry
