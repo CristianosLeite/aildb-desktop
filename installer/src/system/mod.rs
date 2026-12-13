@@ -394,14 +394,65 @@ pub const UNINSTALLER: &str = "aildb-installer";
 
 /// Where an installation goes: `dir` if one is given, and otherwise
 /// where the system keeps the programs of a user.
+///
+/// The directory of the files is named as the system itself names
+/// it, with every link on the way followed: whatever name it was
+/// given by, it has one lock, one manifest and one set of paths in
+/// that manifest.
 pub fn places(env: &Env, dir: Option<&Path>) -> Result<Places> {
     // a directory that is named from the working directory is the
     // same one for the manifest, the links and the removal, which
     // may be started from another
-    match dir {
-        Some(dir) => this::places(env, Some(&absolute(dir)?)),
-        None => this::places(env, None),
+    let mut places = match dir {
+        Some(dir) => this::places(env, Some(&absolute(dir)?))?,
+        None => this::places(env, None)?,
+    };
+    let files = resolved(&places.files)?;
+    places.models = match places.models.strip_prefix(&places.files) {
+        Ok(below) => files.join(below),
+        Err(_) => resolved(&places.models)?,
+    };
+    places.files = files;
+    Ok(places)
+}
+
+/// A path with every link on its way followed, as far as it is
+/// there: what is not there yet keeps its names, below what is.
+pub fn resolved(path: &Path) -> Result<PathBuf> {
+    let path = absolute(path)?;
+    let mut below = Vec::new();
+    let mut there = path.as_path();
+    loop {
+        if let Ok(real) = fs::canonicalize(there) {
+            let mut real = plain(real);
+            real.extend(below.iter().rev());
+            return Ok(real);
+        }
+        match (there.parent(), there.file_name()) {
+            (Some(parent), Some(name)) => {
+                below.push(name);
+                there = parent;
+            }
+            // nothing of it is there, or it has a name that is none
+            _ => return Ok(path),
+        }
     }
+}
+
+/// On Windows a path that the system resolved begins with `\\?\`,
+/// which the programs that read `Path` and a shortcut do not all
+/// take: it is written as a person writes it.
+fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        if let Some(share) = rest.strip_prefix(r"UNC\") {
+            return PathBuf::from(format!(r"\\{share}"));
+        }
+        if rest.as_bytes().get(1) == Some(&b':') {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 /// A path from the root, with the working directory before it if it

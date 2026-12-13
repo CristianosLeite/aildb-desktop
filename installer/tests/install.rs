@@ -743,6 +743,85 @@ fn an_installer_that_is_at_work_is_left_to_it() {
     refused("a link to the file of a lock");
 }
 
+/// A directory has one lock and one manifest, by whatever name it is
+/// given: a link to it is the directory.
+#[test]
+fn a_directory_that_is_named_by_a_link() {
+    let h = Home::new();
+    let home = h.home();
+    let real = home.join("real/aildb");
+    fs::create_dir_all(home.join("real")).unwrap();
+    std::os::unix::fs::symlink("real", home.join("alias")).unwrap();
+    let alias = home.join("alias/aildb");
+    let none = Wanted {
+        path: false,
+        shortcut: false,
+        replace: false,
+    };
+    let old = archive(&[program("aildb-desktop", b"old"), program("aildb", b"old")]);
+    let mut first = h.asked(&old, none);
+    first.dir = Some(alias.clone());
+    let done = install::install(&h.env(), &first, &mut |_| {}).unwrap();
+    // what is written and listed is the directory itself
+    assert_eq!(done.places.files, real);
+    assert!(
+        done.manifest
+            .entries
+            .contains(&Entry::File(real.join("aildb")))
+    );
+
+    // an installation over it by one name, held while a removal is
+    // tried by each
+    let (at_work, waits) = std::sync::mpsc::channel::<()>();
+    let (go_on, goes_on) = std::sync::mpsc::channel::<()>();
+    let env = h.env();
+    let mut over = h.asked(&payload(), none);
+    over.dir = Some(real.clone());
+    let over = std::thread::spawn(move || {
+        install::install(&env, &over, &mut |said| {
+            if said == Said::Part("Making the commands and the shortcut") {
+                at_work.send(()).unwrap();
+                goes_on.recv().unwrap();
+            }
+        })
+    });
+    waits.recv().unwrap();
+    let during = tree(&home);
+    for dir in [&alias, &real] {
+        match install::uninstall(&h.env(), Some(dir)) {
+            Err(Error::Busy(_)) => {}
+            other => panic!("{}: {other:?}", dir.display()),
+        }
+    }
+    assert_eq!(tree(&home), during);
+    go_on.send(()).unwrap();
+    over.join().unwrap().unwrap();
+    let manifest = Manifest::load(&real.join(Manifest::NAME)).unwrap();
+    for entry in &manifest.entries {
+        if let Entry::File(path) = entry {
+            assert!(path.is_file(), "{}", path.display());
+        }
+    }
+
+    // installed over by the other name, and removed by it
+    let mut again = h.asked(&old, none);
+    again.dir = Some(alias.clone());
+    install::install(&h.env(), &again, &mut |_| {}).unwrap();
+    assert_eq!(fs::read(real.join("aildb")).unwrap(), b"old");
+    assert!(
+        install::uninstall(&h.env(), Some(&alias))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        tree(&home),
+        [
+            (PathBuf::from("alias"), "-> real".to_string()),
+            (PathBuf::from("real"), "/".to_string())
+        ]
+    );
+}
+
 /// The directories that are made for the lock of a directory are of
 /// the installation, and go with it or with its failure.
 #[test]

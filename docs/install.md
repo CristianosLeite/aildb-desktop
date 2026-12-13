@@ -370,6 +370,13 @@ and the directory of the files that were moved stay, and each start
 of the installer in that directory tries again, and fails in the
 same way, until the file is back.
 
+A directory is known by the name the system itself gives it, with
+every link on the way to it followed, whatever name `--dir` or the
+home of the user gave it: the manifest, the paths in it, the links
+to the commands and the lock below are of that name, so that a
+directory that is reached by two names is one directory to the
+installer. What is not there yet keeps its names below what is.
+
 One installer is at work in a directory at a time. An installation
 and a removal hold a lock from before they read the manifest of the
 directory until they last write it, the fetch of the model included:

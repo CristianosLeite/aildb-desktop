@@ -67,7 +67,11 @@ follows was chosen on 2026-12-13 and waits for review.
   Windows the file is opened so that it cannot be taken away while
   it is open. The file is made exclusively and has a line that
   says what it is; one that is there without that line, or a link,
-  is someone else's and stops the installer. Chosen on 2026-12-13. Rejected: a file made and
+  is someone else's and stops the installer. The directory is
+  resolved, every link followed, before its lock and its manifest
+  are named, so that two names of one directory have one lock; on
+  Windows the prefix `\\?\` of a resolved path is taken off, since
+  it goes into `Path` and a shortcut. Chosen on 2026-12-13. Rejected: a file made and
   removed, with the number of the process in it, which stays after a
   kill and needs a way to ask whether a process lives; a lock in the
   home of the user, which a directory that is named does not need
