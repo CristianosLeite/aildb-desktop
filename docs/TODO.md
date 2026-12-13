@@ -27,7 +27,23 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 
 - [ ] The workflow `.github/workflows/test.yml` was never run: the
   repository has no remote.
-- [ ] An archive of a release for each system, with the executable,
-  `LICENSE` and `NOTICE`, and a check of it on a machine without
-  Rust. Whether the archive also has the command `aildb`, which the
-  MCP view names, is to be decided.
+- [ ] The workflow `.github/workflows/release.yml` was never run
+  either: the variant of Vulkan for the processor of ARM, the
+  variant of CUDA in a container, the SDK of Vulkan and the toolkit of CUDA on the runner of
+  Windows, and `hdiutil` on those of macOS are what it assumes.
+- [ ] The installer run on Windows and on macOS: the registry, the
+  shortcut of the Start menu, the removal of a program that runs,
+  the bundle, and the window of the installer on each.
+- [ ] The window of the installer used by a person on Linux: the
+  dialogs of the system and the button that starts the window.
+- [ ] The installers signed, and the one of macOS notarized, with
+  the certificates of the owner: until then Windows and macOS warn
+  of them. The bundle of macOS has no icon.
+- [ ] The payload of CUDA attached to a release under the name the
+  installer fetches it by, and the file of the agreement of NVIDIA
+  given to the build (`CUDA_LICENCE`).
+- [ ] An installation over one whose window is open: on Windows the
+  executable that runs cannot be written.
+- [ ] The MCP server added to a client that runs on Windows for an
+  executable of Linux, through `wsl.exe`, which `docs/mcp.md` of
+  aildb has by hand.

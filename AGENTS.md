@@ -14,21 +14,27 @@ The window was written on 2026-12-06 as a part of the executable of aildb, its c
 
 The engine is named by a path, `../aildb`: a checkout of the repository of aildb beside this one, at a revision that has the engine in Rust without the window (the branch `left-of-the-port` until it is merged). It is to be named by its address and the tag `v0.3.0` once that tag is given (`docs/TODO.md`).
 
-The document the code follows, changed in the commit that changes what it describes:
+The installer, `aildb-installer`, is the package of `installer/`, a member of this workspace since 2026-12-13: it puts the window and the command `aildb` on a machine, in a variant that was compiled for its graphics card, and has no engine in it. It was run on Linux alone.
+
+The documents the code follows, each changed in the commit that changes what it describes:
 
 - `docs/desktop.md`: the window: how it is started, the targets and `gui.json`, the five views, the engine in it and the command `aildb` that the MCP view names, how it is built, what was checked.
+- `docs/install.md`: the installer: its window and the licences that are agreed to, the MCP server, the payload and its variants, the model, where things go on Linux, macOS and Windows, the manifest and the removal, `--silent`, how the installers of a release are built, what was checked.
 
 How it is built and tested:
 
 - `make` is `cargo build --release`, which writes `target/release/aildb-desktop`. It compiles the library of aildb from `../aildb`, and with it llama.cpp, which the crate `llama-cpp-2` compiles from its sources: a build needs CMake, a C++ compiler and libclang. The features `cuda`, `vulkan`, `metal` and `static-stdcxx` are those of aildb, passed on.
 - `make test` is `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` twice and `cargo test` twice, once as the executable is distributed and once with `--features fake-embedder`, the engine of the tests of aildb (a model named `fake:<dimension>`), with which the tests of the state and of the views are compiled. It needs no model file, no network and no display.
 - `make shots [DIR=build/shots]` runs `tests/window.rs` with `AILDB_GUI_SHOTS`, which writes every view as a PNG file for a person to look at.
+- The tests of the installer are compiled without its window, the feature `window` (`cargo test -p aildb-installer --no-default-features`), but `wizard` and `window`, which are of it. `make test` runs both, and `make shots` writes the steps of the installer too.
+- `make dist` runs `tools/dist.sh`: the sources of `REV=` and those of aildb (`AILDB=`, `AILDB_REV=`) taken out of git into `build/dist/src`, the window and the command built for each variant of `VARIANTS=` and packed as payloads, and the installer built with them in it, as `build/dist/aildb-installer-<version>-<machine>-<system>` with the extension of the system and a `.sha256`. On Linux it is built by podman or docker in `Containerfile`, on AlmaLinux 8; `NATIVE=1`, and every other system, builds with the cargo of the machine. `make dist-check [MODEL=FILE]` runs `tools/dist-check.sh`, the installer in a container without Rust, git and network. Neither is a part of `make test`.
 
 Where things are:
 
 - `src/main.rs` is the entry point: without an argument it opens the window, and it prints its version or its usage. On Windows it is a program of the desktop, which is given no console.
 - `src/lib.rs` is the state `App`, the messages and `update`, and `run`, which opens the window. `src/view.rs` draws it. `src/work.rs` is what the window has the library of aildb do, with no widget in it, and `engine`, the command `aildb` that the MCP view names. `src/settings.rs` is `gui.json`. Work is started on a thread when its task is run, so a test lets the task go and calls `work` itself.
 - `tests/flow.rs` and `tests/pages.rs` give the state the messages that clicks and keys send; `tests/window.rs` draws every view with the simulator of `iced_test`; `tests/settings.rs` is of `gui.json`; `tests/command.rs` starts the executable with an argument.
+- `installer/src/main.rs` is the entry point of the installer and all of it that prints. `install.rs` is an installation and its removal, `payload.rs` the archive of a variant, `manifest.rs` the list of what was written and how each entry is undone, `detect.rs` the graphics card and the variant, `fetch.rs` and `model.rs` the model, `licences.rs` the texts and what was agreed to, `mcp.rs` the clients of MCP. `system/` is what each system has another form of, one file each (`linux.rs`, `macos.rs`, `windows.rs`, and `unix.rs` for what the first two share), and nothing outside it asks which system it is. `wizard.rs` is the state of the window and `view.rs` draws it, both of the feature `window`. `installer/build.rs` puts the payloads into the executable and writes `THIRD-PARTY` from `cargo metadata`. The tests are `installer/tests/`, each named for what it tests.
 
 ## Rules
 

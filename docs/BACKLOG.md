@@ -18,3 +18,19 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   composer, collapsible search options, conversational query-and-results
   feed, collapsible document preview panel, and card-based Index,
   Browser, Build, and MCP views.
+- [x] An installer (2026-12-13): the package `aildb-installer` of
+  `installer/`, which puts the window and the command `aildb` on a
+  machine for its user in the variant that fits the graphics card
+  (the processor, Vulkan, CUDA, Metal), found by running
+  `aildb devices` of a payload; fetches nomic-embed-text v1.5 and
+  names it to the window, so that a first index asks for nothing;
+  makes the commands found by their names and the window a
+  shortcut; adds the MCP server of a directory to Claude Code and
+  Codex; and takes everything away by the list it kept. Nothing is
+  written before the licences of aildb, llama.cpp, the crates, the
+  libraries of NVIDIA and the model are agreed to. It has a window
+  of five steps in the style of aildb-desktop and installs without
+  one by `--silent`. `make dist` builds the installer of a system
+  with its variants in it, on Linux in a container of AlmaLinux 8,
+  and `make dist-check` runs it in a container without Rust.
+  [install.md](install.md) has it all, and what was not run.

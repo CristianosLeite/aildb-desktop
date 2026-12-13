@@ -7,6 +7,11 @@ file of an index is built, checked, browsed and searched. The engine
 is in the executable: it starts no other program, asks no server, and
 computes the embeddings itself from a model file on the disk.
 
+It is installed by `aildb-installer`, which puts the window and the
+command `aildb` on a machine in the variant that fits its graphics
+card, fetches an embedding model and can take everything away again:
+[docs/install.md](docs/install.md).
+
 It is built from a checkout of this repository with one of aildb
 beside it, `../aildb`:
 
@@ -16,7 +21,8 @@ target/release/aildb-desktop
 ```
 
 [docs/desktop.md](docs/desktop.md) has the window and what a build
-needs, [docs/TODO.md](docs/TODO.md) what is left to do, and
+needs, [docs/install.md](docs/install.md) the installer and how the
+installers of a release are built, [docs/TODO.md](docs/TODO.md) what is left to do, and
 [AGENTS.md](AGENTS.md) says how the repository is worked on.
 
 aildb-desktop is distributed under the Apache License 2.0
