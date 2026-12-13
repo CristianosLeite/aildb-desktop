@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use aildb_installer::fetch::{self, Remote};
 use aildb_installer::install::{self, Asked, Said};
+use aildb_installer::manifest::Entry;
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
@@ -195,4 +196,78 @@ fn the_model_that_is_offered() {
     assert!(remote.url.ends_with(model::FILE));
     assert!(!remote.url.contains("/main/") && !remote.url.contains(' '));
     assert_eq!(remote.sha256.len(), 64);
+}
+
+/// A model that is in the directory of the models already, and that
+/// no installation fetched, is someone else's: it is never written,
+/// and it stays when the installation is gone, whether its fetch
+/// fails, or it is the model that would be fetched.
+#[test]
+fn a_model_that_was_there_is_left() {
+    // another file under the name, and a fetch that cannot be made
+    let top = tempfile::tempdir().unwrap();
+    let (url, requests, _) = serve(BODY.to_vec(), Answer::Missing);
+    let remote = Remote {
+        url,
+        sha256: sha256(BODY),
+        bytes: BODY.len() as u64,
+    };
+    let (env, a, home) = asked(top.path(), Model::Fetch(remote.clone()));
+    let models = home.join(".local/share/aildb/models");
+    let model = models.join(model::FILE);
+    fs::create_dir_all(&models).unwrap();
+    fs::write(&model, b"the model of a person").unwrap();
+    let before = tree(&home);
+    for _ in 0..2 {
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert_eq!(done.notes.len(), 1);
+        assert!(
+            done.notes[0].contains("is there already and is not the model that is fetched"),
+            "{:?}",
+            done.notes
+        );
+        assert!(!done.manifest.entries.contains(&Entry::Kept(model.clone())));
+    }
+    // nothing was asked of the server for it
+    assert_eq!(requests.lock().unwrap().len(), 0);
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+
+    // the same model: it is the one of the window, and still theirs
+    fs::write(&model, BODY).unwrap();
+    let before = tree(&home);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(
+        settings(a.settings.as_ref().unwrap())["model"]["file"],
+        model.to_str().unwrap()
+    );
+    assert_eq!(requests.lock().unwrap().len(), 0);
+    fs::remove_file(a.settings.as_ref().unwrap()).unwrap();
+    fs::remove_dir(a.settings.as_ref().unwrap().parent().unwrap()).unwrap();
+    fs::remove_dir(home.join(".config")).unwrap();
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+
+    // a part of a fetch that no installation began
+    fs::remove_file(&model).unwrap();
+    fs::write(fetch::part(&model), b"of a person").unwrap();
+    let before = tree(&home);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(
+        done.notes[0].contains("is no file of an installation of aildb"),
+        "{:?}",
+        done.notes
+    );
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+
+    // a fetch that fails lists no model: one that is put there
+    // afterwards stays when the installation is gone
+    fs::remove_file(fetch::part(&model)).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes[0].contains("cannot fetch"), "{:?}", done.notes);
+    fs::write(&model, b"put there afterwards").unwrap();
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&model).unwrap(), b"put there afterwards");
 }

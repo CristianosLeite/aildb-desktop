@@ -157,14 +157,46 @@ fn the_model(
         Model::Fetch(remote) => {
             said(Said::Part("Fetching the model"));
             let to = done.places.models.join(model::FILE);
+            let part = fetch::part(&to);
             done.manifest.directory(&done.places.models)?;
-            done.manifest.kept(&to)?;
-            done.manifest.written(&fetch::part(&to));
-            let whole = fetch::fetch(remote, &to, &asked.stop, &mut |done, of| {
-                said(Said::Fetched { done, of })
-            })?;
-            if !whole {
-                return Err(Error::Usage("its fetch was stopped".to_string()));
+            let there = |path: &Path| fs::symlink_metadata(path).is_ok();
+            let ours = |path: &Path| {
+                done.manifest
+                    .entries
+                    .contains(&Entry::Kept(path.to_path_buf()))
+            };
+            if there(&to) && !ours(&to) {
+                // a file of someone else: it is used if it is the
+                // model, and it is never written, nor listed, so
+                // that no removal takes it away
+                let same = to.is_file() && aildb::embed::file_sha256(&to)? == remote.sha256;
+                if !same {
+                    return Err(Error::invalid(format!(
+                        "{} is there already and is not the model that is fetched: it was left as it is",
+                        to.display()
+                    )));
+                }
+            } else {
+                if there(&part) && !ours(&part) {
+                    return Err(Error::invalid(format!(
+                        "{} is there already and is no file of an installation of aildb: it was left as it is",
+                        part.display()
+                    )));
+                }
+                // the part is listed before it is written, and the
+                // model only once it is whole: a fetch that fails
+                // lists no file that someone may put there later
+                done.manifest.kept(&part)?;
+                let whole = fetch::fetch(remote, &to, &asked.stop, &mut |done, of| {
+                    said(Said::Fetched { done, of })
+                })?;
+                if !whole {
+                    return Err(Error::Usage("its fetch was stopped".to_string()));
+                }
+                done.manifest
+                    .entries
+                    .retain(|e| *e != Entry::Kept(part.clone()));
+                done.manifest.kept(&to)?;
             }
             (to, (model::DOCUMENT_PREFIX, model::QUERY_PREFIX))
         }

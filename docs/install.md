@@ -212,6 +212,16 @@ An installation is whole without the model. If it cannot be
 fetched, the installer says so in a line and what it did stays; the
 window then asks for a model as it did.
 
+A file that has the name of the model in that directory already,
+and that no installation fetched, is someone else's. If it is the
+model, by its SHA-256, nothing is fetched and the settings name it;
+otherwise the installer says in a line that it was left as it is.
+In both cases it is in no manifest, and the removal leaves it. The
+same holds for a part of a fetch that no installation began. The
+model is listed in the manifest once it is whole, and not before: a
+fetch that fails lists nothing that the removal would take away
+later.
+
 ## On Linux
 
 | What | Where |
