@@ -96,6 +96,11 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             command -v ninja > /dev/null || choco install ninja -y --no-progress
             export TARGET=C:/t CMAKE_GENERATOR=Ninja
+            # the linker of that compiler, and not the link of the
+            # shell, which has the same name and is found before it
+            tools=$(dirname "$(command -v cl)")
+            export PATH="$tools:$PATH"
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(cygpath -w "$tools/link.exe")"
           fi
           REV="$GITHUB_SHA" VARIANTS="${{ matrix.variants }}" make dist
       # in the oldest system the executables are built for, and in
