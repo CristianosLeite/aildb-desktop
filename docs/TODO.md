@@ -29,7 +29,7 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   repository has no remote.
 - [ ] The workflow `.github/workflows/release.yml` was never run
   either: the variant of Vulkan for the processor of ARM, the
-  variant of CUDA in a container, the SDK of Vulkan and the toolkit of CUDA on the runner of
+  SDK of Vulkan and the toolkit of CUDA on the runner of
   Windows, and `hdiutil` on those of macOS are what it assumes.
 - [ ] The installer run on Windows and on macOS: the registry, the
   shortcut of the Start menu, the removal of a program that runs,

@@ -85,7 +85,9 @@ follows was chosen on 2026-12-13 and waits for review.
   built on 2026-12-13, with `glslc` compiled from shaderc in the
   container, since AlmaLinux 8 has no package of it, and it computed
   on a card of NVIDIA.
-- The variant of CUDA of the installer was not built.
+- The variant of CUDA was built on Linux x86-64 on 2026-12-13 and
+  computed on a card of NVIDIA, installed from its file; the fetch
+  of it from a release was not run, since there is none.
 - Which text NVIDIA asks to be shown for its libraries. Its
   agreement lists `cudart`, `cublas` and `cublasLt` among the files
   that may be distributed with an application (Attachment A, read on

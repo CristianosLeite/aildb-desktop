@@ -474,6 +474,27 @@ revision that adds `tools/dist.sh`, with the engine at `05f48e6`:
   The removal left the settings, and what the drivers of the cards
   keep under `.cache`, and nothing else.
 
-The variant of CUDA was not built: the image with its toolkit does
-not fit on the disk of that machine. The window of the installer was
-not opened, and neither was the window it installed.
+On the same day and machine, at the revision `2a2b06a`,
+`VARIANTS="cpu vulkan cuda" make dist` built the three variants,
+that of CUDA in `docker.io/nvidia/cuda:13.3.1-devel-rockylinux8`:
+
+- The payload `aildb-payload-0.1.0-x86_64-linux-cuda.tar.gz` is
+  1027180422 bytes; its command is 713625448 bytes and its window
+  728263968, each with the libraries of CUDA in it. The archive of
+  the installer is 53955877 bytes.
+- `--detect` of that installer, which is compiled with the address
+  of the payload, said that CUDA works for the GeForce RTX 3050 and
+  took it, before Vulkan.
+- `--silent --accept-licences --variant cuda --payload` with that
+  file, for a home that was empty, installed the variant, with
+  `NVIDIA-CUDA-LICENCE` and `THIRD-PARTY` beside the executables,
+  and fetched the model. The installed command listed the card as
+  `CUDA0`, indexed three files with `--device gpu` and found the one
+  of the zebra; the window said its version; the removal left the
+  settings and what the driver keeps, and nothing else.
+
+The payload was given as a file: no release has it, so the fetch of
+it from its address was not run but by `tests/wizard.rs`, against a
+server of the test. The installer was built without the text of the
+agreement of NVIDIA and says where it is read. The window of the
+installer was not opened, and neither was the window it installed.
