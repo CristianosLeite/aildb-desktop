@@ -403,6 +403,81 @@ fn a_file_that_cannot_be_put_back_is_put_back_later() {
     assert_eq!(common::tree(top.path()), before);
 }
 
+/// What a manifest lists below its directory is touched only where
+/// it is in the directory still: a directory on the way that is a
+/// link by now leads to files of someone else.
+#[cfg(unix)]
+#[test]
+fn a_directory_of_the_installation_that_is_a_link_by_now() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let at = p("files/installed.json");
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
+    manifest.file(&p("files/aildb"), b"old").unwrap();
+    manifest.file(&p("files/models/model"), b"fetched").unwrap();
+    manifest.save(&at).unwrap();
+    let outside = |what: &str| {
+        fs::create_dir(p("other")).unwrap();
+        fs::write(p("other/model"), what).unwrap();
+        fs::rename(p("files/models"), p("moved")).unwrap();
+        std::os::unix::fs::symlink(p("other"), p("files/models")).unwrap();
+    };
+    let inside_again = || {
+        fs::remove_file(p("files/models")).unwrap();
+        fs::rename(p("moved"), p("files/models")).unwrap();
+        fs::remove_dir_all(p("other")).unwrap();
+    };
+
+    // an installation over it that was ended, with the file moved
+    // aside: it is not put back through the link
+    let mut next = Manifest::new("2", "cpu");
+    next.over(&manifest, &at);
+    next.bind(&at);
+    next.add(Entry::File(at.clone())).unwrap();
+    next.file(&p("files/models/model"), b"new").unwrap();
+    drop(next);
+    outside("of a person");
+    match Manifest::open(&at) {
+        Err(Error::Io(text, _)) => assert!(text.contains("is not whole"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fs::read(p("other/model")).unwrap(), b"of a person");
+    assert_eq!(fs::read(p("moved/model")).unwrap(), b"new");
+    assert!(Manifest::journal(&at).is_file());
+    inside_again();
+    let (found, left) = Manifest::open(&at).unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(found, manifest);
+    assert_eq!(fs::read(p("files/models/model")).unwrap(), b"fetched");
+
+    // a file is not written through the link
+    outside("of a person");
+    let mut next = Manifest::new("2", "cpu");
+    next.over(&found, &at);
+    next.bind(&at);
+    match next.file(&p("files/models/model"), b"new") {
+        Err(Error::Invalid(text)) => assert!(text.contains("leads elsewhere"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    next.rollback().unwrap();
+    assert_eq!(fs::read(p("other/model")).unwrap(), b"of a person");
+
+    // and the removal leaves what is there, says so, and takes the
+    // rest away
+    let (found, _) = Manifest::open(&at).unwrap();
+    let left = found.undo();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(
+        left[0].contains("models/model is not in") && left[0].contains("leads elsewhere"),
+        "{left:?}"
+    );
+    assert_eq!(fs::read(p("other/model")).unwrap(), b"of a person");
+    assert_eq!(fs::read(p("moved/model")).unwrap(), b"fetched");
+    assert!(!p("files/aildb").exists() && !at.exists());
+    assert!(p("files/models").is_symlink());
+}
+
 /// The names that the installer takes for itself are ones that
 /// nothing had: a file or a directory that is there under such a
 /// name is neither written nor taken away.

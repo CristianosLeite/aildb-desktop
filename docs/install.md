@@ -393,6 +393,14 @@ directory, the links to the commands, the desktop entry and the
 line of a profile, is read as it is written, and a link to a command
 that the other installation made is made again, wherever it led.
 
+What is listed below the directory is touched only where it is in
+the directory still. If a directory on the way to a file is a link
+by now, the file of that name is where the link leads and is someone
+else's: the removal leaves it, says so in a line, and takes the
+rest away; an installation over another does not write it, and one
+that was ended does not put a file back through the link, which is
+an error until the directory is one again.
+
 One installer is at work in a directory at a time. An installation
 and a removal hold a lock from before they read the manifest of the
 directory until they last write it, the fetch of the model included:

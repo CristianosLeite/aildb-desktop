@@ -58,6 +58,38 @@ pub struct Manifest {
     /// The file the manifest is kept in while it grows, which `add`
     /// writes after each entry. It is no part of the file.
     at: Option<PathBuf>,
+    /// The directory of the installation, once the manifest is read
+    /// from it or kept in it: what is listed below it is touched
+    /// only where it is in it still. See `inside`.
+    root: Option<PathBuf>,
+}
+
+/// Whether a path that is below the directory of the installation by
+/// its name is in it in fact: a directory on the way to it that is a
+/// link by now leads out of the installation, and what has that name
+/// there is someone else's. The error is the line that says so. A
+/// path that is not below the directory by its name is one of the
+/// places outside it that an installation writes, a link to a
+/// command or a line of a profile, and is not asked about.
+fn inside(root: Option<&Path>, path: &Path) -> std::result::Result<(), String> {
+    let Some(root) = root else {
+        return Ok(());
+    };
+    let Some(parent) = path.parent().filter(|_| path != root) else {
+        return Ok(());
+    };
+    if !path.starts_with(root) {
+        return Ok(());
+    }
+    match (fs::canonicalize(root), fs::canonicalize(parent)) {
+        (Ok(root), Ok(parent)) if !parent.starts_with(&root) => Err(format!(
+            "{} is not in {} any more, since a directory on the way to it leads elsewhere: it was left as it is",
+            path.display(),
+            root.display()
+        )),
+        // in it, or not there at all
+        _ => Ok(()),
+    }
 }
 
 /// What an installation over another knows of the other until it
@@ -244,6 +276,7 @@ impl Manifest {
             entries: Vec::new(),
             over: None,
             at: None,
+            root: None,
         }
     }
 
@@ -280,6 +313,7 @@ impl Manifest {
                 )));
             };
             unfinished.rebase(at);
+            unfinished.root = at.parent().map(Path::to_path_buf);
             if let Some(over) = &mut unfinished.over {
                 over.journal = Some(journal);
             }
@@ -287,6 +321,7 @@ impl Manifest {
         }
         let mut manifest = Manifest::read(at)?;
         manifest.rebase(at);
+        manifest.root = at.parent().map(Path::to_path_buf);
         if manifest.over.is_some() {
             left.extend(manifest.clean());
             manifest.save(at)?;
@@ -298,6 +333,7 @@ impl Manifest {
     /// that `add` takes is written before what it names is.
     pub fn bind(&mut self, at: &Path) {
         self.at = Some(at.to_path_buf());
+        self.root = at.parent().map(Path::to_path_buf);
     }
 
     /// An entry, which is in the file of the manifest before what it
@@ -440,6 +476,7 @@ impl Manifest {
     /// that name is someone else's, and it is an error to write it.
     pub fn claim(&mut self, path: &Path) -> Result<()> {
         text(path)?;
+        inside(self.root.as_deref(), path).map_err(Error::invalid)?;
         let entry = Entry::File(path.to_path_buf());
         if self.entries.contains(&entry) {
             return Ok(());
@@ -526,16 +563,20 @@ impl Manifest {
             }
             // a file that is kept and gone, and nothing else, is
             // not among the entries by now
-            if let Err(line) = undo(entry) {
+            if let Err(line) = undo(self.root.as_deref(), entry) {
                 left.push(line);
             }
         }
         // the files this installation put aside, and the directory
         // it made for them, which stays if it has anything else
         for (_, kept) in &over.saved {
-            let _ = fs::remove_file(kept);
+            if inside(self.root.as_deref(), kept).is_ok() {
+                let _ = fs::remove_file(kept);
+            }
         }
-        if let Some(aside) = over.aside {
+        if let Some(aside) = over.aside
+            && inside(self.root.as_deref(), &aside).is_ok()
+        {
             let _ = fs::remove_dir(aside);
         }
         left
@@ -560,7 +601,7 @@ impl Manifest {
             if over.owned.contains(entry) {
                 continue;
             }
-            if let Err(line) = undo(entry) {
+            if let Err(line) = undo(self.root.as_deref(), entry) {
                 left.push(line);
             }
         }
@@ -570,7 +611,12 @@ impl Manifest {
             if fs::symlink_metadata(kept).is_err() {
                 continue;
             }
-            if let Err(e) = rename(kept, path) {
+            let root = self.root.as_deref();
+            let back = inside(root, path)
+                .and_then(|()| inside(root, kept))
+                .map_err(std::io::Error::other)
+                .and_then(|()| rename(kept, path));
+            if let Err(e) = back {
                 not_back.get_or_insert((path, kept, e));
             }
         }
@@ -645,6 +691,7 @@ impl Manifest {
             entries: entries_of(&v["entries"])?,
             over,
             at: None,
+            root: None,
         })
     }
 
@@ -767,7 +814,7 @@ impl Manifest {
     pub fn undo(&self) -> Vec<String> {
         let mut left = Vec::new();
         for entry in self.entries.iter().rev() {
-            if let Err(line) = undo(entry) {
+            if let Err(line) = undo(self.root.as_deref(), entry) {
                 left.push(line);
             }
         }
@@ -775,7 +822,19 @@ impl Manifest {
     }
 }
 
-fn undo(entry: &Entry) -> std::result::Result<(), String> {
+fn undo(root: Option<&Path>, entry: &Entry) -> std::result::Result<(), String> {
+    match entry {
+        Entry::Directory(path)
+        | Entry::File(path)
+        | Entry::Kept(path)
+        | Entry::Link(path)
+        | Entry::Line { file: path, .. } => inside(root, path)?,
+        Entry::Moved { from, to } => {
+            inside(root, from)?;
+            inside(root, to)?;
+        }
+        Entry::Path(_) | Entry::Key(_) | Entry::Server { .. } => {}
+    }
     let gone = |done: std::io::Result<()>, path: &Path| match done {
         Err(e) if e.kind() != ErrorKind::NotFound => {
             Err(format!("cannot remove {}: {e}", path.display()))
