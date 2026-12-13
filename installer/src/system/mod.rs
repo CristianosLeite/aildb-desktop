@@ -407,8 +407,13 @@ impl Lock {
     /// Directories that are taken away, if they are empty, when the
     /// lock is let go, in this order: those that an installation
     /// listed and that only the file of the lock kept there.
+    ///
+    /// Only a directory that the file of the lock is in is taken:
+    /// every other one was taken away with the entries, where it
+    /// could be, and what is left of them is not touched again.
     pub fn after(&mut self, dirs: impl IntoIterator<Item = PathBuf>) {
-        self.after.extend(dirs);
+        let above = dirs.into_iter().filter(|dir| self.path.starts_with(dir));
+        self.after.extend(above);
     }
 }
 

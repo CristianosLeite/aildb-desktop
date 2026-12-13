@@ -964,6 +964,42 @@ fn a_manifest_whose_link_leads_elsewhere_by_now() {
     }
 }
 
+/// What the removal takes away once its lock is gone is the
+/// directories the lock was in, and no directory that a link in the
+/// installation leads to.
+#[test]
+fn a_directory_that_a_link_in_the_installation_leads_to_stays() {
+    let h = Home::new();
+    let home = h.home();
+    let files = home.join(".local/share/aildb");
+    let with_more = archive(&[
+        program("aildb-desktop", b"new"),
+        program("aildb", b"new"),
+        file("more/inner/text", b"of the payload"),
+    ]);
+    let done = install::install(&h.env(), &h.asked(&with_more, ALL), &mut |_| {}).unwrap();
+    assert!(
+        done.manifest
+            .entries
+            .contains(&Entry::Directory(files.join("more/inner")))
+    );
+    let other = home.join("other");
+    fs::create_dir_all(other.join("inner")).unwrap();
+    fs::rename(files.join("more"), home.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&other, files.join("more")).unwrap();
+
+    let left = install::uninstall(&h.env(), None).unwrap();
+    assert!(
+        left.iter().any(|line| line.contains("leads elsewhere")),
+        "{left:?}"
+    );
+    assert!(other.join("inner").is_dir());
+    assert_eq!(
+        fs::read(home.join("moved/inner/text")).unwrap(),
+        b"of the payload"
+    );
+}
+
 /// A lock that cannot be made leaves nothing, and is made the next
 /// time.
 #[test]
