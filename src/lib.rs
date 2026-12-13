@@ -93,8 +93,10 @@ pub enum Message {
     Integers(bool),
     RunIndex,
     StopIndex,
-    Progress(Progress),
-    Indexed(std::result::Result<Vec<(String, String)>, String>),
+    /// How far a run of the index is, and how it ended: the run, by
+    /// its number, and what it said.
+    Progress(u64, Progress),
+    Indexed(u64, std::result::Result<Vec<(String, String)>, String>),
     // the browser
     Browse,
     /// The page after the one that is shown, or the one before it.
@@ -147,6 +149,10 @@ pub struct App {
     pub progress: Option<Progress>,
     /// What ends the run of the index that is under way.
     pub stop: Option<work::Stop>,
+    /// The number of the last run of the index that was started.
+    /// What a run says belongs to the target it was started for:
+    /// see `close_run`.
+    pub run: u64,
     pub summary: Vec<(String, String)>,
     pub browsed: Browsed,
     /// Counted up when the browser is emptied for another target:
@@ -214,6 +220,7 @@ impl App {
             indexing,
             progress: None,
             stop: None,
+            run: 0,
             summary: Vec::new(),
             browsed: Browsed::default(),
             opened: 0,
@@ -299,12 +306,25 @@ impl App {
         self.record = None;
     }
 
+    /// The run of the index let go for another target. One that is
+    /// under way was of the target before: it is told to stop, since
+    /// nothing in the window shows it or stops it from now on, and
+    /// what it still says is not shown.
+    fn close_run(&mut self) {
+        self.run += 1;
+        if let Some(stop) = self.stop.take() {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.status = Status::Idle;
+        }
+        self.summary.clear();
+        self.progress = None;
+    }
+
     fn open(&mut self, path: &Path) {
         self.settings.open(path);
         self.indexing = Indexing::of(path, self.settings.model.as_ref());
         self.clear_search_session();
-        self.summary.clear();
-        self.progress = None;
+        self.close_run();
         self.close_browser();
         self.copied = None;
         self.path_input_open = false;
@@ -395,6 +415,7 @@ impl App {
                 self.settings.remove(&path);
                 if was_active {
                     self.clear_search_session();
+                    self.close_run();
                     self.close_browser();
                     if !self.busy() {
                         self.status = Status::Idle;
@@ -552,6 +573,8 @@ impl App {
                 let asked = self.indexing.clone();
                 let stop = work::Stop::default();
                 self.stop = Some(stop.clone());
+                self.run += 1;
+                let run = self.run;
                 // the messages of the run as they come: how far it is,
                 // and at last what it did
                 let run = async move {
@@ -559,9 +582,9 @@ impl App {
                     std::thread::spawn(move || {
                         let during = tx.clone();
                         let done = work::index(&dir, &asked, &stop, &mut |p| {
-                            let _ = during.unbounded_send(Message::Progress(p));
+                            let _ = during.unbounded_send(Message::Progress(run, p));
                         });
-                        let _ = tx.unbounded_send(Message::Indexed(done));
+                        let _ = tx.unbounded_send(Message::Indexed(run, done));
                     });
                     rx
                 };
@@ -573,8 +596,11 @@ impl App {
                     self.status = Status::Working("stopping the run".into());
                 }
             }
-            Message::Progress(p) => self.progress = Some(p),
-            Message::Indexed(done) => {
+            // of a run that was let go for another target: its counts
+            // are not those of the run that is shown
+            Message::Progress(run, _) | Message::Indexed(run, _) if run != self.run => {}
+            Message::Progress(_, p) => self.progress = Some(p),
+            Message::Indexed(_, done) => {
                 self.progress = None;
                 self.stop = None;
                 match done {

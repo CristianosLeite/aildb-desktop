@@ -1,6 +1,7 @@
 //! The window without a window, for what takes long or is large: a
 //! run of the index that is stopped, and the records of a file page
-//! by page. With the engine of the tests.
+//! by page, and a run whose target is closed. With the engine of the
+//! tests.
 #![cfg(feature = "fake-embedder")]
 
 use std::path::Path;
@@ -92,7 +93,8 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     assert_eq!(pair(&pairs, STOPPED), "true");
     assert_eq!(pair(&pairs, "files"), "1");
     assert_eq!(pair(&pairs, "records"), "600");
-    send(&mut app, [Message::Indexed(done)]);
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, done)]);
     assert!(app.stop.is_none());
     assert!(
         matches!(&app.status, Status::Done(d) if d.contains("was stopped")),
@@ -112,7 +114,8 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     assert_eq!(pair(&pairs, "unchanged"), "1");
     assert_eq!(pair(&pairs, "embedded"), "1200");
     assert_eq!(pair(&pairs, "records"), "1800");
-    send(&mut app, [Message::Indexed(done)]);
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, done)]);
     assert!(matches!(&app.status, Status::Done(d) if d.contains("as the directory is")));
 
     // a run that is stopped before its first part changes nothing
@@ -183,4 +186,77 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     let last = work::page(&file, 99_999, false).unwrap();
     assert_eq!((last.first, last.records.len()), (1200, 30));
     assert!(last.report.is_empty());
+}
+
+#[test]
+fn what_a_run_says_after_its_target_was_closed_is_not_shown() {
+    let top = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
+    let (first, second) = (top.path().join("first"), top.path().join("second"));
+    put(&first, "a.txt", 30);
+    put(&second, "b.txt", 5);
+    let mut app = App::new(None);
+    let open = |app: &mut App, dir: &Path| {
+        send(
+            app,
+            [
+                Message::Entry(dir.display().to_string()),
+                Message::AddEntry,
+                Message::Tab(Tab::Index),
+                Message::Model("fake:8".into()),
+                Message::Lines("1".into()),
+            ],
+        );
+    };
+    open(&mut app, &first);
+    send(&mut app, [Message::RunIndex]);
+    let (run_of_first, stop_of_first) = (app.run, app.stop.clone().unwrap());
+    let mut seen = Vec::new();
+    let done_of_first = work::index(
+        &first,
+        &app.indexing.clone(),
+        &work::Stop::default(),
+        &mut |p| seen.push(p),
+    );
+    assert_eq!(pair(done_of_first.as_ref().unwrap(), "records"), "30");
+
+    // another target is opened while the run goes: the run is told
+    // to stop, and the window does not wait for it
+    open(&mut app, &second);
+    assert!(stop_of_first.load(Ordering::Relaxed));
+    assert!(!app.busy() && app.stop.is_none());
+    send(&mut app, [Message::RunIndex]);
+    assert!(app.busy());
+    let (run, stop) = (app.run, app.stop.clone().unwrap());
+    assert_ne!(run, run_of_first);
+
+    // what the first run still says changes nothing of the second
+    send(
+        &mut app,
+        seen.into_iter().map(|p| Message::Progress(run_of_first, p)),
+    );
+    assert!(app.progress.is_none());
+    send(&mut app, [Message::Indexed(run_of_first, done_of_first)]);
+    assert!(app.busy() && app.summary.is_empty());
+    assert!(matches!(&app.status, Status::Working(w) if w.contains("second")));
+    // and the button still stops the run that is shown
+    send(&mut app, [Message::StopIndex]);
+    assert!(stop.load(Ordering::Relaxed));
+
+    let done = work::index(
+        &second,
+        &app.indexing.clone(),
+        &work::Stop::default(),
+        &mut |_| {},
+    );
+    send(&mut app, [Message::Indexed(run, done)]);
+    assert!(!app.busy() && app.stop.is_none());
+    assert_eq!(pair(&app.summary, "records"), "5");
+
+    // a target that is taken off the list ends its run as well
+    send(&mut app, [Message::RunIndex]);
+    let stop = app.stop.clone().unwrap();
+    send(&mut app, [Message::Remove(second.clone())]);
+    assert!(stop.load(Ordering::Relaxed));
+    assert!(!app.busy() && app.stop.is_none());
 }

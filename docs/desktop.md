@@ -87,7 +87,10 @@ live progress bar and file/chunk counters, and lists the run summary in
 a stats grid at the end. **Stop** ends a run before its next part: a
 run publishes after each 1024 chunks or so, and what it published is
 the index, whole; the chunks of the interrupted part are embedded again
-by the next run.
+by the next run. A run is of the target it was started for: when
+another target is opened, or its own is taken off the list, the run is
+stopped in the same way, since nothing would show it or stop it from
+then on, and what it says after that is not shown.
 
 **Browser.** Verifies the target index file whole, as `aildb check`
 does, displays the report in a stats grid, and lists records 200 per

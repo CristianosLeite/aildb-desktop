@@ -101,7 +101,7 @@ fn the_views_clicked_through() {
         &work::Stop::default(),
         &mut |_| {},
     );
-    drop(app.update(Message::Indexed(done)));
+    drop(app.update(Message::Indexed(app.run, done)));
     assert!(matches!(app.status, Status::Done(_)), "{:?}", app.status);
     shot(&app, "index-done");
 

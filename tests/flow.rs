@@ -106,9 +106,14 @@ fn a_directory_indexed_searched_and_browsed() {
         &mut |p| seen.push(p),
     );
     assert!(!seen.is_empty());
-    send(&mut app, seen.into_iter().map(Message::Progress));
+    let run = app.run;
+    send(
+        &mut app,
+        seen.into_iter().map(|p| Message::Progress(run, p)),
+    );
     assert!(app.progress.is_some());
-    send(&mut app, [Message::Indexed(done)]);
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, done)]);
     assert!(app.progress.is_none());
     assert!(matches!(app.status, Status::Done(_)), "{:?}", app.status);
     assert!(
