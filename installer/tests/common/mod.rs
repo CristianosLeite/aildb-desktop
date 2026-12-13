@@ -99,9 +99,12 @@ pub fn payload() -> Vec<u8> {
 
 /// A payload with this file as its `aildb`.
 pub fn payload_of(aildb: &[u8]) -> Vec<u8> {
+    // by the names that the executables have on the system of the
+    // test, which the installer asks a payload for
+    let named = |name: &str| format!("{name}{}", std::env::consts::EXE_SUFFIX);
     archive(&[
-        program("aildb-desktop", b"#!/bin/sh\necho aildb-desktop\n"),
-        program("aildb", aildb),
+        program(&named("aildb-desktop"), b"#!/bin/sh\necho aildb-desktop\n"),
+        program(&named("aildb"), aildb),
         file("LICENSE", b"the licence\n"),
         file("NOTICE", b"the notice\n"),
         file("BUILD", b"aildb-desktop 0.1.0\n"),
