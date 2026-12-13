@@ -1,4 +1,4 @@
-# The installers of a release, for a tag v<version>: make dist on Linux
+# The installers of a release, for what is merged into main: make dist on Linux
 # for both processors, on Windows and on macOS for both processors,
 # each of which builds the installer of its own system and machine
 # (tools/dist.sh), kept as artifacts of the run. Nothing is published:
@@ -12,9 +12,10 @@
 # a window where it was built, runs what it installed and takes it
 # away.
 #
-# It runs too for a pull request that changes what builds an
-# installer, so that the workflow is tried before the tag that needs
-# it, and when it is started by hand.
+# It runs when main changes, which a merge of a pull request does,
+# and when it is started by hand; it does not run for a pull request
+# or for a tag: its five jobs take about two hours, and a pull
+# request has the tests of test.yml.
 #
 # docs/install.md has the run in which each of its jobs first
 # passed, and what the runner of Windows needed for it.
@@ -22,14 +23,7 @@ name: release
 
 on:
   push:
-    tags: ['v*']
-  pull_request:
     branches: [main]
-    paths:
-      - .github/workflows/release.yml
-      - tools/dist.sh
-      - tools/dist-check.sh
-      - Containerfile
   workflow_dispatch:
 
 permissions:
