@@ -20,23 +20,37 @@ pub fn home(env: &Env) -> Result<PathBuf> {
         .ok_or_else(|| Error::Usage("HOME is not set: name a directory with --dir".to_string()))
 }
 
-/// A link at `link` to `to`. What has the name already is replaced if
-/// it is a link to that file, given another name if that is asked
+/// A link at `link` to `to`. A link to that file that is there
+/// already stays: the one of an installation in the same place is
+/// this one's now, with the program that the other moved out of its
+/// way, and one that someone else made is left to them. Anything
+/// else that has the name is given another name if that is asked
 /// for, and otherwise left: the line says so.
 fn link(link: &Path, to: &Path, wanted: Wanted, manifest: &mut Manifest) -> Result<Option<String>> {
+    let entry = Entry::Link(link.to_path_buf());
     match fs::symlink_metadata(link) {
         Ok(m) if m.is_symlink() && fs::read_link(link).ok().as_deref() == Some(to) => {
-            // the link of an installation in the same place: it
-            // stays, and is this one's
-            let entry = Entry::Link(link.to_path_buf());
-            if !manifest.entries.contains(&entry) {
-                manifest.entries.push(entry);
+            if manifest.owned(&entry) {
+                // what was moved is moved back after the link is
+                // gone, so its entry is before the one of the link
+                if let Some(moved) = manifest.moved_by_the_other(link) {
+                    manifest.add(moved)?;
+                }
+                manifest.add(entry)?;
             }
             return Ok(None);
         }
         Ok(_) if wanted.replace => {
             let mut kept = link.as_os_str().to_os_string();
             kept.push(".before-aildb-installer");
+            if fs::symlink_metadata(Path::new(&kept)).is_ok() {
+                return Ok(Some(format!(
+                    "{} is another program and was left as it is, since {} is there too: {} is not found by its name",
+                    link.display(),
+                    Path::new(&kept).display(),
+                    to.display()
+                )));
+            }
             manifest.moved(link, Path::new(&kept))?;
         }
         Ok(_) => {
@@ -50,7 +64,7 @@ fn link(link: &Path, to: &Path, wanted: Wanted, manifest: &mut Manifest) -> Resu
         Err(e) => return Err(Error::io(format!("cannot look at {}", link.display()), e)),
     }
     // the entry first, so that a link that was made is taken away
-    manifest.entries.push(Entry::Link(link.to_path_buf()));
+    manifest.add(entry)?;
     std::os::unix::fs::symlink(to, link)
         .map_err(|e| Error::io(format!("cannot make the link {}", link.display()), e))?;
     Ok(None)

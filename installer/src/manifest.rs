@@ -341,6 +341,19 @@ impl Manifest {
         });
     }
 
+    /// What the installation that is written over did when it gave
+    /// the file `from` another name, if it did.
+    pub fn moved_by_the_other(&self, from: &Path) -> Option<Entry> {
+        self.over
+            .as_ref()?
+            .owned
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Moved { from: was, .. } if was == from => Some(entry.clone()),
+                _ => None,
+            })
+    }
+
     /// Whether the installation that is written over wrote this.
     pub fn owned(&self, entry: &Entry) -> bool {
         self.over

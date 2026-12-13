@@ -240,7 +240,11 @@ and the installer says that it holds from the next login on.
 Where `~/.local/bin` has a program named `aildb` or `aildb-desktop`
 that is no link to the installed one, it is left and the installer
 says that the command is not found by its name. With `--replace` it
-is given the name `<name>.before-aildb-installer`.
+is given the name `<name>.before-aildb-installer`, unless something
+has that name, and has its own name again when the installation is
+removed, also after installations over that one. A link to the
+installed executable that someone else made is left to them: it is
+in no manifest, and the removal leaves it.
 
 ## On macOS
 

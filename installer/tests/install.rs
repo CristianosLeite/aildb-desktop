@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use aildb::error::Error;
 use aildb_installer::install::{self, Asked, Said};
-use aildb_installer::manifest::Manifest;
+use aildb_installer::manifest::{Entry, Manifest};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
 use common::{archive, file, payload, program, tree};
@@ -440,6 +440,85 @@ fn an_installation_over_another_that_fails_leaves_the_other() {
     fs::remove_file(home.join(".profile")).unwrap();
     assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
     assert_eq!(tree(&home), []);
+}
+
+/// A program that an installation moved out of the way of its link
+/// has its name again when the installation is gone, also after an
+/// installation over that one, which keeps the link.
+#[test]
+fn a_command_that_was_moved_is_put_back_after_an_installation_over_it() {
+    let h = Home::new();
+    let home = h.home();
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("aildb"), b"another aildb").unwrap();
+    let before = tree(&home);
+    let replace = Wanted {
+        replace: true,
+        ..ALL
+    };
+    install::install(&h.env(), &h.asked(&payload(), replace), &mut |_| {}).unwrap();
+    let files = home.join(".local/share/aildb");
+    let moved = Entry::Moved {
+        from: bin.join("aildb"),
+        to: bin.join("aildb.before-aildb-installer"),
+    };
+    for wanted in [ALL, replace] {
+        install::install(&h.env(), &h.asked(&payload(), wanted), &mut |_| {}).unwrap();
+        let kept = Manifest::load(&files.join(Manifest::NAME)).unwrap();
+        let at = |entry: &Entry| kept.entries.iter().position(|e| e == entry);
+        // before the link, so that it is undone after it
+        assert!(at(&moved).is_some());
+        assert!(at(&moved) < at(&Entry::Link(bin.join("aildb"))));
+    }
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+
+    // and an installation over it that leaves the commands alone
+    // puts the program back itself
+    install::install(&h.env(), &h.asked(&payload(), replace), &mut |_| {}).unwrap();
+    let alone = Wanted { path: false, ..ALL };
+    install::install(&h.env(), &h.asked(&payload(), alone), &mut |_| {}).unwrap();
+    assert_eq!(fs::read(bin.join("aildb")).unwrap(), b"another aildb");
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+}
+
+/// A link to the executable that someone made is theirs: it stays
+/// when the installation is gone. So does a file that has the name
+/// a program in the way would be given.
+#[test]
+fn a_link_that_someone_made_is_theirs() {
+    let h = Home::new();
+    let home = h.home();
+    let bin = home.join(".local/bin");
+    let files = home.join(".local/share/aildb");
+    fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(files.join("aildb"), bin.join("aildb")).unwrap();
+    fs::write(bin.join("aildb-desktop"), b"another program").unwrap();
+    fs::write(
+        bin.join("aildb-desktop.before-aildb-installer"),
+        b"of a person",
+    )
+    .unwrap();
+    let before = tree(&home);
+    let replace = Wanted {
+        replace: true,
+        ..ALL
+    };
+    for _ in 0..2 {
+        let done = install::install(&h.env(), &h.asked(&payload(), replace), &mut |_| {}).unwrap();
+        assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+        assert!(done.notes[0].contains("is there too"), "{:?}", done.notes);
+        assert!(
+            !done
+                .manifest
+                .entries
+                .contains(&Entry::Link(bin.join("aildb")))
+        );
+    }
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
 }
 
 /// What is in the directory under a name of the kind the installer
