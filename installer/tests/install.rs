@@ -58,6 +58,7 @@ impl Home {
             dir: None,
             wanted,
             uninstaller: Some(installer),
+            fallback: None,
         }
     }
 }
@@ -89,7 +90,7 @@ fn an_installation_and_its_removal() {
         [
             "Reading the payload",
             "Writing the files",
-            "Making the commands and the shortcut"
+            "Making the commands and the shortcut",
         ]
     );
     assert_eq!(
@@ -124,10 +125,18 @@ fn an_installation_and_its_removal() {
         files.join("aildb")
     );
     // the command is run by its link
-    let ran = std::process::Command::new(home.join(".local/bin/aildb"))
-        .output()
-        .unwrap();
-    assert_eq!(ran.stdout, b"aildb\n");
+    // a file that was just written is refused while a process that
+    // another test started at that moment has it open
+    let ran = loop {
+        match std::process::Command::new(home.join(".local/bin/aildb")).output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            done => break done.unwrap(),
+        }
+    };
+    assert_eq!(
+        ran.stdout,
+        format!("{}\n{}\n", common::PROCESSOR, common::CARD).as_bytes()
+    );
     assert_eq!(
         fs::read(files.join("aildb-installer")).unwrap(),
         b"the installer"
@@ -284,7 +293,7 @@ fn an_installation_over_another() {
     assert!(!files.join("OLD").exists());
     assert_eq!(
         fs::read(files.join("aildb")).unwrap(),
-        b"#!/bin/sh\necho aildb\n"
+        common::aildb(&[common::PROCESSOR, common::CARD])
     );
     assert_eq!(fs::read(files.join("mine")).unwrap(), b"mine");
 

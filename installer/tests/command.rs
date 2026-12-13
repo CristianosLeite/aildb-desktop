@@ -11,10 +11,9 @@ fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
         .args(args)
         .env_clear()
         .env("HOME", home)
-        .env(
-            "PATH",
-            format!("/usr/bin:{}", home.join(".local/bin").display()),
-        )
+        // no command of the machine is found, so that what the
+        // installer says of it is the same on every machine
+        .env("PATH", home.join(".local/bin"))
         .output()
         .unwrap();
     (
@@ -28,6 +27,7 @@ const USAGE: &str = "\
 Usage: aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
                        [--no-path] [--no-shortcut] [--replace]
        aildb-installer --uninstall --silent [--dir DIRECTORY]
+       aildb-installer --detect
        aildb-installer --version
 ";
 
@@ -65,6 +65,19 @@ fn the_version_and_the_usage() {
             String::new(),
             "aildb-installer: this installer carries no payload: name one with --payload\n"
                 .to_string()
+        )
+    );
+    // and so it has nothing to choose from
+    assert_eq!(
+        run(top.path(), &["--detect"]),
+        (Some(0), String::new(), String::new())
+    );
+    assert_eq!(
+        run(top.path(), &["--silent", "--variant", "cuda"]),
+        (
+            Some(2),
+            String::new(),
+            "aildb-installer: this installer has no variant cuda: it has none\n".to_string()
         )
     );
     assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 0);

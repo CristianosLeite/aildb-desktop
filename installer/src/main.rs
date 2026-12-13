@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use aildb::error::{Error, Result};
+use aildb_installer::detect;
 use aildb_installer::install::{self, Asked};
 use aildb_installer::manifest::Manifest;
 use aildb_installer::payload::{self, Payload};
@@ -15,12 +16,14 @@ const USAGE: &str = "\
 Usage: aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
                        [--no-path] [--no-shortcut] [--replace]
        aildb-installer --uninstall --silent [--dir DIRECTORY]
+       aildb-installer --detect
        aildb-installer --version";
 
 #[derive(Default)]
 struct Args {
     silent: bool,
     uninstall: bool,
+    detect: bool,
     variant: Option<String>,
     payload: Option<PathBuf>,
     dir: Option<PathBuf>,
@@ -41,6 +44,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
         match arg.to_str().unwrap_or("") {
             "--silent" => parsed.silent = true,
             "--uninstall" => parsed.uninstall = true,
+            "--detect" => parsed.detect = true,
             "--no-path" => parsed.no_path = true,
             "--no-shortcut" => parsed.no_shortcut = true,
             "--replace" => parsed.replace = true,
@@ -69,6 +73,28 @@ fn installed(dir: Option<PathBuf>) -> Option<PathBuf> {
 fn run(args: Args) -> Result<()> {
     let env = Env::process();
     let mut out = std::io::stdout();
+    let carried = payload::carried();
+    if args.detect {
+        let found = detect::look(&env, &carried, Payload::of("vulkan").as_ref())?;
+        for card in &found.nvidia {
+            let _ = writeln!(out, "nvidia: {card}");
+        }
+        for choice in found.choices() {
+            let _ = writeln!(
+                out,
+                "{}: {}{}: {}",
+                choice.variant,
+                if choice.works {
+                    "works"
+                } else {
+                    "does not work"
+                },
+                if choice.recommended { ", taken" } else { "" },
+                choice.said
+            );
+        }
+        return Ok(());
+    }
     if !args.silent {
         return usage();
     }
@@ -80,25 +106,26 @@ fn run(args: Args) -> Result<()> {
         let _ = writeln!(out, "aildb is uninstalled");
         return Ok(());
     }
-    let carried = payload::carried();
     let (variant, payload) = match (args.variant, args.payload) {
         (variant, Some(file)) => (
-            variant.unwrap_or_else(|| "cpu".to_string()),
+            variant.unwrap_or_else(|| install::PROCESSOR.to_string()),
             Payload::File(file),
         ),
-        (variant, None) => {
-            let Some(variant) = variant.or_else(|| carried.first().map(|v| v.to_string())) else {
-                return Err(Error::Usage(
-                    "this installer carries no payload: name one with --payload".to_string(),
-                ));
-            };
-            match Payload::of(&variant) {
-                Some(payload) => (variant, payload),
+        (Some(variant), None) => match Payload::of(&variant) {
+            Some(payload) => (variant, payload),
+            None => return Err(detect::unknown(&variant, &carried)),
+        },
+        (None, None) => {
+            let found = detect::look(&env, &carried, Payload::of("vulkan").as_ref())?;
+            let taken = found
+                .recommended()
+                .and_then(|v| Some((Payload::of(&v)?, v)));
+            match taken {
+                Some((payload, variant)) => (variant, payload),
                 None => {
-                    return Err(Error::Usage(format!(
-                        "this installer carries no variant {variant}: it has {}",
-                        carried.join(", ")
-                    )));
+                    return Err(Error::Usage(
+                        "this installer carries no payload: name one with --payload".to_string(),
+                    ));
                 }
             }
         }
@@ -113,6 +140,7 @@ fn run(args: Args) -> Result<()> {
             replace: args.replace,
         },
         uninstaller: std::env::current_exe().ok(),
+        fallback: Payload::of(install::PROCESSOR),
     };
     let done = install::install(&env, &asked, &mut |_| {})?;
     for line in &done.notes {

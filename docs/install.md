@@ -22,6 +22,39 @@ entry that is no file or directory, or a path that leaves the
 directory it is unpacked into, is refused, and so is one without
 both executables.
 
+## The variant
+
+An executable of aildb computes on a graphics card only if it was
+built for one, so a release has a variant for each: `cpu`, the
+processor alone, `vulkan`, a card of any maker by Vulkan, `cuda`, a
+card of NVIDIA, and on macOS the one variant `metal`. The installer
+finds which fits:
+
+- The variant of Vulkan is tried where it is. Its payload is
+  unpacked into a directory of its own under the one of temporary
+  files, its `aildb devices` is run, and the directory is taken
+  away. It works if it lists a device that is no processor; if it
+  does not start, as on a machine without the library of Vulkan, its
+  first line of error is why.
+- A card of NVIDIA is known by `nvidia-smi -L`, the command that
+  comes with its driver. With one, the variant of CUDA works.
+
+What is taken without a choice is `metal` where the installer has
+it, then `cuda` for a card of NVIDIA, then `vulkan` for a card of
+its own (`"kind":"gpu"`), then `cpu`. A card that is a part of the
+processor (`"kind":"igpu"`) makes Vulkan an offer, and the processor
+is taken.
+
+`aildb-installer --detect` prints what was found: a line
+`nvidia: NAME` for each card of NVIDIA, and for each variant of the
+installer whether it works, whether it is the one taken, and what
+it computes on or why it does not.
+
+A variant for a card is asked again once it is installed: `aildb
+devices` of the installed executable must list a card. If it does
+not, the variant of the processor is installed in its place, where
+the installer has it, and a line says why.
+
 ## On Linux
 
 | What | Where |
@@ -66,11 +99,13 @@ fails takes away what it wrote.
 aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
                 [--no-path] [--no-shortcut] [--replace]
 aildb-installer --uninstall --silent [--dir DIRECTORY]
+aildb-installer --detect
 aildb-installer --version
 ```
 
-`--variant` names a payload of the installer, the first of them
-without it, or with `--payload` what the manifest says the file is.
+`--variant` names a payload of the installer; without it the
+variant is the one that fits the machine. With `--payload` it is
+what the manifest says the file is, `cpu` if it is not given.
 `--dir` is the directory of the files in the place of the one of
 the system. `--no-path` makes no links and changes no profile, and
 `--no-shortcut` writes no desktop entry. `--uninstall` takes the
@@ -91,5 +126,8 @@ entry; `install.rs` installs into a home of its own, with and
 without `~/.local/bin` on `PATH`, over another installation, beside
 a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after
-the removal with what it was; `command.rs` starts the executable.
+the removal with what it was; `detect.rs` has scripts in the place of
+`aildb` and `nvidia-smi` say what a machine has, and installs a
+variant for a card that lists none; `command.rs` starts the
+executable.
 The tests of an installation run on Linux alone.

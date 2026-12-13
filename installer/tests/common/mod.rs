@@ -55,12 +55,34 @@ pub fn archive(parts: &[Part]) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-/// A payload as a release has one, whose executables are scripts that
-/// say their name.
+/// The line of `aildb devices` for a processor.
+pub const PROCESSOR: &str = r#"{"name":"CPU","kind":"cpu","backend":"CPU","description":"A processor","memory":1024,"memory_free":512}"#;
+/// And for a card of its own.
+pub const CARD: &str = r#"{"name":"Vulkan0","kind":"gpu","backend":"Vulkan","description":"A card","memory":4096,"memory_free":2048}"#;
+/// And for one that is a part of the processor.
+pub const PART: &str = r#"{"name":"Vulkan1","kind":"igpu","backend":"Vulkan","description":"A part of the processor","memory":0,"memory_free":0}"#;
+
+/// A script in the place of `aildb`, which prints these lines. It
+/// runs no command, so that it needs no `PATH`.
+pub fn aildb(lines: &[&str]) -> Vec<u8> {
+    let mut script = String::from("#!/bin/sh\n");
+    for line in lines {
+        script.push_str(&format!("echo '{line}'\n"));
+    }
+    script.into_bytes()
+}
+
+/// A payload as a release has one, whose executables are scripts:
+/// its `aildb` lists a processor and a card.
 pub fn payload() -> Vec<u8> {
+    payload_of(&aildb(&[PROCESSOR, CARD]))
+}
+
+/// A payload with this file as its `aildb`.
+pub fn payload_of(aildb: &[u8]) -> Vec<u8> {
     archive(&[
         program("aildb-desktop", b"#!/bin/sh\necho aildb-desktop\n"),
-        program("aildb", b"#!/bin/sh\necho aildb\n"),
+        program("aildb", aildb),
         file("LICENSE", b"the licence\n"),
         file("NOTICE", b"the notice\n"),
         file("BUILD", b"aildb-desktop 0.1.0\n"),

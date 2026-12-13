@@ -81,6 +81,15 @@ pub fn executable(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
+/// A command as a shell would find it by its name: the first file of
+/// that name in the directories of `PATH`.
+pub fn find(env: &Env, name: &str) -> Option<PathBuf> {
+    let name = executable(name);
+    std::env::split_paths(env.var("PATH")?)
+        .map(|dir| dir.join(&name))
+        .find(|file| file.is_file())
+}
+
 /// The executables that every payload has.
 pub const EXECUTABLES: [&str; 2] = ["aildb-desktop", "aildb"];
 

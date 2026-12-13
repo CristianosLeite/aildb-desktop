@@ -5,6 +5,7 @@
 //! written, by which it is taken away again. Nothing here prints or
 //! ends the process: that is `main.rs`.
 
+pub mod detect;
 pub mod install;
 pub mod manifest;
 pub mod payload;
