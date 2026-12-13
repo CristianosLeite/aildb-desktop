@@ -83,11 +83,20 @@ jobs:
       # the toolkit of CUDA, which names itself by CUDA_PATH
       - if: runner.os == 'Windows'
         uses: Jimver/cuda-toolkit@v0.2.36
+      # the compiler of Windows by its name, for Ninja
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
       # on Windows the directory of the build is a short one: for
       # Vulkan, llama.cpp makes paths under it that are beyond the 260
-      # characters its compiler opens
+      # characters its compiler opens. And llama.cpp is built by
+      # Ninja: with the projects of Visual Studio, the steps of its
+      # generator of shaders were run out of their order, the
+      # installation before the configuration
       - run: |
-          [ "$RUNNER_OS" != Windows ] || export TARGET=C:/t
+          if [ "$RUNNER_OS" = Windows ]; then
+            command -v ninja > /dev/null || choco install ninja -y --no-progress
+            export TARGET=C:/t CMAKE_GENERATOR=Ninja
+          fi
           REV="$GITHUB_SHA" VARIANTS="${{ matrix.variants }}" make dist
       # in the oldest system the executables are built for, and in
       # others

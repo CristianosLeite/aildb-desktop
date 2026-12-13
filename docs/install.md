@@ -411,7 +411,12 @@ short path, as `C:/t`: for Vulkan the build of llama.cpp configures a
 project of its own some ten directories below, and the compiler of
 that system opens no path of more than 260 characters (in a
 checkout of the workflow, `error C1041: cannot open program
-database`).
+database`). There llama.cpp is also built by Ninja
+(`CMAKE_GENERATOR=Ninja`, with the compiler of Visual Studio named by
+its environment): with the projects of Visual Studio 18 and CMake 4.5
+the steps of its generator of shaders ran out of their order, the
+installation before the configuration, and the variant of Vulkan was
+not built.
 
 `make dist-check [MODEL=FILE] [IMAGE=...]` runs
 `tools/dist-check.sh`: the installer for Linux in a container
