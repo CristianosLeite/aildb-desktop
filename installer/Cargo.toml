@@ -1,0 +1,27 @@
+[package]
+name = "aildb-installer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "The installer of aildb and of its desktop client"
+license = "Apache-2.0"
+repository = "https://github.com/CristianosLeite/aildb-desktop"
+
+[lib]
+name = "aildb_installer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aildb-installer"
+path = "src/main.rs"
+
+[dependencies]
+# the error and the exit statuses of aildb; no embedding engine is in
+# the installer
+aildb = { path = "../../aildb", default-features = false }
+flate2 = "1.1.11"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tar = "0.4.46"
+
+[dev-dependencies]
+tempfile = "3.27.0"

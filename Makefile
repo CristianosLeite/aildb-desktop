@@ -7,7 +7,9 @@
 # make test        what a pull request must pass: the format of the
 #                  sources, the lints and every test, once as the
 #                  executable is distributed and once with the engine
-#                  of the tests; no model file, no network, no display
+#                  of the tests, and the same of the installer, the
+#                  package of installer/; no model file, no network,
+#                  no display
 # make shots [DIR=build/shots]
 #                  every view drawn without a display and written as a
 #                  PNG file
@@ -19,11 +21,13 @@ all:
 	$(CARGO) build --release
 
 test:
-	$(CARGO) fmt --check
+	$(CARGO) fmt --all --check
 	$(CARGO) clippy --all-targets -- -D warnings
 	$(CARGO) clippy --all-targets $(TESTING) -- -D warnings
+	$(CARGO) clippy -p aildb-installer --all-targets -- -D warnings
 	$(CARGO) test
 	$(CARGO) test $(TESTING)
+	$(CARGO) test -p aildb-installer
 
 shots:
 	mkdir -p $(DIR)

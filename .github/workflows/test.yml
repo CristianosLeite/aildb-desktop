@@ -37,10 +37,13 @@ jobs:
           repository: CristianosLeite/aildb
           path: aildb
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: cargo fmt --check
+      - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo clippy --all-targets --features fake-embedder -- -D warnings
       # the executable as it is distributed
       - run: cargo test
       # and with the engine of the tests
       - run: cargo test --features fake-embedder
+      # the installer, which has no engine in it
+      - run: cargo clippy -p aildb-installer --all-targets -- -D warnings
+      - run: cargo test -p aildb-installer

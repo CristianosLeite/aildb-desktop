@@ -1,0 +1,107 @@
+//! What is another thing on each system: where the programs of a user
+//! are kept, how a command is found by its name, and what makes a
+//! program appear among the applications. Each system has a file
+//! here, and nothing outside this module asks which system it is.
+
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+use aildb::error::Result;
+
+use crate::manifest::Manifest;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as this;
+
+#[cfg(not(target_os = "linux"))]
+mod other;
+#[cfg(not(target_os = "linux"))]
+use other as this;
+
+/// The variables of the environment that say where things go. A test
+/// gives its own, so that it writes into a directory of its own.
+#[derive(Clone, Debug, Default)]
+pub struct Env(HashMap<String, OsString>);
+
+impl Env {
+    /// The variables of this process.
+    pub fn process() -> Env {
+        Env(std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
+            .collect())
+    }
+
+    pub fn of<V: AsRef<OsStr>>(pairs: &[(&str, V)]) -> Env {
+        Env(pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_ref().to_os_string()))
+            .collect())
+    }
+
+    /// A variable that is set to something.
+    pub fn var(&self, name: &str) -> Option<&OsStr> {
+        self.0
+            .get(name)
+            .map(OsString::as_os_str)
+            .filter(|v| !v.is_empty())
+    }
+
+    pub fn path(&self, name: &str) -> Option<PathBuf> {
+        self.var(name).map(PathBuf::from)
+    }
+}
+
+/// Where an installation is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Places {
+    /// The directory of the executables, with the manifest.
+    pub files: PathBuf,
+    /// The directory of the model files that the installer fetches.
+    pub models: PathBuf,
+}
+
+/// What an installation does beside writing its files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    /// The commands found by their names.
+    pub path: bool,
+    /// The window among the applications of the system.
+    pub shortcut: bool,
+    /// Another program that has the name of a command is given
+    /// another name; without it that program stays and the command is
+    /// not found by its name.
+    pub replace: bool,
+}
+
+/// The name of an executable on this system.
+pub fn executable(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// The executables that every payload has.
+pub const EXECUTABLES: [&str; 2] = ["aildb-desktop", "aildb"];
+
+/// The name of the installer where it is kept as the uninstaller.
+pub const UNINSTALLER: &str = "aildb-installer";
+
+/// Where an installation goes: `dir` if one is given, and otherwise
+/// where the system keeps the programs of a user.
+pub fn places(env: &Env, dir: Option<&Path>) -> Result<Places> {
+    this::places(env, dir)
+}
+
+/// The links, lines and files that make the installed executables
+/// found, each an entry of the manifest. `notes` gets a line for what
+/// a person should know of it.
+pub fn integrate(
+    env: &Env,
+    places: &Places,
+    wanted: Wanted,
+    manifest: &mut Manifest,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    this::integrate(env, places, wanted, manifest, notes)
+}

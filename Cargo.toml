@@ -7,6 +7,10 @@ description = "The desktop client of aildb, a local vector database in one file"
 license = "Apache-2.0"
 repository = "https://github.com/CristianosLeite/aildb-desktop"
 
+# the installer is a package of its own, which has no engine in it
+[workspace]
+members = ["installer"]
+
 [lib]
 name = "aildb_desktop"
 path = "src/lib.rs"

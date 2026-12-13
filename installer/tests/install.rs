@@ -1,0 +1,340 @@
+//! An installation in a home of its own: what it writes there, what
+//! it leaves of the user's, and that taking it away leaves the home
+//! as it was.
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use aildb::error::Error;
+use aildb_installer::install::{self, Asked};
+use aildb_installer::manifest::Manifest;
+use aildb_installer::payload::Payload;
+use aildb_installer::system::{Env, Wanted};
+use common::{archive, file, payload, program, tree};
+
+const ALL: Wanted = Wanted {
+    path: true,
+    shortcut: true,
+    replace: false,
+};
+
+struct Home {
+    top: tempfile::TempDir,
+}
+
+impl Home {
+    fn new() -> Home {
+        let top = tempfile::tempdir().unwrap();
+        fs::create_dir(top.path().join("home")).unwrap();
+        Home { top }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.top.path().join("home")
+    }
+
+    /// The environment of a user whose `~/.local/bin` is among the
+    /// directories of the commands.
+    fn env(&self) -> Env {
+        let path = format!("/usr/bin:{}", self.home().join(".local/bin").display());
+        Env::of(&[
+            ("HOME", self.home().to_str().unwrap()),
+            ("PATH", &path),
+            ("SHELL", "/bin/bash"),
+        ])
+    }
+
+    fn asked(&self, bytes: &[u8], wanted: Wanted) -> Asked {
+        let at = self.top.path().join("payload.tar.gz");
+        fs::write(&at, bytes).unwrap();
+        let installer = self.top.path().join("installer");
+        fs::write(&installer, b"the installer").unwrap();
+        Asked {
+            variant: "cpu".to_string(),
+            payload: Payload::File(at),
+            dir: None,
+            wanted,
+            uninstaller: Some(installer),
+        }
+    }
+}
+
+fn names(top: &Path) -> Vec<String> {
+    tree(top)
+        .into_iter()
+        .map(|(path, _)| path.to_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn an_installation_and_its_removal() {
+    let h = Home::new();
+    let home = h.home();
+    fs::create_dir_all(home.join(".local/bin")).unwrap();
+    fs::write(home.join(".profile"), "theirs\n").unwrap();
+    let before = tree(&home);
+
+    let mut said = Vec::new();
+    let done = install::install(&h.env(), &h.asked(&payload(), ALL), &mut |s| {
+        said.push(s.to_string())
+    })
+    .unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(done.places.files, home.join(".local/share/aildb"));
+    assert_eq!(
+        said,
+        [
+            "Reading the payload",
+            "Writing the files",
+            "Making the commands and the shortcut"
+        ]
+    );
+    assert_eq!(
+        names(&home),
+        [
+            ".local",
+            ".local/bin",
+            ".local/bin/aildb",
+            ".local/bin/aildb-desktop",
+            ".local/share",
+            ".local/share/aildb",
+            ".local/share/aildb/BUILD",
+            ".local/share/aildb/LICENSE",
+            ".local/share/aildb/NOTICE",
+            ".local/share/aildb/aildb",
+            ".local/share/aildb/aildb-desktop",
+            ".local/share/aildb/aildb-installer",
+            ".local/share/aildb/installed.json",
+            ".local/share/applications",
+            ".local/share/applications/aildb-desktop.desktop",
+            ".local/share/icons",
+            ".local/share/icons/hicolor",
+            ".local/share/icons/hicolor/scalable",
+            ".local/share/icons/hicolor/scalable/apps",
+            ".local/share/icons/hicolor/scalable/apps/aildb-desktop.svg",
+            ".profile",
+        ]
+    );
+    let files = home.join(".local/share/aildb");
+    assert_eq!(
+        fs::read_link(home.join(".local/bin/aildb")).unwrap(),
+        files.join("aildb")
+    );
+    // the command is run by its link
+    let ran = std::process::Command::new(home.join(".local/bin/aildb"))
+        .output()
+        .unwrap();
+    assert_eq!(ran.stdout, b"aildb\n");
+    assert_eq!(
+        fs::read(files.join("aildb-installer")).unwrap(),
+        b"the installer"
+    );
+    let entry =
+        fs::read_to_string(home.join(".local/share/applications/aildb-desktop.desktop")).unwrap();
+    assert!(entry.contains(&format!(
+        "\nExec=\"{}\"\n",
+        files.join("aildb-desktop").display()
+    )));
+    assert!(entry.contains(&format!(
+        "\nExec=\"{}\" --uninstall\n",
+        files.join("aildb-installer").display()
+    )));
+    // the profile was not needed
+    assert_eq!(
+        fs::read_to_string(home.join(".profile")).unwrap(),
+        "theirs\n"
+    );
+    // the manifest on the disk is the one that was returned
+    assert_eq!(
+        Manifest::load(&files.join(Manifest::NAME)).unwrap(),
+        done.manifest
+    );
+    assert_eq!(
+        (
+            done.manifest.version.as_str(),
+            done.manifest.variant.as_str()
+        ),
+        (aildb_installer::VERSION, "cpu")
+    );
+
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+    match install::uninstall(&h.env(), None) {
+        Err(Error::Invalid(text)) => {
+            assert!(text.starts_with("nothing is installed in "), "{text}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_home_that_has_nothing() {
+    let h = Home::new();
+    let home = h.home();
+    // the directory of the commands is not looked in by the shell
+    let env = Env::of(&[
+        ("HOME", home.to_str().unwrap()),
+        ("PATH", "/usr/bin"),
+        ("SHELL", "/usr/bin/zsh"),
+    ]);
+    let done = install::install(&env, &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(done.notes[0].contains(".zprofile"), "{:?}", done.notes);
+    assert_eq!(
+        fs::read_to_string(home.join(".zprofile")).unwrap(),
+        "export PATH=\"$HOME/.local/bin:$PATH\" # added by aildb-installer\n"
+    );
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+}
+
+#[test]
+fn only_the_files() {
+    let h = Home::new();
+    let none = Wanted {
+        path: false,
+        shortcut: false,
+        replace: false,
+    };
+    let mut asked = h.asked(&payload(), none);
+    asked.dir = Some(h.top.path().join("elsewhere/aildb"));
+    asked.uninstaller = None;
+    // no variable is needed for a directory that is named
+    let env = Env::default();
+    let done = install::install(&env, &asked, &mut |_| {}).unwrap();
+    assert_eq!(done.places.files, h.top.path().join("elsewhere/aildb"));
+    assert_eq!(tree(&h.home()), []);
+    assert_eq!(
+        names(&h.top.path().join("elsewhere")),
+        [
+            "aildb",
+            "aildb/BUILD",
+            "aildb/LICENSE",
+            "aildb/NOTICE",
+            "aildb/aildb",
+            "aildb/aildb-desktop",
+            "aildb/installed.json"
+        ]
+    );
+    assert!(
+        install::uninstall(&env, asked.dir.as_deref())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!h.top.path().join("elsewhere").exists());
+}
+
+#[test]
+fn a_command_of_that_name_is_there() {
+    let h = Home::new();
+    let home = h.home();
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("aildb"), b"another aildb").unwrap();
+    let before = tree(&home);
+
+    // it is left, and the installation says so
+    let done = install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(done.notes[0].contains("is another program and was left"));
+    assert_eq!(fs::read(bin.join("aildb")).unwrap(), b"another aildb");
+    assert!(bin.join("aildb-desktop").is_symlink());
+
+    // asked to, a second installation gives it another name
+    let replace = Wanted {
+        replace: true,
+        ..ALL
+    };
+    let done = install::install(&h.env(), &h.asked(&payload(), replace), &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert!(bin.join("aildb").is_symlink());
+    assert_eq!(
+        fs::read(bin.join("aildb.before-aildb-installer")).unwrap(),
+        b"another aildb"
+    );
+
+    // and it has its name again when the installation is gone
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+}
+
+#[test]
+fn an_installation_over_another() {
+    let h = Home::new();
+    let home = h.home();
+    let old = archive(&[
+        program("aildb-desktop", b"old"),
+        program("aildb", b"old"),
+        file("OLD", b"only the old one has it"),
+    ]);
+    install::install(&h.env(), &h.asked(&old, ALL), &mut |_| {}).unwrap();
+    let files = home.join(".local/share/aildb");
+    // a file of the user in that directory
+    fs::write(files.join("mine"), b"mine").unwrap();
+
+    let mut said = Vec::new();
+    let mut asked = h.asked(&payload(), ALL);
+    asked.variant = "vulkan".to_string();
+    let done = install::install(&h.env(), &asked, &mut |s| said.push(s.to_string())).unwrap();
+    assert!(said.contains(&"Removing the installation that was there".to_string()));
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert!(!files.join("OLD").exists());
+    assert_eq!(
+        fs::read(files.join("aildb")).unwrap(),
+        b"#!/bin/sh\necho aildb\n"
+    );
+    assert_eq!(fs::read(files.join("mine")).unwrap(), b"mine");
+
+    // the directory stays for the file of the user, and nothing else
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(
+        names(&home),
+        [
+            ".local",
+            ".local/share",
+            ".local/share/aildb",
+            ".local/share/aildb/mine"
+        ]
+    );
+}
+
+#[test]
+fn a_payload_that_cannot_be_installed() {
+    let h = Home::new();
+    let home = h.home();
+    install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    let before = tree(&home);
+
+    // one without an executable, and one that is no archive: the
+    // installation that is there stays as it is
+    let half = archive(&[program("aildb", b"x")]);
+    for (bytes, said) in [
+        (half, "the payload has no aildb-desktop"),
+        (b"no archive".to_vec(), "the payload is not valid"),
+    ] {
+        match install::install(&h.env(), &h.asked(&bytes, ALL), &mut |_| {}) {
+            Err(Error::Invalid(text)) => assert!(text.contains(said), "{text}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(tree(&home), before);
+    }
+}
+
+#[test]
+fn an_installation_that_fails_takes_itself_away() {
+    let h = Home::new();
+    let home = h.home();
+    // where the applications go is a file, so the shortcut cannot be
+    // written, after everything else was
+    fs::create_dir_all(home.join(".local/share")).unwrap();
+    fs::write(home.join(".local/share/applications"), b"in the way").unwrap();
+    let before = tree(&home);
+    match install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}) {
+        Err(Error::Io(text, _)) => assert!(text.starts_with("cannot "), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(tree(&home), before);
+}
