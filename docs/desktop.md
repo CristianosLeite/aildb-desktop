@@ -6,24 +6,44 @@ asks no server, and what it writes is what the commands of `aildb`
 write, the file of an index. The documents of aildb say what an
 index, a search, a filter and a model are
 (https://github.com/CristianosLeite/aildb, `docs/`). The window is
-drawn by iced.
+drawn by iced with a warm dark and light palette and vector icons
+rendered on iced's canvas.
 
 `aildb-desktop --version` prints the version and `--help` the usage;
 anything else is a usage error, with status 2: the executable has no
 command.
 
-## The targets
+## Layout and startup
 
-At the left are the targets: a directory, which `aildb index` indexes
-and a search finds by words, or the file of an index, which a search
-finds by a vector. A path is typed and opened, or chosen with
-`+ Dir` and `+ File`, the dialogs of the system. A target in the list
-is marked `DIR` or `IDX`, is opened by a click, kept at the top with
-`Pin` and taken off the list with `Del`, which removes nothing from
-the disk.
+The window always opens on the text interaction screen (`Search`),
+whether or not a target is selected and regardless of which tool was
+open in a previous run. When no queries have been sent yet, the main
+canvas presents a centered welcome view with a rounded text composer.
+When no target is open, pasting an existing directory or index file
+path into the composer opens it directly, or quick action buttons open
+the system dialogs.
 
-The list, the target in use, the view in use and the theme are kept
-in `gui.json`:
+A collapsible sidebar sits on the left with a brand header, a
+`New search` action that returns to the fresh text canvas, the list of
+sources, icon-driven navigation for the five tools (`Search`, `Index`,
+`Browser`, `Build`, `MCP`), and a footer toggle between dark and light
+modes. A slim top bar shows the sidebar toggle when collapsed, the
+active source breadcrumb, a compact status pill for running, finished,
+or failed work, and a quick `New search` icon button once a session has
+results.
+
+## The sources
+
+Under `SOURCES` in the sidebar are the targets: a directory, which
+`aildb index` indexes and a search finds by words, or the file of an
+index, which a search finds by a vector. Icon buttons open a folder or
+an index file through the system dialogs, or toggle an inline path
+input. Each source shows a folder or database icon, opens on click,
+pins to the top via its pin icon, and leaves the list via its close
+icon, which removes nothing from disk.
+
+The source list, the active source, and the theme are kept in
+`gui.json`:
 
 | System | File |
 |---|---|
@@ -37,45 +57,50 @@ run. It is written by a file beside it that takes its name.
 
 ## The views
 
-**Search.** For a directory, a query in words: the index is refreshed
-first, as `aildb search DIRECTORY --text` does, unless `As it is, no
-refresh` is on, and the model stays loaded between two searches of
-the same directory. For a file, a query vector, numbers with commas.
-Both take a number of results, the filters of `aildb search` with
-spaces between them, and a recall for an approximate search. The records are listed with their scores, and the one that is
-clicked is shown whole at the right: its name, its fields and its
-text.
+**Search.** The main text interaction view. For a directory, a query in
+words refreshes the index first, as `aildb search DIRECTORY --text`
+does, unless `No refresh` is on, and the model stays loaded between
+searches of the same directory. For a file, a query is a vector of
+comma-separated numbers. Inside the floating composer, icon buttons
+attach a folder or index file, toggle the collapsible options row
+(result limit, filters, recall, and `No refresh`), and submit the
+query. Each submitted query appends a turn to the conversational feed:
+the prompt bubble above clickable result cards with rank, score,
+metadata, and text snippet. Clicking any card opens or updates the
+collapsible document preview panel at the right, showing the full
+record name, score, fields, and text. Re-submitting with an empty
+composer after changing options re-runs the previous query.
 
-**Index.** For a directory: the model file, typed or chosen, the two
-prefixes, the limits of a chunk, and whether the text is kept, groups
-are written and integers of 8 bits are written, as `aildb index`
-takes them. The inputs show what the index has. The
-button runs what `aildb index` runs, a bar shows how many files are
-done, and at the end the numbers of the run are listed. **Stop** ends
-a run before its next part: a run publishes after each 1024 chunks
-or so, and what it published is the index, whole; the chunks of the part it was in are embedded
-again by the next run, which does what was left.
+**Index.** For a directory: card-grouped settings for the GGUF model
+file (typed or chosen via `Browse`), document and query prefixes, chunk
+line and byte limits, and checkboxes for keeping text, groups, and
+8-bit integers, as `aildb index` takes them. The inputs reflect what
+the existing index holds. **Index directory** runs `aildb index` with a
+live progress bar and file/chunk counters, and lists the run summary in
+a stats grid at the end. **Stop** ends a run before its next part: a
+run publishes after each 1024 chunks or so, and what it published is
+the index, whole; the chunks of the interrupted part are embedded again
+by the next run.
 
-**Browser.** The file of the target checked whole, as `aildb check`
-does, with what it says, and the records of the file, 200 a page,
-with the one that is clicked shown whole. **Previous** and **Next**
-turn the pages; a page is read without the file being checked again.
+**Browser.** Verifies the target index file whole, as `aildb check`
+does, displays the report in a stats grid, and lists records 200 per
+page beside a full document preview pane. Chevron icon buttons turn
+pages without re-checking the file, and **Check file** re-runs the
+full check.
 
-**Build.** What `aildb build` takes: the file of the records, a file
-of vectors if they have none, the file to write, the dimension, the
-measure, integers of 8 bits and groups. The file that was built
-becomes the target in use.
+**Build.** Form card for `aildb build`: JSON Lines records file,
+optional binary32 vectors file, output `.aildb` path (each with a file
+picker icon button), dimension, distance measure, 8-bit integers, and
+groups. The built file becomes the active target.
 
-**MCP.** How the server of the target is added to a client: the line
-for Claude Code, the lines for Codex and the object of JSON that
-other clients take, each with a button that copies it. The command
-they name is `aildb`, whose `mcp` is the server: the executable of that name in the directory of this one, if one is
-there, and otherwise the name alone, which the client then looks for
-where it looks for commands. This executable is no server.
+**MCP.** Ready-to-copy cards for connecting AI clients to the active
+target via `aildb mcp`: Claude Code, Codex (`~/.codex/config.toml`),
+and JSON (`mcpServers`), each with a `Copy` icon button that confirms
+with a check icon once copied. The command named is `aildb`: the
+executable of that name beside `aildb-desktop` if present, otherwise
+the name alone. This executable is not a server.
 
-A line at the foot says what is being done, what was done, or the
-error of a command with its exit status. While something is being
-done the buttons that start work do nothing.
+While a job is running, buttons that start work are disabled.
 
 ## On Windows
 
@@ -101,18 +126,21 @@ for the device, and llama.cpp chooses among those of the executable.
 clicks and keys send, and does the work of each as the window's
 thread does: a directory indexed, searched, filtered and browsed, a
 file written between two searches, inputs that are wrong, a file
-built and searched by a vector, the lines of the MCP view, and the
-settings read back by a second window. `tests/pages.rs` stops a run
-of the index and turns the pages of the browser. `tests/window.rs`
-draws every view without a display, with the simulator of iced, finds
-the buttons and the inputs by their text, clicks them and types into
-them; `make shots` has it write each view as a PNG file.
-`tests/settings.rs` is of `gui.json`, and `tests/command.rs` starts
+built and searched by a vector, the lines of the MCP view, harness
+state transitions (sidebar, options, path entry, new session, opening
+a path from the composer), and settings read back by a second window
+that always opens on `Search`. `tests/pages.rs` stops a run of the
+index and turns the pages of the browser. `tests/window.rs` draws
+every view without a display at 1200x780 with the simulator of iced,
+finds widgets by text and ID, clicks icon buttons and types into the
+composer; `make shots` writes each view as a PNG file.
+`tests/settings.rs` tests `gui.json`, and `tests/command.rs` starts
 the executable with an argument. The first three use the engine of
 the tests.
 
-On 2026-12-06 `make test` passed on Linux (Ubuntu, x86-64), against
-the engine at the revision that has no window. The window itself was
-not opened from this repository, no person clicked through it, the
-dialogs of the system were not opened by a test, and nothing was run
-on Windows or macOS.
+On 2026-12-13 `make test` and `make shots` passed on Linux (x86-64),
+and every generated view screenshot (dark and light themes, welcome,
+conversational search feed with preview, collapsed sidebar, Index,
+Browser, Build, and MCP) was visually inspected. The native dialogs
+of the system were not opened by a test, and nothing was run on
+Windows or macOS.

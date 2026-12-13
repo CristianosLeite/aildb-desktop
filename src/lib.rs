@@ -5,7 +5,9 @@
 //! its own, and comes back as a message. Nothing here starts another
 //! process: the window calls the library of aildb.
 
+pub mod icons;
 pub mod settings;
+pub mod theme;
 mod view;
 pub mod work;
 
@@ -19,7 +21,7 @@ use aildb::index::Progress;
 use settings::{Settings, Tab};
 use work::{Asked, Browsed, Building, Engines, Indexing, Row};
 
-/// What the line at the foot of the window says.
+/// What the status indicator says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Status {
     #[default]
@@ -29,10 +31,33 @@ pub enum Status {
     Failed(String),
 }
 
+/// The outcome of one query turn in the main search feed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TurnOutcome {
+    Searching,
+    Results(Vec<Row>),
+    Error(String),
+}
+
+/// One prompt-and-results turn in the main text interaction feed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Turn {
+    pub query: String,
+    pub filters: String,
+    pub limit: String,
+    pub recall: String,
+    pub stale: bool,
+    pub outcome: TurnOutcome,
+}
+
 #[derive(Clone, Debug)]
 pub enum Message {
     Tab(Tab),
     Light(bool),
+    ToggleSidebar,
+    ToggleOptions,
+    TogglePathEntry,
+    NewSession,
     // the targets
     Entry(String),
     AddEntry,
@@ -51,6 +76,8 @@ pub enum Message {
     Search,
     Found(std::result::Result<Vec<Row>, String>),
     Select(usize),
+    SelectResult(usize, usize),
+    ClosePreview,
     // the index of a directory
     Model(String),
     PickModel,
@@ -76,6 +103,12 @@ pub enum Message {
     BuildOut(String),
     BuildRecords(String),
     BuildVectors(String),
+    PickBuildRecords,
+    PickedBuildRecords(Option<PathBuf>),
+    PickBuildVectors,
+    PickedBuildVectors(Option<PathBuf>),
+    PickBuildOut,
+    PickedBuildOut(Option<PathBuf>),
     BuildDimension(String),
     BuildMeasure(&'static str),
     BuildIntegers(bool),
@@ -90,8 +123,14 @@ pub struct App {
     pub settings: Settings,
     settings_path: Option<PathBuf>,
     engines: Engines,
+    pub sidebar_open: bool,
+    pub options_open: bool,
+    pub path_input_open: bool,
     pub entry: String,
     pub asked: Asked,
+    pub turns: Vec<Turn>,
+    pub active_turn: Option<usize>,
+    pub preview_open: bool,
     pub results: Vec<Row>,
     pub selected: Option<usize>,
     pub indexing: Indexing,
@@ -129,12 +168,14 @@ fn job<T: Send + 'static>(
 impl App {
     /// The window with the settings of the file `settings_path`, to
     /// which they are written when they change; without a path nothing
-    /// is kept.
+    /// is kept. Always opens on the main text interaction view.
     pub fn new(settings_path: Option<PathBuf>) -> App {
-        let settings = settings_path
+        let mut settings = settings_path
             .as_deref()
             .map(Settings::load)
             .unwrap_or_default();
+        // Always launch directly into the text interaction screen.
+        settings.tab = Tab::Search;
         let indexing = match settings.selected.as_deref() {
             Some(p) if p.is_dir() => Indexing::of(p),
             _ => Indexing::of(Path::new("")),
@@ -143,8 +184,14 @@ impl App {
             settings,
             settings_path,
             engines: Engines::default(),
+            sidebar_open: true,
+            options_open: false,
+            path_input_open: false,
             entry: String::new(),
             asked: Asked::default(),
+            turns: Vec::new(),
+            active_turn: None,
+            preview_open: false,
             results: Vec::new(),
             selected: None,
             indexing,
@@ -174,6 +221,28 @@ impl App {
         &self.engines
     }
 
+    /// The record currently open in the search preview panel.
+    pub fn selected_row(&self) -> Option<&Row> {
+        let row = self.selected?;
+        if let Some(turn_idx) = self.active_turn
+            && let Some(Turn {
+                outcome: TurnOutcome::Results(rows),
+                ..
+            }) = self.turns.get(turn_idx)
+        {
+            return rows.get(row);
+        }
+        self.results.get(row)
+    }
+
+    /// Whether any search option differs from its default.
+    pub fn has_custom_options(&self) -> bool {
+        !self.asked.limit.trim().is_empty()
+            || !self.asked.filters.trim().is_empty()
+            || !self.asked.recall.trim().is_empty()
+            || self.asked.stale
+    }
+
     fn save(&mut self) {
         if let Some(path) = &self.settings_path
             && let Err(e) = self.settings.save(path)
@@ -182,16 +251,24 @@ impl App {
         }
     }
 
+    fn clear_search_session(&mut self) {
+        self.turns.clear();
+        self.active_turn = None;
+        self.preview_open = false;
+        self.results.clear();
+        self.selected = None;
+    }
+
     fn open(&mut self, path: &Path) {
         self.settings.open(path);
         self.indexing = Indexing::of(path);
-        self.results.clear();
-        self.selected = None;
+        self.clear_search_session();
         self.summary.clear();
         self.progress = None;
         self.browsed = Browsed::default();
         self.record = None;
         self.copied = None;
+        self.path_input_open = false;
         self.status = Status::Idle;
         self.save();
     }
@@ -216,6 +293,24 @@ impl App {
             }
             Message::Light(light) => {
                 self.settings.light = light;
+                self.save();
+            }
+            Message::ToggleSidebar => {
+                self.sidebar_open = !self.sidebar_open;
+            }
+            Message::ToggleOptions => {
+                self.options_open = !self.options_open;
+            }
+            Message::TogglePathEntry => {
+                self.path_input_open = !self.path_input_open;
+            }
+            Message::NewSession => {
+                self.settings.tab = Tab::Search;
+                self.clear_search_session();
+                self.asked.query.clear();
+                if !self.busy() {
+                    self.status = Status::Idle;
+                }
                 self.save();
             }
             Message::Entry(text) => self.entry = text,
@@ -252,7 +347,16 @@ impl App {
                 self.save();
             }
             Message::Remove(path) => {
+                let was_active = self.target() == Some(path.as_path());
                 self.settings.remove(&path);
+                if was_active {
+                    self.clear_search_session();
+                    self.browsed = Browsed::default();
+                    self.record = None;
+                    if !self.busy() {
+                        self.status = Status::Idle;
+                    }
+                }
                 self.save();
             }
             Message::Query(text) => self.asked.query = text,
@@ -262,14 +366,35 @@ impl App {
             Message::Stale(stale) => self.asked.stale = stale,
             Message::Search => {
                 let Some(target) = self.target().map(Path::to_path_buf) else {
+                    // When no target is open yet, pasting an existing path directly
+                    // into the composer opens it immediately.
+                    let candidate = PathBuf::from(self.asked.query.trim());
+                    if !candidate.as_os_str().is_empty() && candidate.exists() {
+                        self.asked.query.clear();
+                        self.open(&candidate);
+                        return Task::none();
+                    }
                     self.status = Status::Failed("no directory or file is open".into());
                     return Task::none();
                 };
                 if self.busy() {
                     return Task::none();
                 }
+                if self.asked.query.trim().is_empty()
+                    && let Some(prev) = self.turns.last()
+                {
+                    self.asked.query = prev.query.clone();
+                }
                 self.status = Status::Working("searching".into());
                 let asked = self.asked.clone();
+                self.turns.push(Turn {
+                    query: asked.query.clone(),
+                    filters: asked.filters.clone(),
+                    limit: asked.limit.clone(),
+                    recall: asked.recall.clone(),
+                    stale: asked.stale,
+                    outcome: TurnOutcome::Searching,
+                });
                 let engines = self.engines.clone();
                 return job(
                     move || match target.is_dir() {
@@ -282,16 +407,64 @@ impl App {
             Message::Found(found) => match found {
                 Ok(rows) => {
                     self.status = Status::Done(format!("{} records", rows.len()));
+                    let turn_idx = if let Some(last) = self.turns.last_mut()
+                        && matches!(last.outcome, TurnOutcome::Searching)
+                    {
+                        last.outcome = TurnOutcome::Results(rows.clone());
+                        self.turns.len() - 1
+                    } else {
+                        self.turns.push(Turn {
+                            query: self.asked.query.clone(),
+                            filters: self.asked.filters.clone(),
+                            limit: self.asked.limit.clone(),
+                            recall: self.asked.recall.clone(),
+                            stale: self.asked.stale,
+                            outcome: TurnOutcome::Results(rows.clone()),
+                        });
+                        self.turns.len() - 1
+                    };
+                    self.active_turn = Some(turn_idx);
                     self.selected = (!rows.is_empty()).then_some(0);
+                    self.preview_open = !rows.is_empty();
                     self.results = rows;
+                    self.asked.query.clear();
                 }
                 Err(e) => {
+                    if let Some(last) = self.turns.last_mut()
+                        && matches!(last.outcome, TurnOutcome::Searching)
+                    {
+                        last.outcome = TurnOutcome::Error(e.clone());
+                    }
                     self.status = Status::Failed(e);
                     self.results.clear();
                     self.selected = None;
+                    self.preview_open = false;
                 }
             },
-            Message::Select(i) => self.selected = (i < self.results.len()).then_some(i),
+            Message::Select(i) => {
+                if i < self.results.len() {
+                    self.selected = Some(i);
+                    self.preview_open = true;
+                } else {
+                    self.selected = None;
+                }
+            }
+            Message::SelectResult(turn_idx, row_idx) => {
+                if let Some(Turn {
+                    outcome: TurnOutcome::Results(rows),
+                    ..
+                }) = self.turns.get(turn_idx)
+                    && row_idx < rows.len()
+                {
+                    self.active_turn = Some(turn_idx);
+                    self.results = rows.clone();
+                    self.selected = Some(row_idx);
+                    self.preview_open = true;
+                }
+            }
+            Message::ClosePreview => {
+                self.preview_open = false;
+            }
             Message::Model(text) => self.indexing.model = text,
             Message::PickModel => {
                 return Task::perform(
@@ -420,6 +593,43 @@ impl App {
             Message::BuildOut(text) => self.building.out = text,
             Message::BuildRecords(text) => self.building.records = text,
             Message::BuildVectors(text) => self.building.vectors = text,
+            Message::PickBuildRecords => {
+                return Task::perform(
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("JSON Lines", &["jsonl", "ndjson"])
+                        .add_filter("Every file", &["*"])
+                        .pick_file(),
+                    |h| Message::PickedBuildRecords(h.map(|h| h.path().to_path_buf())),
+                );
+            }
+            Message::PickedBuildRecords(path) => {
+                if let Some(path) = path {
+                    self.building.records = path.display().to_string();
+                }
+            }
+            Message::PickBuildVectors => {
+                return Task::perform(rfd::AsyncFileDialog::new().pick_file(), |h| {
+                    Message::PickedBuildVectors(h.map(|h| h.path().to_path_buf()))
+                });
+            }
+            Message::PickedBuildVectors(path) => {
+                if let Some(path) = path {
+                    self.building.vectors = path.display().to_string();
+                }
+            }
+            Message::PickBuildOut => {
+                return Task::perform(
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("aildb index", &["aildb"])
+                        .save_file(),
+                    |h| Message::PickedBuildOut(h.map(|h| h.path().to_path_buf())),
+                );
+            }
+            Message::PickedBuildOut(path) => {
+                if let Some(path) = path {
+                    self.building.out = path.display().to_string();
+                }
+            }
             Message::BuildDimension(text) => self.building.dimension = text,
             Message::BuildMeasure(name) => self.building.measure = name,
             Message::BuildIntegers(on) => self.building.integers = on,
@@ -460,10 +670,7 @@ impl App {
     }
 
     pub fn theme(&self) -> iced::Theme {
-        match self.settings.light {
-            true => iced::Theme::Light,
-            false => iced::Theme::Dark,
-        }
+        theme::iced_theme(self.settings.light)
     }
 }
 
@@ -476,7 +683,7 @@ pub fn run() -> Result<()> {
     )
     .title("aildb")
     .theme(App::theme)
-    .window_size((1180.0, 760.0))
+    .window_size((1200.0, 780.0))
     .run()
     .map_err(|e| {
         Error::io(

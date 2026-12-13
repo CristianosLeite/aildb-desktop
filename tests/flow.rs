@@ -196,7 +196,7 @@ fn a_directory_indexed_searched_and_browsed() {
     assert!(named[1].1.contains("command = \"/opt/aildb/aildb\""));
     assert_eq!(app.copied, Some(0));
 
-    // the theme, the tab and the target are kept
+    // the theme and the target are kept; a new window always opens on Search
     send(&mut app, [Message::Light(true)]);
     let kept = Settings::load(&settings);
     assert!(kept.light);
@@ -204,14 +204,39 @@ fn a_directory_indexed_searched_and_browsed() {
     assert_eq!(kept.selected.as_deref(), Some(dir.as_path()));
     let again = App::new(Some(settings.clone()));
     assert_eq!(again.target(), Some(dir.as_path()));
+    assert_eq!(again.settings.tab, Tab::Search);
     assert_eq!(again.indexing.model, "fake:32");
-    assert_eq!(again.theme(), iced::Theme::Light);
+    assert_eq!(again.theme(), aildb_desktop::theme::iced_theme(true));
+    // harness UI state transitions: sidebar, options, path entry, new session
+    send(
+        &mut app,
+        [
+            Message::ToggleSidebar,
+            Message::ToggleOptions,
+            Message::TogglePathEntry,
+            Message::NewSession,
+        ],
+    );
+    assert!(!app.sidebar_open);
+    assert!(app.options_open);
+    assert!(app.path_input_open);
+    assert_eq!(app.settings.tab, Tab::Search);
+    assert!(app.turns.is_empty());
     send(
         &mut app,
         [Message::Pin(dir.clone()), Message::Remove(dir.clone())],
     );
     assert_eq!(app.target(), None);
     assert!(Settings::load(&settings).targets.is_empty());
+    // pasting an existing path into the composer opens it directly
+    send(
+        &mut app,
+        [Message::Query(dir.display().to_string()), Message::Search],
+    );
+    assert_eq!(app.target(), Some(dir.as_path()));
+    assert_eq!(app.asked.query, "");
+    send(&mut app, [Message::Remove(dir.clone())]);
+    assert_eq!(app.target(), None);
 }
 
 #[test]

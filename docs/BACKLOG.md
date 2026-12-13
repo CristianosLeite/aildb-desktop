@@ -10,3 +10,11 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   view names the command `aildb`, the one beside the executable or
   the name alone. What the window did before that day is in
   `docs/BACKLOG.md` of aildb, under its step 8.
+- [x] AI-harness interface redesign (2026-12-13): warm dark and light
+  custom theme (`src/theme.rs`), vector icon library drawn on iced's
+  `canvas` (`src/icons.rs`), collapsible sidebar with icon actions and
+  tool navigation, always launching directly onto the text interaction
+  screen (`Search`) with a centered welcome state, floating rounded
+  composer, collapsible search options, conversational query-and-results
+  feed, collapsible document preview panel, and card-based Index,
+  Browser, Build, and MCP views.

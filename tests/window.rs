@@ -1,6 +1,6 @@
 //! The window drawn without a display, by the simulator of iced: the
-//! widgets are found by their text, clicked and typed into, and the
-//! messages they give are what the state is changed by. With the
+//! widgets are found by their text or ID, clicked and typed into, and
+//! the messages they give are what the state is changed by. With the
 //! engine of the tests.
 //!
 //! With `AILDB_GUI_SHOTS=DIRECTORY` in the environment each view is
@@ -12,7 +12,10 @@ use std::path::Path;
 use aildb_desktop::settings::{Settings, Tab};
 use aildb_desktop::work;
 use aildb_desktop::{App, Message, Status};
-use iced_test::simulator;
+use iced_test::core::{Settings as CoreSettings, Size};
+use iced_test::{Simulator, selector};
+
+const WINDOW: Size = Size::new(1200.0, 780.0);
 
 fn put(dir: &Path, path: &str, bytes: &[u8]) {
     let at = dir.join(path);
@@ -20,10 +23,14 @@ fn put(dir: &Path, path: &str, bytes: &[u8]) {
     std::fs::write(at, bytes).unwrap();
 }
 
+fn sim(app: &App) -> Simulator<'_, Message> {
+    Simulator::with_size(CoreSettings::default(), WINDOW, app.view())
+}
+
 /// What the user does to the window as it is drawn now, and the
 /// messages that came of it given to the state.
-fn act(app: &mut App, what: impl FnOnce(&mut iced_test::Simulator<'_, Message>)) -> Vec<Message> {
-    let mut ui = simulator(app.view());
+fn act(app: &mut App, what: impl FnOnce(&mut Simulator<'_, Message>)) -> Vec<Message> {
+    let mut ui = sim(app);
     what(&mut ui);
     let messages: Vec<Message> = ui.into_messages().collect();
     for m in &messages {
@@ -33,7 +40,7 @@ fn act(app: &mut App, what: impl FnOnce(&mut iced_test::Simulator<'_, Message>))
 }
 
 fn shot(app: &App, name: &str) {
-    let mut ui = simulator(app.view());
+    let mut ui = sim(app);
     // the view is drawn whole, whether or not it is kept
     let snapshot = ui.snapshot(&app.theme()).unwrap();
     if let Some(dir) = std::env::var_os("AILDB_GUI_SHOTS") {
@@ -52,13 +59,22 @@ fn the_views_clicked_through() {
     put(&dir, "src/tools.rs", b"fn hammer() {}\n\nfn wrench() {}\n");
     put(&dir, "notes/fruit.md", b"# Fruit\n\napple banana cherry\n");
     let file = top.path().join("gui.json");
+
+    // fresh start without any target still opens directly on the text screen
+    let empty_app = App::new(None);
+    assert_eq!(empty_app.settings.tab, Tab::Search);
+    shot(&empty_app, "welcome-empty");
+
     let mut settings = Settings::default();
     settings.open(&dir);
+    settings.tab = Tab::Mcp;
     settings.save(&file).unwrap();
     let mut app = App::new(Some(file));
-    shot(&app, "search-empty");
+    // always launches on the text interaction screen
+    assert_eq!(app.settings.tab, Tab::Search);
+    shot(&app, "search-welcome");
 
-    // the tab of the index, its inputs and its button
+    // the Index tool: inputs, run and busy guard
     act(&mut app, |ui| {
         ui.click("Index").unwrap();
     });
@@ -69,14 +85,14 @@ fn the_views_clicked_through() {
     });
     assert_eq!(app.indexing.model, "fake:32");
     let sent = act(&mut app, |ui| {
-        ui.click("Index the directory").unwrap();
+        ui.click("Index directory").unwrap();
     });
     assert!(matches!(sent[..], [Message::RunIndex]));
     assert!(app.busy());
     shot(&app, "index-working");
     // while it works the button gives no message
     let sent = act(&mut app, |ui| {
-        ui.click("Index the directory").unwrap();
+        ui.click("Index directory").unwrap();
     });
     assert!(sent.is_empty());
     let done = work::index(
@@ -89,31 +105,76 @@ fn the_views_clicked_through() {
     assert!(matches!(app.status, Status::Done(_)), "{:?}", app.status);
     shot(&app, "index-done");
 
-    // a search typed and started with the button
+    // back to Search: toggle options, type in composer, send via icon button
     act(&mut app, |ui| {
         ui.click("Search").unwrap();
     });
     assert_eq!(app.settings.tab, Tab::Search);
     act(&mut app, |ui| {
-        ui.click("What to find, in words").unwrap();
+        ui.click(selector::id("toggle-options")).unwrap();
+    });
+    assert!(app.options_open);
+    shot(&app, "search-options");
+    act(&mut app, |ui| {
+        ui.click(selector::id("toggle-options")).unwrap();
+    });
+    assert!(!app.options_open);
+
+    act(&mut app, |ui| {
+        ui.click(selector::id("composer-input")).unwrap();
         ui.typewrite("apple banana cherry");
     });
     assert_eq!(app.asked.query, "apple banana cherry");
+    let sent = act(&mut app, |ui| {
+        ui.click(selector::id("send-query")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Search]));
     let found = work::search_directory(app.engines(), &dir, &app.asked);
     drop(app.update(Message::Found(found)));
     assert_eq!(app.results[0].name, "notes/fruit.md:1-3");
+    assert_eq!(app.turns.len(), 1);
+    assert!(app.preview_open);
+    assert_eq!(app.asked.query, "");
     shot(&app, "search-results");
-    // a record of the list clicked is the one that is shown
-    let second = format!(
-        "{:>3}  {:<10}  {}",
-        app.results[1].rank, app.results[1].score, app.results[1].name
-    );
+
+    // clicking another result card updates the preview pane
+    let second_name = app.results[1].name.clone();
     act(&mut app, |ui| {
-        ui.click(second.as_str()).unwrap();
+        ui.click(second_name.as_str()).unwrap();
     });
     assert_eq!(app.selected, Some(1));
 
-    // the browser, the build and the MCP server
+    // second turn in the conversational feed
+    act(&mut app, |ui| {
+        ui.click(selector::id("composer-input")).unwrap();
+        ui.typewrite("hammer wrench");
+    });
+    let sent = act(&mut app, |ui| {
+        ui.click(selector::id("send-query")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Search]));
+    let found = work::search_directory(app.engines(), &dir, &app.asked);
+    drop(app.update(Message::Found(found)));
+    assert_eq!(app.turns.len(), 2);
+    assert_eq!(app.results[0].name, "src/tools.rs:1-3");
+    shot(&app, "search-feed");
+
+    // closing the preview and collapsing the sidebar
+    act(&mut app, |ui| {
+        ui.click(selector::id("close-preview")).unwrap();
+    });
+    assert!(!app.preview_open);
+    act(&mut app, |ui| {
+        ui.click(selector::id("toggle-sidebar")).unwrap();
+    });
+    assert!(!app.sidebar_open);
+    shot(&app, "search-collapsed");
+    act(&mut app, |ui| {
+        ui.click(selector::id("toggle-sidebar")).unwrap();
+    });
+    assert!(app.sidebar_open);
+
+    // Browser, Build and MCP tools
     let sent = act(&mut app, |ui| {
         ui.click("Browser").unwrap();
     });
@@ -130,20 +191,26 @@ fn the_views_clicked_through() {
     });
     shot(&app, "mcp");
     let sent = act(&mut app, |ui| {
-        ui.click("Copy").unwrap();
+        ui.click(selector::id("copy-0")).unwrap();
     });
     assert!(matches!(sent[..], [Message::Copy(0)]));
     assert_eq!(app.copied, Some(0));
-    // the theme
+
+    // Light theme across Search and MCP
     act(&mut app, |ui| {
-        ui.click("Light theme").unwrap();
+        ui.click(selector::id("toggle-theme")).unwrap();
     });
     assert!(app.settings.light);
     shot(&app, "mcp-light");
-    // a target taken off the list
     act(&mut app, |ui| {
-        ui.click("Del").unwrap();
+        ui.click("Search").unwrap();
+    });
+    shot(&app, "search-light");
+
+    // removing the target returns to the no-target welcome canvas
+    act(&mut app, |ui| {
+        ui.click(selector::id("remove-0")).unwrap();
     });
     assert_eq!(app.target(), None);
-    shot(&app, "no-target");
+    shot(&app, "no-target-light");
 }
