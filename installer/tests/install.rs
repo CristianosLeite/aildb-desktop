@@ -702,22 +702,45 @@ fn an_installer_that_is_at_work_is_left_to_it() {
     // is no one's lock
     fs::create_dir_all(lock.parent().unwrap()).unwrap();
     let bare = tree(&home);
-    fs::write(&lock, b"").unwrap();
+    fs::write(&lock, aildb_installer::system::LOCK).unwrap();
     install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
     assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
     assert_eq!(tree(&home), bare);
 
-    // and a file of that name that has something in it is someone
-    // else's: nothing is written, and it stays
-    fs::write(&lock, b"of a person").unwrap();
-    match install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}) {
-        Err(Error::Invalid(text)) => {
-            assert!(text.contains("is no file of an installation"), "{text}")
+    // anything else of that name is someone else's: nothing is
+    // written, and it stays as it is. A file, with or without
+    // something in it, a directory, and a link, which is not
+    // followed, to a file or to nothing
+    let refused = |what: &str| {
+        let with = tree(&home);
+        match install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}) {
+            Err(Error::Invalid(text)) => {
+                assert!(text.contains("is no file of an installation"), "{text}")
+            }
+            other => panic!("{what}: {:?}", other.map(|done| done.notes)),
         }
-        other => panic!("{:?}", other.map(|done| done.notes)),
-    }
-    assert_eq!(fs::read(&lock).unwrap(), b"of a person");
-    assert!(!files.exists());
+        match install::uninstall(&h.env(), None) {
+            Err(Error::Invalid(text)) => {
+                assert!(text.contains("is no file of an installation"), "{text}")
+            }
+            other => panic!("{what}: {other:?}"),
+        }
+        assert_eq!(tree(&home), with, "{what}");
+        assert!(!files.exists(), "{what}");
+    };
+    fs::write(&lock, b"of a person").unwrap();
+    refused("a file");
+    fs::write(&lock, b"").unwrap();
+    refused("an empty file");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    refused("a directory");
+    fs::remove_dir(&lock).unwrap();
+    std::os::unix::fs::symlink(home.join("nothing"), &lock).unwrap();
+    refused("a link to nothing");
+    assert!(!home.join("nothing").exists());
+    fs::write(home.join("nothing"), aildb_installer::system::LOCK).unwrap();
+    refused("a link to the file of a lock");
 }
 
 /// The directories that are made for the lock of a directory are of

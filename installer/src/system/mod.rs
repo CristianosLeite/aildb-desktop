@@ -205,13 +205,17 @@ fn make(dir: &Path, made: &mut Vec<PathBuf>) -> std::io::Result<()> {
     }
 }
 
-/// The file of a lock opened, and made if it is not there. On
-/// Windows it is opened so that no one takes it away while it is
-/// open: who lets a lock go there closes the file first, and then
-/// takes it away only if no one else has it.
-fn open_lock(path: &Path) -> std::io::Result<File> {
+/// What the file of a lock has in it, by which one that an installer
+/// left when it was ended is known from a file of someone else.
+/// Public for its tests.
+pub const LOCK: &[u8] = b"the lock of an installer of aildb\n";
+
+fn lock_options() -> fs::OpenOptions {
     let mut options = fs::OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
+    options.read(true).write(true);
+    // on Windows it is opened so that no one takes it away while it
+    // is open: who lets a lock go there closes the file first, and
+    // then takes it away only if no one else has it
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -219,25 +223,30 @@ fn open_lock(path: &Path) -> std::io::Result<File> {
         // FILE_SHARE_DELETE
         options.share_mode(1 | 2);
     }
-    options.open(path)
+    options
 }
 
-/// Whether the file that was locked is still the one of the name.
-/// Where a file that is open can be taken away, whoever held the
-/// lock before may have done so between the moment this one was
-/// opened and the moment it was locked.
+/// Whether the file that was locked is the one of the name, and the
+/// name is of a file and of no link. Where a file that is open can
+/// be taken away, whoever held the lock before may have done so
+/// between the moment this one was opened and the moment it was
+/// locked, and anything may have the name by then.
 fn named(file: &File, path: &Path) -> bool {
+    let Ok(there) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !there.is_file() {
+        return false;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        match (file.metadata(), fs::metadata(path)) {
-            (Ok(held), Ok(there)) => held.dev() == there.dev() && held.ino() == there.ino(),
-            _ => false,
-        }
+        file.metadata()
+            .is_ok_and(|held| held.dev() == there.dev() && held.ino() == there.ino())
     }
     #[cfg(not(unix))]
     {
-        let _ = (file, path);
+        let _ = file;
         true
     }
 }
@@ -246,18 +255,55 @@ fn named(file: &File, path: &Path) -> bool {
 /// another installer has it: nothing waits. Every installation and
 /// removal holds it from before it reads the manifest of the
 /// directory until after it last writes it.
+///
+/// The file is made under a name that nothing has. One that is
+/// there is a lock only if it is a file with the words of a lock in
+/// it, which an installer that was ended left; anything else of that
+/// name, a link among them, is someone else's: it is not followed,
+/// not written and not taken away, and nothing is installed.
 pub fn lock(files: &Path) -> Result<Lock> {
+    use std::io::{Read, Seek, SeekFrom, Write};
     let path = lock_path(files)?;
     let failed = |e| Error::io(format!("cannot lock {}", path.display()), e);
+    let foreign = || {
+        Error::invalid(format!(
+            "{} is there already and is no file of an installation of aildb: nothing was written",
+            path.display()
+        ))
+    };
     let mut made = Vec::new();
-    // more than once only while others let the lock go at this
-    // moment
+    let undo = |made: &[PathBuf]| {
+        for dir in made.iter().rev() {
+            let _ = fs::remove_dir(dir);
+        }
+    };
+    let mut empty = 0;
+    // more than once only while others take the lock or let it go
+    // at this moment
     for _ in 0..64 {
         if let Some(parent) = path.parent() {
             make(parent, &mut made).map_err(failed)?;
         }
-        let file = match open_lock(&path) {
-            Ok(file) => file,
+        // made, which follows no link and takes no name that is
+        // taken; or opened, if a file has the name
+        let (mut file, new) = match lock_options().create_new(true).open(&path) {
+            Ok(file) => (file, true),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                match fs::symlink_metadata(&path) {
+                    Ok(there) if there.is_file() => {}
+                    Ok(_) => {
+                        undo(&made);
+                        return Err(foreign());
+                    }
+                    // it went at this moment
+                    Err(_) => continue,
+                }
+                match lock_options().open(&path) {
+                    Ok(file) => (file, false),
+                    Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                    Err(e) => return Err(failed(e)),
+                }
+            }
             // the directory was taken away by who made it
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err(failed(e)),
@@ -270,13 +316,29 @@ pub fn lock(files: &Path) -> Result<Lock> {
         if !named(&file, &path) {
             continue;
         }
-        // the file of a lock has nothing in it: one that has is of
-        // someone else, and is neither a lock nor taken away
-        if file.metadata().map_err(failed)?.len() != 0 {
-            return Err(Error::invalid(format!(
-                "{} is there already and is no file of an installation of aildb: nothing was written",
-                path.display()
-            )));
+        if new {
+            file.write_all(LOCK).map_err(failed)?;
+        } else {
+            let mut has = Vec::new();
+            file.seek(SeekFrom::Start(0)).map_err(failed)?;
+            // no more than tells it from a lock
+            (&file)
+                .take(LOCK.len() as u64 + 1)
+                .read_to_end(&mut has)
+                .map_err(failed)?;
+            if has.is_empty() && empty < 8 {
+                // an installer that made it at this moment has not
+                // written it yet; one that stays empty is no lock
+                empty += 1;
+                drop(file);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            }
+            if has != LOCK {
+                drop(file);
+                undo(&made);
+                return Err(foreign());
+            }
         }
         return Ok(Lock {
             file: Some(file),
@@ -286,9 +348,7 @@ pub fn lock(files: &Path) -> Result<Lock> {
         });
     }
     // what was made for a lock that was not taken goes
-    for dir in made.iter().rev() {
-        let _ = fs::remove_dir(dir);
-    }
+    undo(&made);
     Err(Error::Busy(format!(
         "another installer of aildb is at work in {}: {} is locked",
         files.display(),

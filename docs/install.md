@@ -380,9 +380,15 @@ is let go. Another installation or removal in that directory does
 not wait: it ends with status 5 and has changed nothing, so that an
 installation that is still at work is never taken for one that was
 ended, and is neither undone nor removed. The directories that are
-made for that file are listed in the manifest as the others. A file
-of that name that has something in it is someone else's, and stops
-the installer before it writes.
+made for that file are listed in the manifest as the others.
+
+The file is made under a name that nothing has, and has one line in
+it that says what it is. One that is there already is taken as a
+lock only if it is a file with that line, which an installer that
+was ended left. Anything else of that name is someone else's: a file
+with other bytes or with none, a directory, or a link, which is not
+followed. It is neither written nor taken away, and the installer
+ends with status 3 before it writes anything.
 
 The names that the installer takes for a moment are ones that
 nothing has: the file that takes the name of the manifest, or of the
