@@ -74,7 +74,9 @@ pub enum Message {
     Recall(String),
     Stale(bool),
     Search,
-    Found(std::result::Result<Vec<Row>, String>),
+    /// A search ended: the session it was started in, and what it
+    /// found.
+    Found(u64, std::result::Result<Vec<Row>, String>),
     Select(usize),
     SelectResult(usize, usize),
     ClosePreview,
@@ -114,7 +116,8 @@ pub enum Message {
     BuildIntegers(bool),
     BuildGroups(bool),
     RunBuild,
-    Built(std::result::Result<String, String>),
+    /// A build ended: the file it wrote and what it said.
+    Built(std::result::Result<(PathBuf, String), String>),
     // the MCP server
     Copy(usize),
 }
@@ -129,6 +132,11 @@ pub struct App {
     pub entry: String,
     pub asked: Asked,
     pub turns: Vec<Turn>,
+    /// Counted up when the turns are cleared, for a new session or
+    /// another target: a search belongs to the one it began in.
+    pub session: u64,
+    /// Whether a search of this session is running.
+    searching: bool,
     pub active_turn: Option<usize>,
     pub preview_open: bool,
     pub results: Vec<Row>,
@@ -190,6 +198,8 @@ impl App {
             entry: String::new(),
             asked: Asked::default(),
             turns: Vec::new(),
+            session: 0,
+            searching: false,
             active_turn: None,
             preview_open: false,
             results: Vec::new(),
@@ -252,6 +262,14 @@ impl App {
     }
 
     fn clear_search_session(&mut self) {
+        // a search that is still running was of the target and the
+        // turns that go now: what it finds is of another session and
+        // is not shown, and the window does not wait for it
+        self.session += 1;
+        if self.searching {
+            self.searching = false;
+            self.status = Status::Idle;
+        }
         self.turns.clear();
         self.active_turn = None;
         self.preview_open = false;
@@ -396,51 +414,59 @@ impl App {
                     outcome: TurnOutcome::Searching,
                 });
                 let engines = self.engines.clone();
+                let session = self.session;
+                self.searching = true;
                 return job(
                     move || match target.is_dir() {
                         true => work::search_directory(&engines, &target, &asked),
                         false => work::search_file(&target, &asked),
                     },
-                    Message::Found,
+                    move |found| Message::Found(session, found),
                 );
             }
-            Message::Found(found) => match found {
-                Ok(rows) => {
-                    self.status = Status::Done(format!("{} records", rows.len()));
-                    let turn_idx = if let Some(last) = self.turns.last_mut()
-                        && matches!(last.outcome, TurnOutcome::Searching)
-                    {
-                        last.outcome = TurnOutcome::Results(rows.clone());
-                        self.turns.len() - 1
-                    } else {
-                        self.turns.push(Turn {
-                            query: self.asked.query.clone(),
-                            filters: self.asked.filters.clone(),
-                            limit: self.asked.limit.clone(),
-                            recall: self.asked.recall.clone(),
-                            stale: self.asked.stale,
-                            outcome: TurnOutcome::Results(rows.clone()),
-                        });
-                        self.turns.len() - 1
-                    };
-                    self.active_turn = Some(turn_idx);
-                    self.selected = (!rows.is_empty()).then_some(0);
-                    self.preview_open = !rows.is_empty();
-                    self.results = rows;
-                    self.asked.query.clear();
-                }
-                Err(e) => {
-                    if let Some(last) = self.turns.last_mut()
-                        && matches!(last.outcome, TurnOutcome::Searching)
-                    {
-                        last.outcome = TurnOutcome::Error(e.clone());
+            // of a target that was closed or a session that was
+            // cleared since
+            Message::Found(session, _) if session != self.session => {}
+            Message::Found(_, found) => {
+                self.searching = false;
+                match found {
+                    Ok(rows) => {
+                        self.status = Status::Done(format!("{} records", rows.len()));
+                        let turn_idx = if let Some(last) = self.turns.last_mut()
+                            && matches!(last.outcome, TurnOutcome::Searching)
+                        {
+                            last.outcome = TurnOutcome::Results(rows.clone());
+                            self.turns.len() - 1
+                        } else {
+                            self.turns.push(Turn {
+                                query: self.asked.query.clone(),
+                                filters: self.asked.filters.clone(),
+                                limit: self.asked.limit.clone(),
+                                recall: self.asked.recall.clone(),
+                                stale: self.asked.stale,
+                                outcome: TurnOutcome::Results(rows.clone()),
+                            });
+                            self.turns.len() - 1
+                        };
+                        self.active_turn = Some(turn_idx);
+                        self.selected = (!rows.is_empty()).then_some(0);
+                        self.preview_open = !rows.is_empty();
+                        self.results = rows;
+                        self.asked.query.clear();
                     }
-                    self.status = Status::Failed(e);
-                    self.results.clear();
-                    self.selected = None;
-                    self.preview_open = false;
+                    Err(e) => {
+                        if let Some(last) = self.turns.last_mut()
+                            && matches!(last.outcome, TurnOutcome::Searching)
+                        {
+                            last.outcome = TurnOutcome::Error(e.clone());
+                        }
+                        self.status = Status::Failed(e);
+                        self.results.clear();
+                        self.selected = None;
+                        self.preview_open = false;
+                    }
                 }
-            },
+            }
             Message::Select(i) => {
                 if i < self.results.len() {
                     self.selected = Some(i);
@@ -640,12 +666,17 @@ impl App {
                 }
                 self.status = Status::Working("building".into());
                 let asked = self.building.clone();
-                return job(move || work::build(&asked), Message::Built);
+                // the file as the form named it when the build began:
+                // the field can be typed in while the build runs
+                let out = PathBuf::from(asked.out.trim());
+                return job(
+                    move || work::build(&asked).map(|said| (out, said)),
+                    Message::Built,
+                );
             }
             Message::Built(done) => match done {
-                Ok(said) => {
+                Ok((out, said)) => {
                     // the file that was built is the target in use
-                    let out = PathBuf::from(self.building.out.trim());
                     self.open(&out);
                     self.status = Status::Done(said);
                 }

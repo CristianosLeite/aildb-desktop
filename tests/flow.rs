@@ -4,10 +4,10 @@
 //! the tests.
 #![cfg(feature = "fake-embedder")]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use aildb_desktop::settings::{Settings, Tab};
-use aildb_desktop::work::{self, Asked};
+use aildb_desktop::work::{self, Asked, Building};
 use aildb_desktop::{App, Message, Status};
 
 fn put(dir: &Path, path: &str, bytes: &[u8]) {
@@ -26,6 +26,13 @@ fn send(app: &mut App, messages: impl IntoIterator<Item = Message>) {
     }
 }
 
+/// The build that the button starts, with the file it writes as
+/// the form names it at that moment.
+fn build(app: &App) -> Result<(PathBuf, String), String> {
+    let out = PathBuf::from(app.building.out.trim());
+    work::build(&app.building).map(|said| (out, said))
+}
+
 /// The search that the button starts, done and given back.
 fn search(app: &mut App) {
     send(app, [Message::Search]);
@@ -35,7 +42,8 @@ fn search(app: &mut App) {
         true => work::search_directory(app.engines(), &target, &app.asked),
         false => work::search_file(&target, &app.asked),
     };
-    send(app, [Message::Found(found)]);
+    let session = app.session;
+    send(app, [Message::Found(session, found)]);
     assert!(!app.busy());
 }
 
@@ -251,7 +259,7 @@ fn a_file_built_and_searched_by_a_vector() {
     let out = top.path().join("i.aildb");
     let mut app = App::new(None);
     send(&mut app, [Message::Tab(Tab::Build), Message::RunBuild]);
-    let built = work::build(&app.building);
+    let built = build(&app);
     send(&mut app, [Message::Built(built)]);
     assert!(matches!(&app.status, Status::Failed(e) if e.contains("status 2")));
     send(
@@ -264,7 +272,7 @@ fn a_file_built_and_searched_by_a_vector() {
             Message::RunBuild,
         ],
     );
-    let built = work::build(&app.building);
+    let built = build(&app);
     send(&mut app, [Message::Built(built)]);
     assert_eq!(
         app.status,
@@ -296,4 +304,117 @@ fn a_file_built_and_searched_by_a_vector() {
             .unwrap_err()
             .contains("status 2")
     );
+}
+
+/// What a search finds is of the target and the session it was
+/// started in: after another target is opened, or the session is
+/// cleared, it is not shown and the window does not wait for it.
+#[test]
+fn a_search_that_ends_after_its_session_is_not_shown() {
+    let top = tempfile::tempdir().unwrap();
+    let rows = |name: &str| {
+        put(
+            top.path(),
+            &format!("{name}.jsonl"),
+            format!("{{\"name\":\"{name}\",\"vector\":[1,0]}}\n").as_bytes(),
+        );
+        let out = top.path().join(format!("{name}.aildb"));
+        let asked = Building {
+            records: top
+                .path()
+                .join(format!("{name}.jsonl"))
+                .display()
+                .to_string(),
+            out: out.display().to_string(),
+            ..Building::default()
+        };
+        work::build(&asked).unwrap();
+        out
+    };
+    let (first, second) = (rows("first"), rows("second"));
+    let mut app = App::new(None);
+    send(
+        &mut app,
+        [
+            Message::Entry(first.display().to_string()),
+            Message::AddEntry,
+            Message::Query("1,0".to_string()),
+            Message::Search,
+        ],
+    );
+    assert!(app.busy());
+    let (session, asked) = (app.session, app.asked.clone());
+    let found = work::search_file(&first, &asked);
+    assert_eq!(found.as_ref().unwrap().len(), 1);
+
+    // another target is opened while the search runs
+    send(
+        &mut app,
+        [
+            Message::Entry(second.display().to_string()),
+            Message::AddEntry,
+        ],
+    );
+    assert_eq!(app.target(), Some(second.as_path()));
+    assert!(!app.busy());
+    assert!(app.turns.is_empty());
+    send(&mut app, [Message::Found(session, found.clone())]);
+    assert!(app.turns.is_empty() && app.results.is_empty());
+    assert_eq!(app.status, Status::Idle);
+
+    // and so for a session that is cleared
+    send(
+        &mut app,
+        [Message::Query("1,0".to_string()), Message::Search],
+    );
+    let session = app.session;
+    send(&mut app, [Message::NewSession]);
+    assert!(!app.busy());
+    send(&mut app, [Message::Found(session, found.clone())]);
+    assert!(app.turns.is_empty() && app.results.is_empty());
+
+    // a search of the session that is open is shown
+    send(
+        &mut app,
+        [Message::Query("1,0".to_string()), Message::Search],
+    );
+    let found = work::search_file(&second, &app.asked);
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    assert_eq!(app.turns.len(), 1);
+    assert_eq!(app.results[0].name, "second");
+}
+
+/// The file that a build opens is the one it wrote, whatever the
+/// field says when it ends.
+#[test]
+fn a_build_opens_the_file_it_wrote() {
+    let top = tempfile::tempdir().unwrap();
+    put(
+        top.path(),
+        "r.jsonl",
+        b"{\"name\":\"east\",\"vector\":[1,0]}\n",
+    );
+    let (a, b) = (top.path().join("a.aildb"), top.path().join("b.aildb"));
+    let mut app = App::new(None);
+    send(
+        &mut app,
+        [
+            Message::BuildRecords(top.path().join("r.jsonl").display().to_string()),
+            Message::BuildOut(a.display().to_string()),
+            Message::RunBuild,
+        ],
+    );
+    let built = build(&app);
+    // the field is typed in before the build ends
+    send(
+        &mut app,
+        [
+            Message::BuildOut(b.display().to_string()),
+            Message::Built(built),
+        ],
+    );
+    assert!(a.is_file() && !b.exists());
+    assert_eq!(app.target(), Some(a.as_path()));
+    assert!(matches!(app.status, Status::Done(_)));
 }

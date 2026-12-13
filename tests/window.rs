@@ -130,7 +130,8 @@ fn the_views_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Search]));
     let found = work::search_directory(app.engines(), &dir, &app.asked);
-    drop(app.update(Message::Found(found)));
+    let session = app.session;
+    drop(app.update(Message::Found(session, found)));
     assert_eq!(app.results[0].name, "notes/fruit.md:1-3");
     assert_eq!(app.turns.len(), 1);
     assert!(app.preview_open);
@@ -154,7 +155,8 @@ fn the_views_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Search]));
     let found = work::search_directory(app.engines(), &dir, &app.asked);
-    drop(app.update(Message::Found(found)));
+    let session = app.session;
+    drop(app.update(Message::Found(session, found)));
     assert_eq!(app.turns.len(), 2);
     assert_eq!(app.results[0].name, "src/tools.rs:1-3");
     shot(&app, "search-feed");
