@@ -24,7 +24,7 @@ fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 const USAGE: &str = "\
-Usage: aildb-installer [--uninstall]
+Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
                        [--no-model | --model FILE] [--mcp DIRECTORY]
@@ -160,4 +160,62 @@ fn installed_and_uninstalled_without_a_window() {
             )
         )
     );
+}
+
+/// A directory and a payload named from the working directory are
+/// kept as they are from every directory: the link leads to the
+/// executable, and the uninstaller that is started elsewhere takes
+/// the installation away.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_named_from_the_working_directory() {
+    let top = tempfile::tempdir().unwrap();
+    let top = top.path().canonicalize().unwrap();
+    let home = top.join("home");
+    let (here, elsewhere) = (top.join("here"), top.join("elsewhere"));
+    for dir in [&home, &here, &elsewhere] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    std::fs::write(top.join("p.tar.gz"), common::payload()).unwrap();
+    let run = |program: &Path, cwd: &Path, args: &[&str]| {
+        let done = Command::new(program)
+            .args(args)
+            .current_dir(cwd)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", home.join(".local/bin"))
+            .output()
+            .unwrap();
+        (done.status.code(), String::from_utf8(done.stderr).unwrap())
+    };
+    let (status, err) = run(
+        Path::new(env!("CARGO_BIN_EXE_aildb-installer")),
+        &here,
+        &[
+            "--silent",
+            "--accept-licences",
+            "--payload",
+            "../p.tar.gz",
+            "--dir",
+            "./relative",
+            "--no-model",
+        ],
+    );
+    assert_eq!(status, Some(0), "{err}");
+    let files = here.join("relative");
+    let link = home.join(".local/bin/aildb");
+    assert_eq!(std::fs::read_link(&link).unwrap(), files.join("aildb"));
+    assert!(link.exists(), "the link leads nowhere");
+    let manifest = std::fs::read_to_string(files.join("installed.json")).unwrap();
+    assert!(!manifest.contains("./relative"), "{manifest}");
+
+    let (status, err) = run(
+        &files.join("aildb-installer"),
+        &elsewhere,
+        &["--uninstall", "--silent"],
+    );
+    assert_eq!((status, err.as_str()), (Some(0), ""));
+    assert!(!files.exists());
+    assert!(std::fs::symlink_metadata(&link).is_err());
+    assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
 }

@@ -5,7 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use aildb::error::{Error, Result};
@@ -20,7 +20,7 @@ use aildb_installer::payload::{self, Payload};
 use aildb_installer::system::{self, Env, Wanted};
 
 const USAGE: &str = "\
-Usage: aildb-installer [--uninstall]
+Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
                        [--no-model | --model FILE] [--mcp DIRECTORY]
@@ -51,6 +51,13 @@ fn usage<T>() -> Result<T> {
     Err(Error::Usage(USAGE.to_string()))
 }
 
+/// A path of the command line as it is from every directory: what
+/// is kept of it, in the manifest, a link, the settings or a client,
+/// is read when the working directory is another.
+fn absolute(path: std::ffi::OsString) -> Result<PathBuf> {
+    system::absolute(Path::new(&path))
+}
+
 fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
     let mut parsed = Args::default();
     let mut args = args.into_iter();
@@ -66,14 +73,14 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--no-model" => parsed.no_model = true,
             "--licences" => parsed.licences = true,
             "--accept-licences" => parsed.accept = true,
-            "--model" => parsed.model = Some(PathBuf::from(value()?)),
+            "--model" => parsed.model = Some(absolute(value()?)?),
             "--variant" => match value()?.into_string() {
                 Ok(name) => parsed.variant = Some(name),
                 Err(_) => return usage(),
             },
-            "--payload" => parsed.payload = Some(PathBuf::from(value()?)),
-            "--dir" => parsed.dir = Some(PathBuf::from(value()?)),
-            "--mcp" => parsed.mcp = Some(PathBuf::from(value()?)),
+            "--payload" => parsed.payload = Some(absolute(value()?)?),
+            "--dir" => parsed.dir = Some(absolute(value()?)?),
+            "--mcp" => parsed.mcp = Some(absolute(value()?)?),
             _ => return usage(),
         }
     }
@@ -107,7 +114,7 @@ fn payload_of(variant: &str) -> Result<Option<Payload>> {
 
 /// The window, in an executable that has one.
 #[cfg(feature = "window")]
-fn window(env: Env, remove: bool) -> Result<()> {
+fn window(env: Env, remove: bool, dir: Option<PathBuf>) -> Result<()> {
     use aildb_installer::wizard::{self, Setup};
     let setup = Setup {
         settings: system::settings(&env),
@@ -119,12 +126,13 @@ fn window(env: Env, remove: bool) -> Result<()> {
         cuda: payload::cuda(),
         model: model::remote(),
         uninstaller: std::env::current_exe().ok(),
+        dir,
     };
     wizard::run(setup, remove)
 }
 
 #[cfg(not(feature = "window"))]
-fn window(_: Env, _: bool) -> Result<()> {
+fn window(_: Env, _: bool, _: Option<PathBuf>) -> Result<()> {
     Err(Error::Usage(
         "this executable was built without its window: it installs with --silent".to_string(),
     ))
@@ -160,12 +168,15 @@ fn run(args: Args) -> Result<()> {
         if args
             != (Args {
                 uninstall: args.uninstall,
+                dir: args.dir.clone(),
                 ..Args::default()
             })
         {
             return usage();
         }
-        return window(env, args.uninstall);
+        // for the installation that started it, as the removal
+        // without a window is
+        return window(env, args.uninstall, installed(args.dir));
     }
     if args.licences {
         let _ = out.write_all(licences::all().as_bytes());

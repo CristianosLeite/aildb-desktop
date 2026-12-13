@@ -40,6 +40,10 @@ pub struct Setup {
     pub settings: Option<PathBuf>,
     /// This executable, which is kept as the uninstaller.
     pub uninstaller: Option<PathBuf>,
+    /// The directory of the installation the window is opened for:
+    /// the one that was named, or the one this executable is the
+    /// uninstaller of. Without it, the one of the system.
+    pub dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +168,7 @@ impl Wizard {
     /// The window at its first step, or at the removal of the
     /// installation that is there.
     pub fn new(setup: Setup, remove: bool) -> Wizard {
-        let dir = system::places(&setup.env, None)
+        let dir = system::places(&setup.env, setup.dir.as_deref())
             .map(|p| p.files.display().to_string())
             .unwrap_or_default();
         let clients = mcp::clients(&setup.env);

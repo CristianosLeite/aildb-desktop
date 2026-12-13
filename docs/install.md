@@ -44,7 +44,11 @@ gives no message.
    taken, with a button to the step of the graphics card.
 
 `aildb-installer --uninstall` opens the window on the removal: what
-is installed, what is taken away and what stays, and a button.
+is installed, what is taken away and what stays, and a button. The
+installation is the one in the directory `--dir` names, or the one
+the executable is the uninstaller of, as for a removal without a
+window, and only otherwise the one in the place of the system; the
+window that installs begins with the same directory.
 
 An executable built without the feature `window`
 (`--no-default-features`) has no window and installs by `--silent`
@@ -335,6 +339,16 @@ aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
 aildb-installer --version
 ```
+
+A directory or a file that is named from the working directory is
+kept as it is from the root, in the manifest, the links, the
+settings of the window and a client of MCP: the installation is
+found and removed from any other directory.
+
+A second installation in another directory does not write over the
+links and the shortcut of the first: it is installed with
+`--no-path --no-shortcut`, or it fails and says which file is the
+other's.
 
 `--variant` names a payload of the installer; without it the
 variant is the one that fits the machine. With `--payload` it is

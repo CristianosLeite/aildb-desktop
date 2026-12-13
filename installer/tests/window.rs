@@ -91,6 +91,7 @@ fn setup(top: &Path) -> Setup {
             bytes: 84_106_624,
         },
         uninstaller: None,
+        dir: None,
     }
 }
 

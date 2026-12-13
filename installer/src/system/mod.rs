@@ -159,7 +159,21 @@ pub const UNINSTALLER: &str = "aildb-installer";
 /// Where an installation goes: `dir` if one is given, and otherwise
 /// where the system keeps the programs of a user.
 pub fn places(env: &Env, dir: Option<&Path>) -> Result<Places> {
-    this::places(env, dir)
+    // a directory that is named from the working directory is the
+    // same one for the manifest, the links and the removal, which
+    // may be started from another
+    match dir {
+        Some(dir) => this::places(env, Some(&absolute(dir)?)),
+        None => this::places(env, None),
+    }
+}
+
+/// A path from the root, with the working directory before it if it
+/// has none; no link is followed and nothing needs to be there.
+pub fn absolute(path: &Path) -> Result<PathBuf> {
+    std::path::absolute(path).map_err(|e| {
+        aildb::error::Error::io(format!("cannot name {} from the root", path.display()), e)
+    })
 }
 
 /// The file of the settings of the window, `aildb/gui.json` in the

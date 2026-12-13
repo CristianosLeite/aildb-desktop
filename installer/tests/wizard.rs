@@ -72,6 +72,7 @@ impl Machine {
                 bytes: MODEL.len() as u64,
             },
             uninstaller: None,
+            dir: None,
         }
     }
 }
@@ -443,4 +444,54 @@ fn a_variant_of_cuda_that_is_not_fetched_leads_back_to_the_card() {
     install(&mut w);
     assert_eq!(w.step, Step::Done, "{:?}", w.error);
     assert!(!w.cuda_not_fetched());
+}
+
+/// The window of the removal is of the installation it was started
+/// for, and not of the one in the place of the system when both are
+/// there.
+#[test]
+fn the_removal_is_of_the_installation_it_was_started_for() {
+    let m = Machine::new();
+    let elsewhere = m.top.path().join("elsewhere");
+    for dir in [None, Some(elsewhere.clone())] {
+        let mut w = Wizard::new(m.setup(None), false);
+        send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+        look(&mut w);
+        send(&mut w, [Message::Next, Message::Model(Chosen::Nothing)]);
+        if let Some(dir) = dir {
+            // the links and the shortcut are those of the first, and
+            // a second installation does not write over them
+            send(
+                &mut w,
+                [
+                    Message::Dir(dir.display().to_string()),
+                    Message::Path(false),
+                    Message::Shortcut(false),
+                ],
+            );
+        }
+        install(&mut w);
+        assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    }
+    let usual = m.home().join(".local/share/aildb");
+    assert!(usual.join("installed.json").is_file());
+    assert!(elsewhere.join("installed.json").is_file());
+
+    let mut remove = Wizard::new(
+        Setup {
+            dir: Some(elsewhere.clone()),
+            ..m.setup(None)
+        },
+        true,
+    );
+    assert_eq!(remove.dir, elsewhere.display().to_string());
+    assert!(remove.installed().is_some());
+    let left = remove.remove();
+    send(&mut remove, [Message::Removed(left)]);
+    assert_eq!(remove.step, Step::Removed);
+    assert!(remove.error.is_none(), "{:?}", remove.error);
+    assert!(!elsewhere.exists());
+    // the other is as it was
+    assert!(usual.join("installed.json").is_file());
+    assert!(usual.join("aildb").is_file());
 }
