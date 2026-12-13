@@ -245,10 +245,7 @@ fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> 
     if let Some(dir) = at.parent() {
         fs::create_dir_all(dir).map_err(wrote)?;
     }
-    let beside = at.with_extension("json.tmp");
-    fs::write(&beside, format!("{all:#}\n"))
-        .and_then(|()| fs::rename(&beside, at))
-        .map_err(wrote)
+    crate::manifest::replace(at, format!("{all:#}\n").as_bytes()).map_err(wrote)
 }
 
 fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
@@ -277,11 +274,12 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         .unwrap_or(0);
     let replaces = at.is_file();
     if replaces {
-        // nothing of it is taken away before this one is whole
-        let aside = places
-            .files
-            .join(format!(".replaced-{}", std::process::id()));
-        manifest.over(&Manifest::load(&at)?, aside);
+        // nothing of it is taken away before this one is whole,
+        // and what an installation that was ended left is settled
+        // first
+        let (old, left) = Manifest::open(&at)?;
+        notes.extend(left);
+        manifest.over(&old, &at);
     }
     // what is in the directory under a name that is to be written,
     // and is of no installation, is someone else's: nothing is
@@ -308,7 +306,15 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     }
     let mut write = || -> Result<()> {
         manifest.directory(&places.files)?;
-        manifest.claim(&at)?;
+        // from here on each entry is on the disk before what it
+        // names: over another installation in a file beside its
+        // manifest, which stays as it is until this one is whole
+        manifest.bind(&at);
+        if replaces {
+            manifest.add(Entry::File(at.clone()))?;
+        } else {
+            manifest.claim(&at)?;
+        }
         manifest.save(&at)?;
         said(Said::Part("Writing the files"));
         asked.payload.unpack(&places.files, &mut manifest)?;
@@ -331,18 +337,20 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         manifest.save(&at)?;
         said(Said::Part("Making the commands and the shortcut"));
         system::integrate(env, &places, asked.wanted, &mut manifest, &mut notes)?;
-        manifest.save(&at)
+        manifest.save(&at)?;
+        // whole: its manifest is the one of the directory now
+        if replaces {
+            said(Said::Part("Removing the installation that was there"));
+        }
+        manifest.publish(&at)
     };
     if let Err(e) = write() {
         manifest.rollback();
         return Err(e);
     }
-    // whole: what the installation before it had and this one has
-    // not goes now
-    if replaces {
-        said(Said::Part("Removing the installation that was there"));
-    }
-    notes.extend(manifest.settle());
+    // what the installation before it had and this one has not goes
+    // now
+    notes.extend(manifest.settle(&at)?);
     Ok(Done {
         places,
         manifest,
@@ -362,5 +370,8 @@ pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
             places.files.display()
         )));
     }
-    Ok(Manifest::load(&at)?.undo())
+    // an installation over it that was ended is settled first
+    let (manifest, mut left) = Manifest::open(&at)?;
+    left.extend(manifest.undo());
+    Ok(left)
 }

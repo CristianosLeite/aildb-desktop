@@ -156,10 +156,10 @@ pub fn integrate(
         let entry = Entry::Path(places.files.clone());
         if path_value::added(&value, &dir).is_none() && manifest.owned(&entry) {
             // the directory an installation in the same place added
-            manifest.entries.push(entry);
+            manifest.add(entry)?;
         } else if let Some(with) = path_value::added(&value, &dir) {
             // the entry first, so that what was written is taken out
-            manifest.entries.push(Entry::Path(places.files.clone()));
+            manifest.add(Entry::Path(places.files.clone()))?;
             set_path_value(&with, vtype).map_err(|e| registry("write Path", e))?;
             notes.push(
                 "the commands are found by their names in a terminal that is opened from now on"
@@ -195,7 +195,7 @@ pub fn integrate(
     }
     // the settings of Windows list the program and start its removal
     if uninstaller.is_file() {
-        manifest.entries.push(Entry::Key(UNINSTALL.to_string()));
+        manifest.add(Entry::Key(UNINSTALL.to_string()))?;
         let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
             .create_subkey_with_flags(UNINSTALL, KEY_WRITE)
             .map_err(|e| registry("write the entry of the installed programs", e))?;

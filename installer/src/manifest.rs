@@ -41,7 +41,7 @@ pub enum Entry {
     Moved { from: PathBuf, to: PathBuf },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Manifest {
     /// The version of the installer that wrote it.
     pub version: String,
@@ -52,22 +52,174 @@ pub struct Manifest {
     pub agreed: Vec<String>,
     pub agreed_at: u64,
     pub entries: Vec<Entry>,
-    /// The installation this one is written over, while it is
-    /// written. It is no part of the file.
-    over: Over,
+    /// The installation this one is written over, until it is
+    /// whole and what is left of the other is taken away.
+    over: Option<Over>,
+    /// The file the manifest is kept in while it grows, which `add`
+    /// writes after each entry. It is no part of the file.
+    at: Option<PathBuf>,
 }
 
 /// What an installation over another knows of the other until it
 /// is whole: what the other wrote, which is the only thing that may
 /// be written over, and where each file that was written over is
-/// kept, so that the other is put back if this one fails.
+/// kept, so that the other is put back if this one fails. It is
+/// written with the manifest, in a file beside the manifest of the
+/// other, so that an installation that was ended is undone by the
+/// next start: see `open`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Over {
     owned: Vec<Entry>,
-    /// The directory of the files that were written over.
+    /// The file this manifest is written to until it is whole, and
+    /// which then takes the name of the manifest of the other.
+    journal: Option<PathBuf>,
+    /// The directory of the files that were written over, which
+    /// this installation made.
     aside: Option<PathBuf>,
     /// Each of them: where it was, and where it is kept.
     saved: Vec<(PathBuf, PathBuf)>,
+}
+
+/// A file made under a name that nothing had, beside `path`, with
+/// these bytes, which then takes the name `path`: what was at a
+/// name of its own is never written, and a file that could not be
+/// given the name is taken away.
+pub fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    name.push(format!(".{}", std::process::id()));
+    for n in 0u32.. {
+        let mut name = name.clone();
+        name.push(format!("-{n}.tmp"));
+        let beside = path.with_file_name(name);
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&beside)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let done = file
+            .write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                fs::rename(&beside, path)
+            });
+        if done.is_err() {
+            let _ = fs::remove_file(&beside);
+        }
+        return done;
+    }
+    Err(std::io::Error::other("no name is free"))
+}
+
+/// A directory made in `dir` under a name that nothing had.
+fn new_directory(dir: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+    for n in 0u32.. {
+        let path = dir.join(format!("{prefix}-{}-{n}", std::process::id()));
+        match fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("no name is free"))
+}
+
+/// A file given another name, over what has that name; a copy
+/// where the two are not on one file system.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to).or_else(|_| {
+        // a program that runs is not written over on every system
+        let _ = fs::remove_file(to);
+        fs::rename(from, to).or_else(|_| fs::copy(from, to).and_then(|_| fs::remove_file(from)))
+    })
+}
+
+fn entry_json(e: &Entry) -> Result<Json> {
+    Ok(match e {
+        Entry::Directory(p) => json!({"directory": text(p)?}),
+        Entry::File(p) => json!({"file": text(p)?}),
+        Entry::Kept(p) => json!({"kept": text(p)?}),
+        Entry::Link(p) => json!({"link": text(p)?}),
+        Entry::Line { file, text: line } => {
+            json!({"line": {"file": text(file)?, "text": line}})
+        }
+        Entry::Moved { from, to } => {
+            json!({"moved": {"from": text(from)?, "to": text(to)?}})
+        }
+        Entry::Path(path) => json!({"path": text(path)?}),
+        Entry::Key(key) => json!({"key": key}),
+        Entry::Server { command, remove } => {
+            json!({"server": {"command": text(command)?, "remove": remove}})
+        }
+    })
+}
+
+fn entry_of(e: &Json) -> Option<Entry> {
+    let path = |v: &Json| v.as_str().map(PathBuf::from);
+    Some(if !e["directory"].is_null() {
+        Entry::Directory(path(&e["directory"])?)
+    } else if !e["file"].is_null() {
+        Entry::File(path(&e["file"])?)
+    } else if !e["kept"].is_null() {
+        Entry::Kept(path(&e["kept"])?)
+    } else if !e["link"].is_null() {
+        Entry::Link(path(&e["link"])?)
+    } else if !e["line"].is_null() {
+        Entry::Line {
+            file: path(&e["line"]["file"])?,
+            text: e["line"]["text"].as_str()?.to_string(),
+        }
+    } else if !e["path"].is_null() {
+        Entry::Path(path(&e["path"])?)
+    } else if let Some(key) = e["key"].as_str() {
+        Entry::Key(key.to_string())
+    } else if !e["server"].is_null() {
+        Entry::Server {
+            command: path(&e["server"]["command"])?,
+            remove: e["server"]["remove"]
+                .as_array()?
+                .iter()
+                .filter_map(|a| a.as_str().map(str::to_string))
+                .collect(),
+        }
+    } else if !e["moved"].is_null() {
+        Entry::Moved {
+            from: path(&e["moved"]["from"])?,
+            to: path(&e["moved"]["to"])?,
+        }
+    } else {
+        return None;
+    })
+}
+
+/// Two manifests are the same when they say the same: the file one
+/// is kept in is no part of it.
+impl PartialEq for Manifest {
+    fn eq(&self, other: &Manifest) -> bool {
+        (
+            &self.version,
+            &self.variant,
+            &self.agreed,
+            self.agreed_at,
+            &self.entries,
+            &self.over,
+        ) == (
+            &other.version,
+            &other.variant,
+            &other.agreed,
+            other.agreed_at,
+            &other.entries,
+            &other.over,
+        )
+    }
 }
 
 fn text(path: &Path) -> Result<&str> {
@@ -90,18 +242,86 @@ impl Manifest {
             agreed: Vec::new(),
             agreed_at: 0,
             entries: Vec::new(),
-            over: Over::default(),
+            over: None,
+            at: None,
         }
     }
 
-    /// This installation is written over `old`. It begins with what
-    /// the other keeps for every version: the files that are kept,
-    /// the directories that are still there and the MCP servers that
-    /// clients were given. Nothing of the other is taken away yet:
-    /// a file of it that this one writes is first moved into
-    /// `aside`, and what this one did not write again is taken away
-    /// by `settle`, once it is whole.
-    pub fn over(&mut self, old: &Manifest, aside: PathBuf) {
+    /// The file beside a manifest in which an installation over it
+    /// is kept until it is whole.
+    pub fn journal(at: &Path) -> PathBuf {
+        let mut name = at.as_os_str().to_os_string();
+        name.push(".upgrade");
+        PathBuf::from(name)
+    }
+
+    /// The manifest of an installation that is to be written over or
+    /// taken away, once what an installation over it left unfinished
+    /// is settled. One that was ended before it was whole is undone
+    /// by the file it kept beside the manifest: what it wrote is
+    /// taken away and each file it wrote over is put back. One that
+    /// was ended once it was whole, before what was left of the other
+    /// was taken away, is finished. The lines are what could not be
+    /// undone.
+    pub fn open(at: &Path) -> Result<(Manifest, Vec<String>)> {
+        let mut left = Vec::new();
+        let journal = Manifest::journal(at);
+        if fs::symlink_metadata(&journal).is_ok() {
+            let ours = Manifest::read(&journal)
+                .ok()
+                .filter(|unfinished| unfinished.over.is_some());
+            let Some(mut unfinished) = ours else {
+                return Err(Error::invalid(format!(
+                    "{} is there already and is no file of an installation of aildb: nothing was written",
+                    journal.display()
+                )));
+            };
+            if let Some(over) = &mut unfinished.over {
+                over.journal = Some(journal);
+            }
+            left.extend(unfinished.rollback());
+        }
+        let mut manifest = Manifest::read(at)?;
+        if manifest.over.is_some() {
+            left.extend(manifest.clean());
+            manifest.save(at)?;
+        }
+        Ok((manifest, left))
+    }
+
+    /// The manifest is kept in this file from now on: each entry
+    /// that `add` takes is written before what it names is.
+    pub fn bind(&mut self, at: &Path) {
+        self.at = Some(at.to_path_buf());
+    }
+
+    /// An entry, which is in the file of the manifest before what it
+    /// names is written.
+    pub fn add(&mut self, entry: Entry) -> Result<()> {
+        if !self.entries.contains(&entry) {
+            self.entries.push(entry);
+            self.persist()?;
+        }
+        Ok(())
+    }
+
+    fn persist(&self) -> Result<()> {
+        match &self.at {
+            Some(at) => self.save(at),
+            None => Ok(()),
+        }
+    }
+
+    /// This installation is written over `old`, whose manifest is
+    /// the file `at`. It begins with what the other keeps for every
+    /// version: the files that are kept, the directories that are
+    /// still there and the MCP servers that clients were given.
+    /// Nothing of the other is taken away yet, and its manifest
+    /// stays as it is: this one is written beside it, a file of the
+    /// other that this one writes is first moved aside, and what
+    /// this one did not write again is taken away by `settle`, once
+    /// it is whole.
+    pub fn over(&mut self, old: &Manifest, at: &Path) {
         self.entries = old
             .entries
             .iter()
@@ -113,16 +333,19 @@ impl Manifest {
             })
             .cloned()
             .collect();
-        self.over = Over {
+        self.over = Some(Over {
             owned: old.entries.clone(),
-            aside: Some(aside),
+            journal: Some(Manifest::journal(at)),
+            aside: None,
             saved: Vec::new(),
-        };
+        });
     }
 
     /// Whether the installation that is written over wrote this.
     pub fn owned(&self, entry: &Entry) -> bool {
-        self.over.owned.contains(entry)
+        self.over
+            .as_ref()
+            .is_some_and(|over| over.owned.contains(entry))
     }
 
     /// A file that is about to be written, which becomes an entry
@@ -146,35 +369,70 @@ impl Manifest {
                 )));
             }
         }
-        self.entries.push(entry);
-        Ok(())
+        self.add(entry)
     }
 
     fn set_aside(&mut self, path: &Path) -> Result<()> {
         let failed = |e| Error::io(format!("cannot keep a copy of {}", path.display()), e);
         // without a directory for them nothing is put back, so
         // nothing is written over
-        let Some(aside) = self.over.aside.clone() else {
-            return Err(failed(std::io::Error::other("no directory was named")));
+        let nowhere = || failed(std::io::Error::other("no directory was named"));
+        let over = self.over.as_mut().ok_or_else(nowhere)?;
+        let aside = match &over.aside {
+            Some(aside) => aside.clone(),
+            None => {
+                // a directory of this installation alone, beside the
+                // manifest
+                let dir = over.journal.as_deref().and_then(Path::parent);
+                let aside = new_directory(dir.ok_or_else(nowhere)?, ".replaced").map_err(failed)?;
+                over.aside = Some(aside.clone());
+                aside
+            }
         };
-        fs::create_dir_all(&aside).map_err(failed)?;
-        let to = aside.join(self.over.saved.len().to_string());
-        // a rename where the two are on one file system, which also
-        // moves a program that is running; a copy otherwise
-        if fs::rename(path, &to).is_err() {
-            fs::copy(path, &to).map_err(failed)?;
-            fs::remove_file(path).map_err(failed)?;
+        let to = aside.join(over.saved.len().to_string());
+        // where it goes is written first, so that it is put back
+        // from there by whoever finds this installation unfinished
+        over.saved.push((path.to_path_buf(), to.clone()));
+        self.persist()?;
+        rename(path, &to).map_err(failed)
+    }
+
+    /// The installation is whole: over another, its manifest takes
+    /// the name of the manifest of the other, which is the moment
+    /// from which it is the one installed. Until then `rollback`
+    /// puts the other back.
+    pub fn publish(&mut self, at: &Path) -> Result<()> {
+        let Some(journal) = self.over.as_ref().and_then(|over| over.journal.clone()) else {
+            return Ok(());
+        };
+        self.save(at)?;
+        fs::rename(&journal, at)
+            .map_err(|e| Error::io(format!("cannot write {}", at.display()), e))?;
+        if let Some(over) = &mut self.over {
+            over.journal = None;
         }
-        self.over.saved.push((path.to_path_buf(), to));
         Ok(())
     }
 
-    /// The installation is whole: what the one it was written over
-    /// wrote, and this one did not write again, is taken away, and so
-    /// are the files that were kept aside. It returns a line for each
-    /// entry that could not be undone.
-    pub fn settle(&mut self) -> Vec<String> {
-        let over = std::mem::take(&mut self.over);
+    /// After `publish`: what the other installation wrote, and this
+    /// one did not write again, is taken away, and so are the files
+    /// that were kept aside. It returns a line for each entry that
+    /// could not be undone.
+    pub fn settle(&mut self, at: &Path) -> Result<Vec<String>> {
+        if self.over.is_none() {
+            return Ok(Vec::new());
+        }
+        let left = self.clean();
+        self.save(at)?;
+        Ok(left)
+    }
+
+    /// What is left of the installation that this one was written
+    /// over is taken away. It can be done again after it was ended.
+    fn clean(&mut self) -> Vec<String> {
+        let Some(over) = self.over.take() else {
+            return Vec::new();
+        };
         let mut left = Vec::new();
         for entry in over.owned.iter().rev() {
             if self.entries.contains(entry) || matches!(entry, Entry::Directory(_)) {
@@ -186,8 +444,13 @@ impl Manifest {
                 left.push(line);
             }
         }
+        // the files this installation put aside, and the directory
+        // it made for them, which stays if it has anything else
+        for (_, kept) in &over.saved {
+            let _ = fs::remove_file(kept);
+        }
         if let Some(aside) = over.aside {
-            let _ = fs::remove_dir_all(aside);
+            let _ = fs::remove_dir(aside);
         }
         left
     }
@@ -197,7 +460,8 @@ impl Manifest {
     /// over wrote too, and each file of that one that was written
     /// over is put back. Without another installation it is `undo`.
     pub fn rollback(&mut self) -> Vec<String> {
-        let over = std::mem::take(&mut self.over);
+        let over = self.over.take().unwrap_or_default();
+        self.at = None;
         let mut left = Vec::new();
         for entry in self.entries.iter().rev() {
             if over.owned.contains(entry) {
@@ -208,12 +472,11 @@ impl Manifest {
             }
         }
         for (path, kept) in over.saved.iter().rev() {
-            let back = fs::rename(kept, path).or_else(|_| {
-                fs::copy(kept, path)
-                    .map(|_| ())
-                    .and_then(|()| fs::remove_file(kept))
-            });
-            if let Err(e) = back {
+            // one that was named and not yet moved is where it was
+            if fs::symlink_metadata(kept).is_err() {
+                continue;
+            }
+            if let Err(e) = rename(kept, path) {
                 left.push(format!(
                     "cannot put {} back from {}: {e}",
                     path.display(),
@@ -225,55 +488,51 @@ impl Manifest {
             // it stays if a file could not be put back
             let _ = fs::remove_dir(aside);
         }
+        if let Some(journal) = over.journal {
+            let _ = fs::remove_file(journal);
+        }
         self.entries.clear();
         left
     }
 
+    /// The manifest of a file, as an installation wrote it.
     pub fn load(path: &Path) -> Result<Manifest> {
+        let mut manifest = Manifest::read(path)?;
+        manifest.over = None;
+        Ok(manifest)
+    }
+
+    fn read(path: &Path) -> Result<Manifest> {
         let not_one = || Error::invalid(format!("{} is no manifest", path.display()));
         let bytes =
             fs::read(path).map_err(|e| Error::io(format!("cannot read {}", path.display()), e))?;
         let v: Json = serde_json::from_slice(&bytes).map_err(|_| not_one())?;
-        let mut entries = Vec::new();
-        for e in v["entries"].as_array().ok_or_else(not_one)? {
-            let path = |v: &Json| v.as_str().map(PathBuf::from).ok_or_else(not_one);
-            let entry = if !e["directory"].is_null() {
-                Entry::Directory(path(&e["directory"])?)
-            } else if !e["file"].is_null() {
-                Entry::File(path(&e["file"])?)
-            } else if !e["kept"].is_null() {
-                Entry::Kept(path(&e["kept"])?)
-            } else if !e["link"].is_null() {
-                Entry::Link(path(&e["link"])?)
-            } else if !e["line"].is_null() {
-                Entry::Line {
-                    file: path(&e["line"]["file"])?,
-                    text: e["line"]["text"].as_str().ok_or_else(not_one)?.to_string(),
+        let entries_of = |v: &Json| -> Result<Vec<Entry>> {
+            v.as_array()
+                .ok_or_else(not_one)?
+                .iter()
+                .map(|e| entry_of(e).ok_or_else(not_one))
+                .collect()
+        };
+        let over = match &v["over"] {
+            Json::Null => None,
+            over => {
+                let path = |v: &Json| v.as_str().map(PathBuf::from).ok_or_else(not_one);
+                let mut saved = Vec::new();
+                for pair in over["saved"].as_array().ok_or_else(not_one)? {
+                    saved.push((path(&pair["from"])?, path(&pair["to"])?));
                 }
-            } else if !e["path"].is_null() {
-                Entry::Path(path(&e["path"])?)
-            } else if let Some(key) = e["key"].as_str() {
-                Entry::Key(key.to_string())
-            } else if !e["server"].is_null() {
-                Entry::Server {
-                    command: path(&e["server"]["command"])?,
-                    remove: e["server"]["remove"]
-                        .as_array()
-                        .ok_or_else(not_one)?
-                        .iter()
-                        .filter_map(|a| a.as_str().map(str::to_string))
-                        .collect(),
-                }
-            } else if !e["moved"].is_null() {
-                Entry::Moved {
-                    from: path(&e["moved"]["from"])?,
-                    to: path(&e["moved"]["to"])?,
-                }
-            } else {
-                return Err(not_one());
-            };
-            entries.push(entry);
-        }
+                Some(Over {
+                    owned: entries_of(&over["owned"])?,
+                    journal: None,
+                    aside: match &over["aside"] {
+                        Json::Null => None,
+                        aside => Some(path(aside)?),
+                    },
+                    saved,
+                })
+            }
+        };
         Ok(Manifest {
             version: v["version"].as_str().ok_or_else(not_one)?.to_string(),
             variant: v["variant"].as_str().ok_or_else(not_one)?.to_string(),
@@ -284,42 +543,43 @@ impl Manifest {
                 .filter_map(|name| name.as_str().map(str::to_string))
                 .collect(),
             agreed_at: v["agreed"]["at"].as_u64().unwrap_or(0),
-            entries,
-            over: Over::default(),
+            entries: entries_of(&v["entries"])?,
+            over,
+            at: None,
         })
     }
 
-    /// The manifest written, by a file beside it that takes its name.
+    /// The manifest written, by a file beside it that takes its
+    /// name. Over another installation, and until `settle`, it is
+    /// written beside the manifest of the other, with what puts
+    /// the other back.
     pub fn save(&self, path: &Path) -> Result<()> {
-        let mut entries = Vec::new();
-        for e in &self.entries {
-            entries.push(match e {
-                Entry::Directory(p) => json!({"directory": text(p)?}),
-                Entry::File(p) => json!({"file": text(p)?}),
-                Entry::Kept(p) => json!({"kept": text(p)?}),
-                Entry::Link(p) => json!({"link": text(p)?}),
-                Entry::Line { file, text: line } => {
-                    json!({"line": {"file": text(file)?, "text": line}})
-                }
-                Entry::Moved { from, to } => {
-                    json!({"moved": {"from": text(from)?, "to": text(to)?}})
-                }
-                Entry::Path(path) => json!({"path": text(path)?}),
-                Entry::Key(key) => json!({"key": key}),
-                Entry::Server { command, remove } => {
-                    json!({"server": {"command": text(command)?, "remove": remove}})
-                }
-            });
-        }
-        let v = json!({
+        let all = |entries: &[Entry]| entries.iter().map(entry_json).collect::<Result<Vec<_>>>();
+        let mut v = json!({
             "version": self.version,
             "variant": self.variant,
             "agreed": {"at": self.agreed_at, "licences": self.agreed},
-            "entries": entries,
+            "entries": all(&self.entries)?,
         });
-        let beside = path.with_extension("json.tmp");
-        fs::write(&beside, format!("{v:#}\n"))
-            .and_then(|()| fs::rename(&beside, path))
+        let mut path = path;
+        if let Some(over) = &self.over {
+            let mut saved = Vec::new();
+            for (from, to) in &over.saved {
+                saved.push(json!({"from": text(from)?, "to": text(to)?}));
+            }
+            v["over"] = json!({
+                "owned": all(&over.owned)?,
+                "aside": match &over.aside {
+                    Some(aside) => json!(text(aside)?),
+                    None => Json::Null,
+                },
+                "saved": saved,
+            });
+            if let Some(journal) = &over.journal {
+                path = journal;
+            }
+        }
+        replace(path, format!("{v:#}\n").as_bytes())
             .map_err(|e| Error::io(format!("cannot write {}", path.display()), e))
     }
 
@@ -335,18 +595,7 @@ impl Manifest {
         text(path)?;
         fs::create_dir(path)
             .map_err(|e| Error::io(format!("cannot make {}", path.display()), e))?;
-        self.entries.push(Entry::Directory(path.to_path_buf()));
-        Ok(())
-    }
-
-    /// A file of the installer's own that is about to be written, at
-    /// a name that only it writes: it is an entry before it is
-    /// there, so that a part of it is taken away too.
-    pub fn written(&mut self, path: &Path) {
-        let entry = Entry::File(path.to_path_buf());
-        if !self.entries.contains(&entry) {
-            self.entries.push(entry);
-        }
+        self.add(Entry::Directory(path.to_path_buf()))
     }
 
     /// A file written with these bytes, in a directory that is made
@@ -378,8 +627,8 @@ impl Manifest {
         if all.lines().any(|l| l == line) {
             // the line of the installation that is written over is
             // this one's now
-            if self.owned(&entry) && !self.entries.contains(&entry) {
-                self.entries.push(entry);
+            if self.owned(&entry) {
+                self.add(entry)?;
             }
             return Ok(());
         }
@@ -388,7 +637,7 @@ impl Manifest {
         }
         all.push_str(line);
         all.push('\n');
-        self.entries.push(entry);
+        self.add(entry)?;
         fs::write(file, all).map_err(failed)
     }
 
@@ -397,24 +646,20 @@ impl Manifest {
     pub fn moved(&mut self, from: &Path, to: &Path) -> Result<()> {
         text(from)?;
         text(to)?;
-        fs::rename(from, to)
-            .map_err(|e| Error::io(format!("cannot move {}", from.display()), e))?;
-        self.entries.push(Entry::Moved {
+        // the entry first: one whose file was not moved yet undoes
+        // nothing
+        self.add(Entry::Moved {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
-        });
-        Ok(())
+        })?;
+        fs::rename(from, to).map_err(|e| Error::io(format!("cannot move {}", from.display()), e))
     }
 
     /// A file that is about to be written and that an installation
     /// over this one keeps.
     pub fn kept(&mut self, path: &Path) -> Result<()> {
         text(path)?;
-        let entry = Entry::Kept(path.to_path_buf());
-        if !self.entries.contains(&entry) {
-            self.entries.push(entry);
-        }
-        Ok(())
+        self.add(Entry::Kept(path.to_path_buf()))
     }
 
     /// Everything the manifest lists taken away, the last entry

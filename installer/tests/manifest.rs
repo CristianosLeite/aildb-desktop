@@ -8,6 +8,14 @@ use std::fs;
 use aildb::error::Error;
 use aildb_installer::manifest::{Entry, Manifest};
 
+/// The names under a directory, from it, with `/` between.
+fn names(top: &std::path::Path) -> Vec<String> {
+    common::tree(top)
+        .into_iter()
+        .map(|(name, _)| name.to_string_lossy().replace('\\', "/"))
+        .collect()
+}
+
 #[test]
 fn a_manifest_read_back() {
     let top = tempfile::tempdir().unwrap();
@@ -141,13 +149,17 @@ fn a_link_and_a_file_that_was_in_the_way() {
     assert_eq!(fs::read(p("aildb.before")).unwrap(), b"theirs");
 }
 
-/// An installation over another keeps what is the same for both, and
-/// the directories that are still there go on to the next manifest.
+/// An installation over another keeps the model the other fetched,
+/// takes over what both have, and takes away the rest of the other
+/// only when it is whole; until then the manifest of the other is
+/// as it was.
 #[test]
 fn what_an_installation_over_another_keeps() {
     let top = tempfile::tempdir().unwrap();
     let p = |name: &str| top.path().join(name);
+    let at = p("files/installed.json");
     let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
     manifest.file(&p("files/aildb"), b"old").unwrap();
     manifest
         .file(&p("files/gone"), b"of the old one alone")
@@ -157,9 +169,11 @@ fn what_an_installation_over_another_keeps() {
     fs::write(p("files/models/m.gguf"), b"a model").unwrap();
     manifest.file(&p("other/shortcut"), b"x").unwrap();
     manifest.line(&p("profile"), "a line").unwrap();
+    manifest.save(&at).unwrap();
+    let old = fs::read(&at).unwrap();
 
     let mut next = Manifest::new("2", "cpu");
-    next.over(&manifest, p("files/.aside"));
+    next.over(&manifest, &at);
     assert_eq!(
         next.entries,
         [
@@ -169,6 +183,8 @@ fn what_an_installation_over_another_keeps() {
             Entry::Directory(p("other")),
         ]
     );
+    next.bind(&at);
+    next.add(Entry::File(at.clone())).unwrap();
     // nothing of the old one is gone before the new one is whole
     assert_eq!(fs::read(p("files/aildb")).unwrap(), b"old");
     next.file(&p("files/aildb"), b"new").unwrap();
@@ -179,16 +195,29 @@ fn what_an_installation_over_another_keeps() {
         file: p("profile"),
         text: "a line".to_string()
     }));
+    // the manifest of the old one is as it was, and this one is
+    // beside it
+    assert_eq!(fs::read(&at).unwrap(), old);
+    assert!(Manifest::journal(&at).is_file());
 
-    let left = next.settle();
+    next.publish(&at).unwrap();
+    assert!(!Manifest::journal(&at).exists());
+    let left = next.settle(&at).unwrap();
     assert!(left.is_empty(), "{left:?}");
     assert_eq!(fs::read(p("files/aildb")).unwrap(), b"new");
     // what the new one did not write again is gone, and so is the
     // copy of what it wrote over
     assert!(!p("files/gone").exists() && !p("other/shortcut").exists());
-    assert!(!p("files/.aside").exists());
+    assert_eq!(
+        names(&p("files")),
+        ["aildb", "installed.json", "models", "models/m.gguf"]
+    );
     assert_eq!(fs::read(p("files/models/m.gguf")).unwrap(), b"a model");
     assert!(p("profile").exists());
+    // and the file is the manifest of the new one alone
+    let (kept, left) = Manifest::open(&at).unwrap();
+    assert!(left.is_empty());
+    assert_eq!((kept.version.as_str(), &kept.entries), ("2", &next.entries));
 
     // the new manifest takes away what it kept with what it added
     assert!(next.undo().is_empty());
@@ -201,19 +230,19 @@ fn what_an_installation_over_another_keeps() {
 fn an_installation_over_another_that_fails_puts_it_back() {
     let top = tempfile::tempdir().unwrap();
     let p = |name: &str| top.path().join(name);
+    let at = p("files/installed.json");
     let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
     manifest.file(&p("files/aildb"), b"old").unwrap();
-    manifest
-        .file(&p("files/installed.json"), b"the old list")
-        .unwrap();
     manifest.line(&p("profile"), "a line").unwrap();
+    manifest.save(&at).unwrap();
     fs::write(p("files/notes"), b"of a person").unwrap();
     let before = common::tree(top.path());
 
     let mut next = Manifest::new("2", "cpu");
-    next.over(&manifest, p("files/.aside"));
-    next.file(&p("files/installed.json"), b"the new list")
-        .unwrap();
+    next.over(&manifest, &at);
+    next.bind(&at);
+    next.add(Entry::File(at.clone())).unwrap();
     next.file(&p("files/aildb"), b"new").unwrap();
     next.file(&p("files/more"), b"of the new one alone")
         .unwrap();
@@ -231,12 +260,6 @@ fn an_installation_over_another_that_fails_puts_it_back() {
     let left = next.rollback();
     assert!(left.is_empty(), "{left:?}");
     assert_eq!(common::tree(top.path()), before);
-    assert_eq!(fs::read(p("files/aildb")).unwrap(), b"old");
-    assert_eq!(
-        fs::read(p("files/installed.json")).unwrap(),
-        b"the old list"
-    );
-    assert_eq!(fs::read_to_string(p("profile")).unwrap(), "a line\n");
 
     // with no installation under it, every file that is there is
     // someone else's
@@ -247,8 +270,130 @@ fn an_installation_over_another_that_fails_puts_it_back() {
     assert_eq!(common::tree(top.path()), before);
 }
 
-/// What only Windows keeps is taken away only there: elsewhere the
-/// entry is said to be left, and the rest is undone.
+/// An installation over another that was ended, at any of its
+/// steps, is undone by whoever opens the manifest next; one that was
+/// ended once it was whole is finished.
+#[test]
+fn an_installation_over_another_that_was_ended() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let at = p("files/installed.json");
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
+    manifest.file(&p("files/aildb"), b"old").unwrap();
+    manifest
+        .file(&p("files/gone"), b"of the old one alone")
+        .unwrap();
+    manifest.save(&at).unwrap();
+    let before = common::tree(top.path());
+
+    // ended after each step: the value is dropped, as a process
+    // that is killed drops it, and only the files are left
+    for steps in 1..=4 {
+        let mut next = Manifest::new("2", "cpu");
+        next.over(&manifest, &at);
+        next.bind(&at);
+        next.add(Entry::File(at.clone())).unwrap();
+        if steps > 1 {
+            next.file(&p("files/aildb"), b"new").unwrap();
+        }
+        if steps > 2 {
+            next.file(&p("files/more"), b"of the new one alone")
+                .unwrap();
+        }
+        if steps > 3 {
+            next.line(&p("profile"), "a line").unwrap();
+        }
+        drop(next);
+        assert_ne!(common::tree(top.path()), before);
+        let (found, left) = Manifest::open(&at).unwrap();
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(found, manifest);
+        assert_eq!(common::tree(top.path()), before, "after {steps} steps");
+    }
+
+    // ended once its manifest had the name
+    let mut next = Manifest::new("2", "cpu");
+    next.over(&manifest, &at);
+    next.bind(&at);
+    next.add(Entry::File(at.clone())).unwrap();
+    next.file(&p("files/aildb"), b"new").unwrap();
+    next.publish(&at).unwrap();
+    let entries = next.entries.clone();
+    drop(next);
+    assert!(p("files/gone").exists());
+    let (found, left) = Manifest::open(&at).unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!((found.version.as_str(), &found.entries), ("2", &entries));
+    assert_eq!(fs::read(p("files/aildb")).unwrap(), b"new");
+    assert_eq!(names(&p("files")), ["aildb", "installed.json"]);
+    assert_eq!(Manifest::load(&at).unwrap(), found);
+
+    // a file of that name that no installation wrote is not read as
+    // one, and stays
+    let mut next = Manifest::new("3", "cpu");
+    next.over(&found, &at);
+    drop(next);
+    fs::write(Manifest::journal(&at), b"of a person").unwrap();
+    match Manifest::open(&at) {
+        Err(Error::Invalid(text)) => {
+            assert!(text.contains("is no file of an installation"), "{text}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fs::read(Manifest::journal(&at)).unwrap(), b"of a person");
+}
+
+/// The names that the installer takes for itself are ones that
+/// nothing had: a file or a directory that is there under such a
+/// name is neither written nor taken away.
+#[test]
+fn the_names_beside_a_manifest_are_of_no_one_else() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let at = p("files/installed.json");
+    fs::create_dir(p("files")).unwrap();
+    // what the earlier names were, and the first of the names now
+    let own = std::process::id();
+    let theirs = [
+        "installed.json.tmp".to_string(),
+        format!("installed.json.{own}-0.tmp"),
+        format!(".replaced-{own}"),
+        format!(".replaced-{own}-0"),
+    ];
+    for name in &theirs[..2] {
+        fs::write(p("files").join(name), b"of a person").unwrap();
+    }
+    for name in &theirs[2..] {
+        fs::create_dir(p("files").join(name)).unwrap();
+        fs::write(p("files").join(name).join("0"), b"of a person").unwrap();
+    }
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.bind(&at);
+    manifest.claim(&at).unwrap();
+    manifest.file(&p("files/aildb"), b"old").unwrap();
+    manifest.save(&at).unwrap();
+    let mut next = Manifest::new("2", "cpu");
+    next.over(&manifest, &at);
+    next.bind(&at);
+    next.add(Entry::File(at.clone())).unwrap();
+    next.file(&p("files/aildb"), b"new").unwrap();
+    next.publish(&at).unwrap();
+    assert!(next.settle(&at).unwrap().is_empty());
+    assert!(next.undo().is_empty());
+    let mut left = names(&p("files"));
+    left.sort();
+    let mut expected: Vec<String> = theirs.to_vec();
+    expected.extend(theirs[2..].iter().map(|name| format!("{name}/0")));
+    expected.sort();
+    assert_eq!(left, expected);
+    for (name, _) in common::tree(&p("files")) {
+        if p("files").join(&name).is_file() {
+            assert_eq!(fs::read(p("files").join(&name)).unwrap(), b"of a person");
+        }
+    }
+}
+
 #[cfg(not(windows))]
 #[test]
 fn what_is_of_windows_is_left_elsewhere_and_said() {

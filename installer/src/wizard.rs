@@ -115,7 +115,7 @@ pub enum Message {
     /// A file that has the payload of CUDA, in the place of a fetch.
     PickCuda,
     Said(Said),
-    Installed(std::result::Result<Done, String>),
+    Installed(std::result::Result<Box<Done>, String>),
     /// The fetch that is running is ended.
     Stop,
     /// The window that was installed is started, and this one closed.
@@ -421,7 +421,7 @@ impl Wizard {
                 let done = job.run(&mut |s| {
                     let _ = during.unbounded_send(Message::Said(s));
                 });
-                let _ = tx.unbounded_send(Message::Installed(done));
+                let _ = tx.unbounded_send(Message::Installed(done.map(Box::new)));
             });
             rx
         };
@@ -542,7 +542,7 @@ impl Wizard {
             Message::Stop => self.stop.store(true, Ordering::Relaxed),
             Message::Installed(done) => match done {
                 Ok(done) => {
-                    self.done = Some(done);
+                    self.done = Some(*done);
                     self.step = Step::Done;
                 }
                 Err(why) => {

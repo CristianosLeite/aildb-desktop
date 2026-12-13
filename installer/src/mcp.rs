@@ -108,10 +108,10 @@ pub fn add(
         let ran = detect::run(Command::new(&client.command).args(client.add(&aildb, directory)));
         match ran {
             Ok(ran) if ran.status.success() => {
-                manifest.entries.push(Entry::Server {
+                manifest.add(Entry::Server {
                     command: client.command.clone(),
                     remove: client.remove(),
-                });
+                })?;
             }
             Ok(ran) => {
                 let said = String::from_utf8_lossy(&ran.stderr);

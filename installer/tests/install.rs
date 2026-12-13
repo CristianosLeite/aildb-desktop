@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use aildb::error::Error;
-use aildb_installer::install::{self, Asked};
+use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::manifest::Manifest;
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
@@ -440,4 +440,121 @@ fn an_installation_over_another_that_fails_leaves_the_other() {
     fs::remove_file(home.join(".profile")).unwrap();
     assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
     assert_eq!(tree(&home), []);
+}
+
+/// What is in the directory under a name of the kind the installer
+/// takes for a moment, for its manifest or for the files it writes
+/// over, is someone else's: it is there, as it was, after an
+/// installation, one over it and the removal.
+#[test]
+fn the_names_the_installer_takes_for_a_moment() {
+    let h = Home::new();
+    let home = h.home();
+    let files = home.join(".local/share/aildb");
+    fs::create_dir_all(&files).unwrap();
+    let own = std::process::id();
+    fs::write(files.join("installed.json.tmp"), b"of a person").unwrap();
+    fs::write(files.join(format!("installed.json.{own}-0.tmp")), b"x").unwrap();
+    for name in [format!(".replaced-{own}"), format!(".replaced-{own}-0")] {
+        fs::create_dir(files.join(&name)).unwrap();
+        fs::write(files.join(&name).join("0"), b"of a person").unwrap();
+    }
+    let theirs = tree(&files);
+    install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    let mut asked = h.asked(&payload(), ALL);
+    asked.variant = "vulkan".to_string();
+    install::install(&h.env(), &asked, &mut |_| {}).unwrap();
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&files), theirs);
+}
+
+/// An installation over another that is ended while it writes, as a
+/// process that is killed is, leaves the manifest of the other as it
+/// was; the next start puts the other back, and then installs or
+/// removes.
+#[test]
+fn an_installation_over_another_that_is_ended() {
+    for at_part in [
+        "Writing the files",
+        "Making the commands and the shortcut",
+        "Removing the installation that was there",
+    ] {
+        let h = Home::new();
+        let home = h.home();
+        let old = archive(&[
+            program("aildb-desktop", b"old"),
+            program("aildb", b"old"),
+            file("OLD", b"only the old one has it"),
+        ]);
+        install::install(&h.env(), &h.asked(&old, ALL), &mut |_| {}).unwrap();
+        let before = tree(&home);
+        let files = home.join(".local/share/aildb");
+        let manifest = fs::read(files.join(Manifest::NAME)).unwrap();
+
+        let mut asked = h.asked(&payload(), ALL);
+        asked.variant = "vulkan".to_string();
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            install::install(&h.env(), &asked, &mut |said| {
+                if said == Said::Part(at_part) {
+                    // nothing runs after it but what drops the values
+                    std::panic::resume_unwind(Box::new(()));
+                }
+            })
+        }));
+        assert!(ended.is_err());
+        assert_eq!(fs::read(files.join(Manifest::NAME)).unwrap(), manifest);
+        assert_ne!(tree(&home), before, "{at_part}");
+
+        // the removal first puts the old one back, and then takes
+        // it away whole
+        let (found, left) = Manifest::open(&files.join(Manifest::NAME)).unwrap();
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(found.variant, "cpu");
+        assert_eq!(tree(&home), before, "{at_part}");
+
+        // ended again, and installed over: the new one is whole
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            install::install(&h.env(), &asked, &mut |said| {
+                if said == Said::Part(at_part) {
+                    std::panic::resume_unwind(Box::new(()));
+                }
+            })
+        }));
+        assert!(ended.is_err());
+        let done = install::install(&h.env(), &asked, &mut |_| {}).unwrap();
+        assert_eq!(done.notes, Vec::<String>::new());
+        assert_eq!(done.manifest.variant, "vulkan");
+        assert!(!files.join("OLD").exists());
+        assert_eq!(
+            fs::read(files.join("aildb")).unwrap(),
+            common::aildb(&[common::PROCESSOR, common::CARD])
+        );
+
+        // and ended a third time, and removed
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            install::install(&h.env(), &h.asked(&old, ALL), &mut |said| {
+                if said == Said::Part(at_part) {
+                    std::panic::resume_unwind(Box::new(()));
+                }
+            })
+        }));
+        assert!(ended.is_err());
+        assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+        assert_eq!(tree(&home), [], "{at_part}");
+    }
+
+    // a first installation that is ended is one that the next is
+    // written over, and that is removed
+    let h = Home::new();
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        install::install(&h.env(), &h.asked(&payload(), ALL), &mut |said| {
+            if said == Said::Part("Making the commands and the shortcut") {
+                std::panic::resume_unwind(Box::new(()));
+            }
+        })
+    }));
+    assert!(ended.is_err());
+    install::install(&h.env(), &h.asked(&payload(), ALL), &mut |_| {}).unwrap();
+    assert!(install::uninstall(&h.env(), None).unwrap().is_empty());
+    assert_eq!(tree(&h.home()), []);
 }

@@ -321,18 +321,39 @@ directory that has other names in it is installed into, and the
 removal leaves them.
 
 An installation over another takes nothing of the other away before
-it is whole itself. A file of the other that it writes is first
-moved into `.replaced-<number>` in the directory of the files; a
+it is whole itself, and leaves the manifest of the other as it is
+until then: its own is written beside it, as
+`installed.json.upgrade`, with what the other wrote and where each
+file of the other that it wrote over was moved, a directory
+`.replaced-<number>-<number>` that it makes under a name nothing
+had. Each entry is in that file before what it names is written. A
 link and a line of the profile that the other made are taken as its
-own. When it is whole, what the other wrote and it did not write
-again is taken away, with the files that were moved, but for the
-model the other fetched, which is the same for every version and
-goes on to the next manifest, and an MCP server that a client took.
+own. When it is whole, its manifest takes the name `installed.json`,
+which is the moment from which it is the one installed; then what
+the other wrote and it did not write again is taken away, with the
+files that were moved, but for the model the other fetched, which is
+the same for every version and goes on to the next manifest, and an
+MCP server that a client took.
+
 An installation that fails, at any step, takes away what it wrote
 and puts each file of the other back: the other is then as it was,
-with its executables, its manifest, its links and its shortcut. On
-Windows the entry of the installed programs may then say the version
-that failed.
+with its executables, its manifest, its links and its shortcut. One
+that is ended, as a process that is killed is, leaves
+`installed.json.upgrade`: the next installation or removal in that
+directory first undoes it by that file, as if it had failed, and
+then goes on. One that is ended after its manifest took the name is
+finished by the next instead. A first installation that is ended
+leaves a manifest of what it wrote so far, which the next is
+written over and which the removal takes away. On Windows the entry
+of the installed programs may say the version that failed.
+
+The names that the installer takes for a moment are ones that
+nothing has: the file that takes the name of the manifest, or of the
+settings of the window, is made as `<name>.<number>-<number>.tmp`
+and only if no such file is there, and the same holds for the
+directory above. What is in the directory under such a name is left
+as it is, and a file `installed.json.upgrade` that no installation
+wrote stops an installation over another before it writes.
 
 The settings of the window are the user's: they are in no manifest
 and stay when the installation is taken away. A model they name
@@ -448,8 +469,11 @@ publishes nothing.
 ## What was checked
 
 `installer/tests/payload.rs` unpacks a payload and has archives
-refused; `manifest.rs` reads a manifest back and undoes each kind of
-entry; `install.rs` installs into a home of its own, with and
+refused; `manifest.rs` reads a manifest back, undoes each kind of
+entry, and ends an installation over another after each of its
+steps, which the next start undoes or finishes; `install.rs` ends
+one at three of its parts and installs over it or removes it, and
+installs into a home of its own, with and
 without `~/.local/bin` on `PATH`, over another installation, beside
 a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after

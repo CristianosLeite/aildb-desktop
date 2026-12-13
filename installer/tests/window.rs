@@ -211,7 +211,7 @@ fn the_steps_clicked_through() {
     // model was not asked for, so that no server is
     drop(w.update(Message::Model(aildb_installer::wizard::Chosen::Nothing)));
     let done = w.perform(&mut |_| {});
-    drop(w.update(Message::Installed(done)));
+    drop(w.update(Message::Installed(done.map(Box::new))));
     assert_eq!(w.step, Step::Done, "{:?}", w.error);
     shot(&w, "installer-done");
 

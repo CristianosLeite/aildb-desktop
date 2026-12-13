@@ -97,7 +97,7 @@ fn install(w: &mut Wizard) -> Vec<Said> {
         w,
         said.iter()
             .map(|s| Message::Said(*s))
-            .chain([Message::Installed(done)])
+            .chain([Message::Installed(done.map(Box::new))])
             .collect::<Vec<_>>(),
     );
     said
