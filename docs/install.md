@@ -493,9 +493,9 @@ another installer is at work in the directory.
 ## How the installers are built
 
 `make dist` runs `tools/dist.sh`. The sources of this repository at
-`REV` (the tag `v<version>` if there is one, `HEAD` otherwise) and
-those of aildb (`AILDB`, `../aildb`, at `AILDB_REV`, `HEAD`) are
-taken out of git into `build/dist/src`, side by side. For each
+`REV` (the tag `v<version>` if there is one, `HEAD` otherwise) are
+taken out of git into `build/dist/src`; the engine is the revision
+of aildb that `Cargo.lock` has, which cargo fetches. For each
 variant of `VARIANTS` the window and the command are built with the
 features of the variant, both from this workspace, so that llama.cpp
 is compiled once for the two and they are of one `Cargo.lock`, and

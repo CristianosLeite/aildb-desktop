@@ -2,9 +2,9 @@
 # dist.
 #
 # The context is a directory that has the sources of this repository
-# as aildb-desktop and those of aildb beside them as aildb, as
-# Cargo.toml names them, and a directory payloads; tools/dist.sh puts
-# it together.
+# as aildb-desktop and a directory payloads; tools/dist.sh puts it
+# together. The engine is fetched by cargo, the revision of aildb
+# that Cargo.lock has.
 #
 #   --target payload     aildb-desktop and aildb of one variant, which
 #                        FEATURES names
@@ -56,7 +56,6 @@ RUN git clone --depth 1 --branch "$SHADERC" https://github.com/google/shaderc /s
 FROM build AS build-plain
 FROM build-$WITH AS sources
 WORKDIR /src
-COPY aildb aildb
 COPY aildb-desktop aildb-desktop
 WORKDIR /src/aildb-desktop
 

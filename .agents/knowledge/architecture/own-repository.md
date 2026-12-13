@@ -23,14 +23,16 @@ package, in a repository of its own, under the rules of aildb.
   that runs the command `aildb` and reads its lines, which the
   window of aildb in AIL did: it loads the model for each search and
   shows progress only as text.
-- **Named by a path until the tag.** `Cargo.toml` has
-  `path = "../aildb"`, since the tag `v0.3.0` of aildb is not given
-  and its repository has no branch with the engine in Rust that
-  Cargo could fetch: a dependency by the address fails while the
-  default branch has no `Cargo.toml`, also when a `[patch]` names a
-  local checkout (tried on 2026-12-06). With the tag it is to be
-  `git` and `tag`, and `Cargo.lock` then has the revision. Waits for
-  review.
+- **Named by its address and its tag.** `Cargo.toml` has
+  `git = "https://github.com/CristianosLeite/aildb"` and
+  `tag = "v0.3.0"` since 2026-12-13, when that tag was given, and
+  `Cargo.lock` has the revision. From 2026-12-06 until then it was
+  `path = "../aildb"`, a checkout beside this repository, since a
+  dependency by the address fails while the default branch has no
+  `Cargo.toml`. aildb is in no registry, so it is not named by a
+  version alone. The command `aildb` of an installer is still built
+  from this workspace, `cargo build -p aildb`, which builds an
+  executable of a dependency as one of a member.
 - **The MCP view names `aildb`.** The server is `aildb mcp`, and
   this executable has no commands, so the lines to copy cannot name
   the executable that is running, as they did. They name the `aildb`

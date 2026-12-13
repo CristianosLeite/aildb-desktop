@@ -128,8 +128,8 @@ This was not tried on Windows.
 ## How it is built
 
 `make` is `cargo build --release`, which writes
-`target/release/aildb-desktop`. The engine is compiled with it, from
-a checkout of aildb beside this repository, `../aildb`, and so is
+`target/release/aildb-desktop`. The engine is compiled with it, aildb
+at the tag that `Cargo.toml` names, which cargo fetches, and so is
 llama.cpp, from the sources that the crate `llama-cpp-2` carries: a
 build needs CMake, a C++ compiler and libclang, and what a window
 needs on the system. The features `cuda`, `vulkan` and `metal` are

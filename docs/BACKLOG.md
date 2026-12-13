@@ -34,3 +34,7 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   with its variants in it, on Linux in a container of AlmaLinux 8,
   and `make dist-check` runs it in a container without Rust.
   [install.md](install.md) has it all, and what was not run.
+- [x] The engine named by its address and its tag (2026-12-13):
+  `Cargo.toml` names aildb as `git` and `tag = "v0.3.0"`, and
+  `Cargo.lock` has its revision; no checkout of aildb is beside this
+  repository for a build, for `make dist` or for the workflows.

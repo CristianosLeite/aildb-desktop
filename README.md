@@ -12,8 +12,8 @@ command `aildb` on a machine in the variant that fits its graphics
 card, fetches an embedding model and can take everything away again:
 [docs/install.md](docs/install.md).
 
-It is built from a checkout of this repository with one of aildb
-beside it, `../aildb`:
+It is built from a checkout of this repository; cargo fetches the
+engine, aildb at the tag that `Cargo.toml` names:
 
 ```
 make

@@ -1,6 +1,6 @@
 # make             the executable, target/release/aildb-desktop. The
-#                  engine is the library of aildb, from a checkout of
-#                  it beside this repository, ../aildb, and its
+#                  engine is the library of aildb, which cargo
+#                  fetches at the tag that Cargo.toml names, and its
 #                  embedding engine is llama.cpp, which is compiled
 #                  from its sources: it needs CMake, a C++ compiler and
 #                  libclang

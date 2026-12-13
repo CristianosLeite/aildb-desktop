@@ -4,10 +4,6 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 
 ## The engine
 
-- [ ] aildb named by its address and the tag `v0.3.0`, with its
-  revision in `Cargo.lock`, once that tag is given: until then
-  `Cargo.toml` names the path `../aildb`, a checkout beside this
-  repository, and `Cargo.lock` has no revision of the engine.
 - [ ] The window has no input for the device of the engine
   (`aildb devices`, `--device` of the commands): llama.cpp chooses
   among the devices of the executable.

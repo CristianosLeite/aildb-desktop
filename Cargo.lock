@@ -70,6 +70,7 @@ dependencies = [
 [[package]]
 name = "aildb"
 version = "0.3.0"
+source = "git+https://github.com/CristianosLeite/aildb?tag=v0.3.0#15879f05115472aa313b1a6fb880602ec1a6b8cf"
 dependencies = [
  "clap",
  "crc32fast",

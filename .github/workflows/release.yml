@@ -4,8 +4,8 @@
 # (tools/dist.sh), kept as artifacts of the run. Nothing is published:
 # a release and what is attached to it are made by hand, and the
 # payload of CUDA is attached under the name it was built with, which
-# the installer fetches it by. The engine is a checkout of aildb
-# beside this repository, as Cargo.toml names it.
+# the installer fetches it by. The engine is aildb at the tag that
+# Cargo.toml names, which cargo fetches.
 #
 # An installer for Linux is also run in a container without Rust, git
 # and network (make dist-check), and every installer installs without
@@ -68,10 +68,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: aildb-desktop
-      - uses: actions/checkout@v5
-        with:
-          repository: CristianosLeite/aildb
-          path: aildb
       - run: rustup toolchain install stable --profile minimal
       # the SDK of Vulkan, whose installer answers its own questions
       - if: runner.os == 'Windows'

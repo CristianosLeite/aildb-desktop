@@ -2,9 +2,9 @@
 # tools/dist.sh -- the installer of a release: make dist.
 #
 # The sources of the revision REV, the tag v<version> of Cargo.toml if
-# there is one and HEAD otherwise, and those of aildb, the revision
-# AILDB_REV (HEAD) of the checkout AILDB (../aildb), are taken out of
-# git into build/dist/src, side by side as Cargo.toml names them.
+# there is one and HEAD otherwise, are taken out of git into
+# build/dist/src. The engine is the revision of aildb that Cargo.lock
+# has, which cargo fetches by the address and the tag of Cargo.toml.
 # For each variant of VARIANTS the window and the command are built
 # and packed as a payload; then the installer is built with the
 # payloads in it and packed as the system takes one:
@@ -48,8 +48,6 @@ if [ -z "${REV-}" ]; then
 	git rev-parse -q --verify "v$version^{commit}" >/dev/null 2>&1 && REV="v$version"
 fi
 revision=$(git rev-parse "$REV^{commit}")
-aildb=${AILDB-../aildb}
-aildb_revision=$(git -C "$aildb" rev-parse "${AILDB_REV-HEAD}^{commit}")
 
 case $(uname -s) in
 	Linux) system=linux ;;
@@ -88,9 +86,8 @@ sum() {
 
 dist=build/dist
 rm -rf "$dist/src" "$dist/out" "$dist/pack"
-mkdir -p "$dist/src/aildb-desktop" "$dist/src/aildb" "$dist/src/payloads" "$dist/out" "$dist/pack"
+mkdir -p "$dist/src/aildb-desktop" "$dist/src/payloads" "$dist/out" "$dist/pack"
 git archive "$revision" | tar -x -C "$dist/src/aildb-desktop"
-git -C "$aildb" archive "$aildb_revision" | tar -x -C "$dist/src/aildb"
 echo "$revision" > "$dist/src.revision"
 src=$top/$dist/src/aildb-desktop
 # one directory for every build of the machine, whatever a
@@ -138,7 +135,9 @@ for variant in $VARIANTS; do
 	{
 		echo "aildb-desktop $version, the variant $variant"
 		echo "revision $revision"
-		echo "aildb $(sed -n 's/^version = "\(.*\)"/\1/p' "$dist/src/aildb/Cargo.toml" | head -1), revision $aildb_revision"
+		# the engine as Cargo.lock has it: its version, and the
+		# revision at the end of its source
+		sed -n '/^name = "aildb"$/{n;s/^version = "\(.*\)"/aildb \1/;h;n;s/^source = ".*#\(.*\)"/revision \1/;H;x;s/\n/, /p;}' "$src/Cargo.lock"
 		echo "built for $machine-$system by $built"
 		sed -n '/^name = "llama-cpp-sys-2"/{n;s/^version = "\(.*\)"/llama-cpp-sys-2 \1/p;}' "$src/Cargo.lock"
 	} > "$out/BUILD"
