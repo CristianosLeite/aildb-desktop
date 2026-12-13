@@ -8,11 +8,12 @@
 #                  sources, the lints and every test, once as the
 #                  executable is distributed and once with the engine
 #                  of the tests, and the same of the installer, the
-#                  package of installer/; no model file, no network,
-#                  no display
+#                  package of installer/, whose tests are compiled
+#                  without its window but for the two of the window;
+#                  no model file, no network, no display
 # make shots [DIR=build/shots]
-#                  every view drawn without a display and written as a
-#                  PNG file
+#                  every view, and every step of the installer, drawn
+#                  without a display and written as a PNG file
 CARGO ?= cargo
 DIR ?= build/shots
 TESTING = --features fake-embedder
@@ -25,12 +26,15 @@ test:
 	$(CARGO) clippy --all-targets -- -D warnings
 	$(CARGO) clippy --all-targets $(TESTING) -- -D warnings
 	$(CARGO) clippy -p aildb-installer --all-targets -- -D warnings
+	$(CARGO) clippy -p aildb-installer --all-targets --no-default-features -- -D warnings
 	$(CARGO) test
 	$(CARGO) test $(TESTING)
-	$(CARGO) test -p aildb-installer
+	$(CARGO) test -p aildb-installer --no-default-features
+	$(CARGO) test -p aildb-installer --test wizard --test window
 
 shots:
 	mkdir -p $(DIR)
 	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test $(TESTING) --test window
+	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test -p aildb-installer --test window
 
 .PHONY: all test shots

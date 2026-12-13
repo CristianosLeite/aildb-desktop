@@ -111,6 +111,21 @@ fn link(link: &Path, to: &Path, wanted: Wanted, manifest: &mut Manifest) -> Resu
     Ok(None)
 }
 
+pub fn in_the_way(env: &Env, places: &Places) -> Vec<PathBuf> {
+    let Ok(home) = home(env) else {
+        return Vec::new();
+    };
+    let bin = home.join(".local").join("bin");
+    EXECUTABLES
+        .iter()
+        .map(|name| (bin.join(name), places.files.join(name)))
+        .filter(|(link, to)| {
+            fs::symlink_metadata(link).is_ok() && fs::read_link(link).ok().as_ref() != Some(to)
+        })
+        .map(|(link, _)| link)
+        .collect()
+}
+
 pub fn integrate(
     env: &Env,
     places: &Places,

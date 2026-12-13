@@ -62,6 +62,7 @@ impl Home {
             model: None,
             settings: None,
             stop: Default::default(),
+            agreed: aildb_installer::licences::Agreed::ALL,
         }
     }
 }

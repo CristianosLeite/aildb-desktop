@@ -19,8 +19,12 @@ path = "src/main.rs"
 # the error and the exit statuses of aildb; no embedding engine is in
 # the installer
 aildb = { path = "../../aildb", default-features = false }
-# the settings of the window, which get the model that was fetched
-aildb-desktop = { path = "..", default-features = false }
+# the palette, the styles and the icons of the window, for the one
+# of the installer; nothing that installs without a window names it
+aildb-desktop = { path = "..", default-features = false, optional = true }
+# the window, with what aildb-desktop draws its own with
+iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas"], optional = true }
+rfd = { version = "0.17.2", optional = true }
 flate2 = "1.1.11"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tar = "0.4.46"
@@ -29,5 +33,17 @@ tar = "0.4.46"
 # as the server sends them
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
+[features]
+default = ["window"]
+# the window of the installer, which an executable that is distributed
+# has. Without it the executable installs by --silent alone, and the
+# tests of what needs no window are compiled with none of its
+# libraries in them
+window = ["dep:iced", "dep:rfd", "dep:aildb-desktop"]
+
 [dev-dependencies]
+iced_test = "0.14.0"
 tempfile = "3.27.0"
+
+[build-dependencies]
+serde_json = "1.0.157"

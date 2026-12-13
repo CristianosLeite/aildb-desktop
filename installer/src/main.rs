@@ -1,28 +1,34 @@
 //! The entry point of the installer, which is all that prints and
-//! ends the process.
+//! ends the process. Without an argument it opens the window.
+
+// started from the desktop, the executable is given no console
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use aildb::error::{Error, Result};
-use aildb_desktop::settings::Settings;
 use aildb_installer::detect;
 use aildb_installer::fetch;
 use aildb_installer::install::{self, Asked};
+use aildb_installer::licences::{self, Agreed};
 use aildb_installer::manifest::Manifest;
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::{self, Payload};
-use aildb_installer::system::{Env, Wanted};
+use aildb_installer::system::{self, Env, Wanted};
 
 const USAGE: &str = "\
-Usage: aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
-                       [--no-path] [--no-shortcut] [--replace] [--no-model | --model FILE]
+Usage: aildb-installer [--uninstall]
+       aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
+                       [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
+                       [--no-model | --model FILE]
+       aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
        aildb-installer --version";
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct Args {
     silent: bool,
     uninstall: bool,
@@ -34,6 +40,8 @@ struct Args {
     no_shortcut: bool,
     replace: bool,
     no_model: bool,
+    licences: bool,
+    accept: bool,
     model: Option<PathBuf>,
 }
 
@@ -54,6 +62,8 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--no-shortcut" => parsed.no_shortcut = true,
             "--replace" => parsed.replace = true,
             "--no-model" => parsed.no_model = true,
+            "--licences" => parsed.licences = true,
+            "--accept-licences" => parsed.accept = true,
             "--model" => parsed.model = Some(PathBuf::from(value()?)),
             "--variant" => match value()?.into_string() {
                 Ok(name) => parsed.variant = Some(name),
@@ -92,6 +102,31 @@ fn payload_of(variant: &str) -> Result<Option<Payload>> {
     Ok(Some(Payload::File(to)))
 }
 
+/// The window, in an executable that has one.
+#[cfg(feature = "window")]
+fn window(env: Env, remove: bool) -> Result<()> {
+    use aildb_installer::wizard::{self, Setup};
+    let setup = Setup {
+        settings: system::settings(&env),
+        env,
+        payloads: payload::carried()
+            .into_iter()
+            .filter_map(|v| Some((v.to_string(), Payload::of(v)?)))
+            .collect(),
+        cuda: payload::cuda(),
+        model: model::remote(),
+        uninstaller: std::env::current_exe().ok(),
+    };
+    wizard::run(setup, remove)
+}
+
+#[cfg(not(feature = "window"))]
+fn window(_: Env, _: bool) -> Result<()> {
+    Err(Error::Usage(
+        "this executable was built without its window: it installs with --silent".to_string(),
+    ))
+}
+
 fn run(args: Args) -> Result<()> {
     let env = Env::process();
     let mut out = std::io::stdout();
@@ -117,8 +152,21 @@ fn run(args: Args) -> Result<()> {
         }
         return Ok(());
     }
-    if !args.silent {
-        return usage();
+    if !args.silent && !args.licences {
+        // with no argument, or the removal alone, the window
+        if args
+            != (Args {
+                uninstall: args.uninstall,
+                ..Args::default()
+            })
+        {
+            return usage();
+        }
+        return window(env, args.uninstall);
+    }
+    if args.licences {
+        let _ = out.write_all(licences::all().as_bytes());
+        return Ok(());
     }
     if args.uninstall {
         let left = install::uninstall(&env, installed(args.dir).as_deref())?;
@@ -127,6 +175,13 @@ fn run(args: Args) -> Result<()> {
         }
         let _ = writeln!(out, "aildb is uninstalled");
         return Ok(());
+    }
+    if !args.accept {
+        return Err(Error::Usage(
+            "nothing is installed before the licences are agreed to: \
+             --licences prints them and --accept-licences agrees to them"
+                .to_string(),
+        ));
     }
     let (variant, payload) = match (args.variant, args.payload) {
         (variant, Some(file)) => (
@@ -169,8 +224,9 @@ fn run(args: Args) -> Result<()> {
             (false, Some(file)) => Some(Model::File(file)),
             (false, None) => Some(Model::Fetch(model::remote())),
         },
-        settings: Settings::default_path(),
+        settings: system::settings(&env),
         stop: Default::default(),
+        agreed: Agreed::ALL,
     };
     let done = install::install(&env, &asked, &mut |_| {})?;
     for line in &done.notes {

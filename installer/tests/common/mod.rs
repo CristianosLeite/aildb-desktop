@@ -218,3 +218,12 @@ pub fn serve(body: Vec<u8>, answer: Answer) -> Served {
     });
     (url, asked, answer)
 }
+
+/// A file with these bytes that is run as a program.
+#[cfg(unix)]
+pub fn script(path: &Path, text: &[u8]) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}

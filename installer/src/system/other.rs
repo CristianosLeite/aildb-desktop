@@ -18,6 +18,10 @@ pub fn places(_: &Env, _: Option<&Path>) -> Result<Places> {
     unknown()
 }
 
+pub fn in_the_way(_: &Env, _: &Places) -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
 pub fn integrate(
     _: &Env,
     _: &Places,

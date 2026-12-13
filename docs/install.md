@@ -7,6 +7,92 @@ them. It asks for no administrator and writes nothing outside the
 directories of that user. It is the package of `installer/`, built
 apart from the window, and has no embedding engine in it.
 
+## The window
+
+Started without an argument, `aildb-installer` opens a window, drawn
+by iced with the palette, the styles and the icons of aildb-desktop.
+A bar at its top names the five steps and has the switch between the
+dark and the light palette; the step is below it, and at the bottom
+the buttons that go back and on. A button that cannot be pressed yet
+gives no message.
+
+1. **Welcome.** What the installer does. Where an installation is
+   there already, its version and variant, and a button that goes
+   to its removal.
+2. **Licences.** The list of what is installed with its licences,
+   and the text of the one that is chosen in it. `Next` waits for
+   the agreement.
+3. **Graphics card.** The machine is looked at, on a thread of its
+   own, and the variants are shown with what each computes on or
+   why it does not work here; the one that fits is chosen. A variant
+   that does not work cannot be chosen. For CUDA the licence of
+   NVIDIA is shown and agreed to there, and a file can be chosen in
+   the place of the fetch.
+4. **Options.** The directory of the files, whether the commands
+   are found by their names, whether a shortcut is made, and the
+   model: the one that is fetched, with its licence to agree to, a
+   file on the disk, or none. A program that has the name of a
+   command already is said there, with the choice to give it
+   another name.
+5. **Install.** The part that is running, and for a fetch a bar and
+   its bytes; the fetch of the model can be passed over, and the
+   one of CUDA stopped. Then what was installed and each line the
+   installation said, with a button that starts aildb-desktop; or
+   why it failed, from where the options are open again.
+
+`aildb-installer --uninstall` opens the window on the removal: what
+is installed, what is taken away and what stays, and a button.
+
+An executable built without the feature `window`
+(`--no-default-features`) has no window and installs by `--silent`
+alone. On Windows the executable is a program of the desktop and is
+given no console.
+
+## The licences
+
+Nothing is installed before the licences of what is installed are
+agreed to: `install` writes nothing, and the fetch of CUDA asks no
+server, while one that the installation needs is missing.
+
+| What | Licence | Asked |
+|---|---|---|
+| aildb, aildb-desktop and the installer | Apache License 2.0, `LICENSE` | always |
+| llama.cpp | MIT License, in `NOTICE` | always |
+| The crates compiled into the executables | each its own, in `THIRD-PARTY` | always |
+| The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
+| The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
+
+The first three are one agreement, the second step of the window;
+the other two are asked where the variant and the model are chosen.
+`--silent` installs only with `--accept-licences`, which agrees to
+all of them, and `--licences` prints every text.
+
+`THIRD-PARTY` is written by the build of the installer
+(`installer/build.rs`) and never by hand. `cargo metadata` lists, for
+the `Cargo.lock` of the build and the system that is built for,
+every crate that aildb-desktop and the installer depend on as a
+library; what only a test or a build script uses is in no executable
+and is left out. For each crate the file has its name and version,
+its licence as its manifest says it, where it is from, and the
+licence files at the top of its sources; a text that several crates
+have is in the file once. llama.cpp is compiled from the sources that
+the crate llama-cpp-sys-2 carries, and its `LICENSE`, with that of
+what it carries of others, is among the texts of that crate. A
+crate whose sources have no licence file is listed with its licence
+and no text.
+
+The text of the agreement of NVIDIA is the file that
+`AILDB_CUDA_LICENCE` names when the installer is built, which is to
+be the one of the toolkit the variant was built with. Built without
+it, the installer says that the libraries are distributed under
+that agreement and where it is read,
+https://docs.nvidia.com/cuda/eula/index.html. Which text NVIDIA
+asks to be shown for the libraries that are passed on waits for
+review.
+
+The manifest keeps what was agreed to, by the names of the licences,
+and when, in seconds since 1970.
+
 ## What is installed
 
 A payload is one variant of aildb, a tar archive compressed by gzip
@@ -139,8 +225,10 @@ that is gone is not given to a new index.
 ## Without a window
 
 ```
-aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
-                [--no-path] [--no-shortcut] [--replace] [--no-model | --model FILE]
+aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
+                [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
+                [--no-model | --model FILE]
+aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
 aildb-installer --version
@@ -175,7 +263,24 @@ variant for a card that lists none; `fetch.rs` fetches from a server
 of the test, whole, after a connection that was cut, after a fetch
 that was stopped, and a file with another SHA-256; `model.rs`
 installs with a model that is fetched, kept by an installation over
-it, not there, and on the disk; `command.rs` starts the executable.
+it, not there, and on the disk; `licences.rs` shows that every crate
+of the executables is named and is in `Cargo.lock`, that llama.cpp
+is among the texts, that nothing is written before each agreement
+an installation needs, and that the command refuses without
+`--accept-licences`; `command.rs` starts the executable. These are
+compiled without the window. `wizard.rs` gives the state of the
+window the messages that clicks send and does the work of each as
+its thread does: the steps of an installation, with each button
+that waits, an installation that fails, the removal, the variant of
+CUDA fetched once its licence is agreed to, and the settings read
+by the code of aildb-desktop. `window.rs` draws every step without
+a display at 900x720 with the simulator of iced and clicks through
+them; `make shots` writes each as a PNG file.
+
+On 2026-12-13, on Linux x86-64, `make test` passed, and the fourteen
+pictures of the steps were looked at, in the dark palette and the
+welcome in the light one. The window was not opened on a display,
+and the dialogs of the system were not opened by a test.
 
 On 2026-12-13 the file of the model was fetched from its address
 with curl: 84106624 bytes with the SHA-256 that is expected.

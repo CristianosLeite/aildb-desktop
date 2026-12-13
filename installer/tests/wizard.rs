@@ -1,0 +1,366 @@
+//! The window of the installer without a window: the messages that
+//! clicks send, given to the state one by one, with the work of each
+//! done here as the thread of the window does it.
+#![cfg(all(feature = "window", target_os = "linux"))]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use aildb_desktop::settings::Settings;
+use aildb_desktop::work::Indexing;
+use aildb_installer::fetch::Remote;
+use aildb_installer::install::Said;
+use aildb_installer::model;
+use aildb_installer::payload::Payload;
+use aildb_installer::system::{self, Env};
+use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
+use common::{Answer, CARD, PROCESSOR, aildb, payload_of, script, serve, sha256, tree};
+
+const MODEL: &[u8] = b"a model of GGUF, as far as a test goes";
+
+struct Machine {
+    top: tempfile::TempDir,
+}
+
+impl Machine {
+    fn new() -> Machine {
+        let top = tempfile::tempdir().unwrap();
+        fs::create_dir_all(top.path().join("home/.local/bin")).unwrap();
+        fs::create_dir(top.path().join("commands")).unwrap();
+        Machine { top }
+    }
+
+    fn home(&self) -> PathBuf {
+        self.top.path().join("home")
+    }
+
+    fn kept(&self, name: &str, bytes: &[u8]) -> Payload {
+        let path = self.top.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        Payload::File(path)
+    }
+
+    /// An installer that carries the variants of the processor and
+    /// of Vulkan, on a machine whose Vulkan lists a card.
+    fn setup(&self, cuda: Option<Remote>) -> Setup {
+        let (url, _, _) = serve(MODEL.to_vec(), Answer::File);
+        let path = format!(
+            "{}:{}",
+            self.home().join(".local/bin").display(),
+            self.top.path().join("commands").display()
+        );
+        let env = Env::of(&[("HOME", self.home().to_str().unwrap()), ("PATH", &path)]);
+        Setup {
+            settings: system::settings(&env),
+            env,
+            payloads: vec![
+                (
+                    "cpu".to_string(),
+                    self.kept("cpu.tar.gz", &payload_of(&aildb(&[PROCESSOR]))),
+                ),
+                (
+                    "vulkan".to_string(),
+                    self.kept("vulkan.tar.gz", &payload_of(&aildb(&[PROCESSOR, CARD]))),
+                ),
+            ],
+            cuda,
+            model: Remote {
+                url,
+                sha256: sha256(MODEL),
+                bytes: MODEL.len() as u64,
+            },
+            uninstaller: None,
+        }
+    }
+}
+
+fn send(w: &mut Wizard, messages: impl IntoIterator<Item = Message>) {
+    for m in messages {
+        drop(w.update(m));
+    }
+}
+
+/// The step that looks at the machine, as its thread does.
+fn look(w: &mut Wizard) {
+    let found = w.look();
+    send(w, [Message::Found(found)]);
+}
+
+/// The installation, as its thread does it.
+fn install(w: &mut Wizard) -> Vec<Said> {
+    let mut said = Vec::new();
+    let done = w.perform(&mut |s| said.push(s));
+    send(
+        w,
+        said.iter()
+            .map(|s| Message::Said(*s))
+            .chain([Message::Installed(done)])
+            .collect::<Vec<_>>(),
+    );
+    said
+}
+
+#[test]
+fn the_steps_of_an_installation() {
+    let m = Machine::new();
+    let home = m.home();
+    let mut w = Wizard::new(m.setup(None), false);
+    assert_eq!(w.step, Step::Welcome);
+    assert_eq!(w.dir, home.join(".local/share/aildb").to_str().unwrap());
+    assert!(w.installed().is_none());
+
+    // the licences: the next step waits for the agreement
+    send(&mut w, [Message::Next]);
+    assert_eq!(w.step, Step::Licences);
+    assert!(w.licences.len() > 100);
+    assert!(w.licences[0].of.starts_with("aildb"));
+    send(
+        &mut w,
+        [Message::Shown(1), Message::Shown(100_000), Message::Next],
+    );
+    assert_eq!((w.step, w.shown), (Step::Licences, 1));
+    assert!(!w.can_next());
+    send(&mut w, [Message::Agree(true), Message::Next]);
+    assert_eq!(w.step, Step::Card);
+
+    // the card: nothing is chosen before the machine was looked at
+    assert!(!w.can_next() && w.choices().is_empty());
+    look(&mut w);
+    assert_eq!(w.variant, "vulkan");
+    let shown: Vec<(String, bool, bool)> = w
+        .choices()
+        .into_iter()
+        .map(|c| (c.variant, c.works, c.recommended))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("vulkan".to_string(), true, true),
+            ("cpu".to_string(), true, false)
+        ]
+    );
+    // a variant the installer has not is not taken
+    send(&mut w, [Message::Variant("cuda".to_string())]);
+    assert_eq!(w.variant, "vulkan");
+    send(&mut w, [Message::Variant("cpu".to_string())]);
+    assert_eq!(w.variant, "cpu");
+    send(
+        &mut w,
+        [Message::Variant("vulkan".to_string()), Message::Next],
+    );
+    assert_eq!(w.step, Step::Options);
+
+    // the options: the model that is fetched has a licence of its own
+    assert_eq!(w.model, Chosen::Fetch);
+    assert!(!w.can_next());
+    send(&mut w, [Message::Model(Chosen::Nothing)]);
+    assert!(w.can_next());
+    send(&mut w, [Message::Model(Chosen::File)]);
+    assert!(!w.can_next());
+    send(&mut w, [Message::ModelFile("/models/m.gguf".to_string())]);
+    assert!(w.can_next());
+    send(&mut w, [Message::Dir("  ".to_string())]);
+    assert!(!w.can_next());
+    let dir = home.join(".local/share/aildb");
+    send(
+        &mut w,
+        [
+            Message::Dir(dir.display().to_string()),
+            Message::Model(Chosen::Fetch),
+            Message::Next,
+        ],
+    );
+    assert_eq!(w.step, Step::Options);
+    send(&mut w, [Message::AgreeModel(true)]);
+    assert!(w.can_next());
+
+    // a program that has the name of the command
+    assert!(w.in_the_way().is_empty());
+    fs::write(home.join(".local/bin/aildb"), b"another aildb").unwrap();
+    assert_eq!(w.in_the_way(), [home.join(".local/bin/aildb")]);
+    send(&mut w, [Message::Path(false)]);
+    assert!(w.in_the_way().is_empty());
+    send(&mut w, [Message::Path(true), Message::Replace(true)]);
+
+    // the installation
+    let said = install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    assert!(said.contains(&Said::Part("Fetching the model")));
+    let done = w.done.clone().unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert_eq!(done.manifest.agreed.len(), 2);
+    assert!(home.join(".local/bin/aildb").is_symlink());
+    assert_eq!(
+        fs::read(home.join(".local/bin/aildb.before-aildb-installer")).unwrap(),
+        b"another aildb"
+    );
+    assert_eq!(
+        fs::read(dir.join("models").join(model::FILE)).unwrap(),
+        MODEL
+    );
+
+    // the window of aildb reads what was written for it: the model
+    // is what a new index begins with
+    let at = w.setup.settings.clone().unwrap();
+    assert_eq!(at, home.join(".config/aildb/gui.json"));
+    let settings = Settings::load(&at);
+    let named = settings.model.clone().unwrap();
+    assert_eq!(named.file, dir.join("models").join(model::FILE));
+    let inputs = Indexing::of(m.top.path(), settings.model.as_ref());
+    assert_eq!(inputs.model, named.file.to_str().unwrap());
+    assert_eq!(
+        (
+            inputs.document_prefix.as_str(),
+            inputs.query_prefix.as_str()
+        ),
+        ("search_document: ", "search_query: ")
+    );
+
+    // a second run finds it, and takes it away
+    let mut again = Wizard::new(w.setup.clone(), false);
+    let there = again.installed().unwrap();
+    assert_eq!(
+        (there.version.as_str(), there.variant.as_str()),
+        (aildb_installer::VERSION, "vulkan")
+    );
+    send(&mut again, [Message::Remove]);
+    assert_eq!(again.step, Step::Remove);
+    send(&mut again, [Message::Back]);
+    assert_eq!(again.step, Step::Welcome);
+    let mut remove = Wizard::new(w.setup.clone(), true);
+    assert_eq!(remove.step, Step::Remove);
+    let left = remove.remove();
+    send(&mut remove, [Message::Removed(left)]);
+    assert_eq!(remove.step, Step::Removed);
+    assert!(remove.left.is_empty() && remove.error.is_none());
+    assert!(remove.installed().is_none());
+    // the settings of the window and the program of the user stay
+    let left: Vec<PathBuf> = tree(&home).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(
+        left,
+        [
+            ".config",
+            ".config/aildb",
+            ".config/aildb/gui.json",
+            ".local",
+            ".local/bin",
+            ".local/bin/aildb"
+        ]
+        .map(PathBuf::from)
+    );
+    assert_eq!(
+        fs::read(home.join(".local/bin/aildb")).unwrap(),
+        b"another aildb"
+    );
+}
+
+#[test]
+fn an_installation_that_fails_is_said() {
+    let m = Machine::new();
+    let mut setup = m.setup(None);
+    // a payload that is no archive
+    setup.payloads[0].1 = m.kept("cpu.tar.gz", b"no archive");
+    let mut w = Wizard::new(setup, false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    send(
+        &mut w,
+        [
+            Message::Variant("cpu".to_string()),
+            Message::Next,
+            Message::Model(Chosen::Nothing),
+        ],
+    );
+    install(&mut w);
+    assert_eq!(w.step, Step::Failed);
+    assert!(
+        w.error
+            .as_ref()
+            .unwrap()
+            .contains("the payload is not valid")
+    );
+    assert!(!m.home().join(".local/share").exists());
+    // from there the options are changed and it is tried again
+    send(&mut w, [Message::Back]);
+    assert_eq!(w.step, Step::Options);
+
+    // nothing is installed where the removal is asked for
+    let mut remove = Wizard::new(m.setup(None), true);
+    let left = remove.remove();
+    send(&mut remove, [Message::Removed(left)]);
+    assert!(
+        remove
+            .error
+            .as_ref()
+            .unwrap()
+            .starts_with("nothing is installed in ")
+    );
+}
+
+#[test]
+fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
+    let m = Machine::new();
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    let (url, asked, _) = serve(cuda.clone(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&cuda),
+        bytes: cuda.len() as u64,
+    };
+    // the driver of NVIDIA answers on this machine
+    script(
+        &m.top.path().join("commands/nvidia-smi"),
+        b"#!/bin/sh\necho 'GPU 0: NVIDIA Test Card (UUID: GPU-1)'\n",
+    );
+    let fetched_to = std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256));
+    let _ = fs::remove_file(&fetched_to);
+
+    let mut w = Wizard::new(m.setup(Some(remote)), false);
+    assert_eq!(w.offered(), ["cpu", "vulkan", "cuda"]);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "cuda");
+    assert_eq!(w.choices()[0].said, "NVIDIA Test Card");
+    // its licence is one more to agree to
+    assert!(!w.can_next());
+    send(&mut w, [Message::Next]);
+    assert_eq!(w.step, Step::Card);
+    // and nothing is fetched without it, whatever asks
+    let refused = w.perform(&mut |_| panic!("it began")).unwrap_err();
+    assert!(
+        refused.contains("the licence of the libraries of CUDA"),
+        "{refused}"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+
+    send(&mut w, [Message::AgreeCuda(true), Message::Next]);
+    assert_eq!(w.step, Step::Options);
+    send(&mut w, [Message::Model(Chosen::Nothing)]);
+    let said = install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    assert_eq!(said[0], Said::Part("Fetching the variant of CUDA"));
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    let done = w.done.clone().unwrap();
+    assert_eq!(done.manifest.variant, "cuda");
+    assert!(
+        done.manifest
+            .agreed
+            .contains(&"the licence of the libraries of CUDA".to_string())
+    );
+    let _ = fs::remove_file(&fetched_to);
+}
+
+/// The file of the settings is where the window of aildb looks for
+/// it.
+#[test]
+fn the_settings_are_those_of_the_window() {
+    assert_eq!(system::settings(&Env::process()), Settings::default_path());
+    let env = Env::of(&[("HOME", "/h"), ("XDG_CONFIG_HOME", "/c")]);
+    assert_eq!(
+        system::settings(&env),
+        Some(Path::new("/c/aildb/gui.json").to_path_buf())
+    );
+}

@@ -13,6 +13,8 @@ fn a_manifest_read_back() {
     let manifest = Manifest {
         version: "0.1.0".to_string(),
         variant: "vulkan".to_string(),
+        agreed: vec!["the licences".to_string(), "another".to_string()],
+        agreed_at: 1_797_000_000,
         entries: vec![
             Entry::Directory(p("d")),
             Entry::File(p("d/f")),

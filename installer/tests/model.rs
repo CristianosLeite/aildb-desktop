@@ -8,13 +8,16 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aildb_desktop::settings::Settings;
 use aildb_installer::fetch::{self, Remote};
 use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
 use common::{Answer, payload, serve, sha256, tree};
+
+fn settings(at: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(at).unwrap()).unwrap()
+}
 
 const BODY: &[u8] = b"a model of GGUF, as far as a test goes";
 
@@ -36,6 +39,7 @@ fn asked(top: &Path, model: Model) -> (Env, Asked, PathBuf) {
         model: Some(model),
         settings: Some(home.join(".config/aildb/gui.json")),
         stop: Default::default(),
+        agreed: aildb_installer::licences::Agreed::ALL,
     };
     (Env::of(&[("HOME", &home)]), asked, home)
 }
@@ -51,11 +55,13 @@ fn a_model_fetched_and_kept() {
     };
     let (env, a, home) = asked(top.path(), Model::Fetch(remote));
     // the window has settings already, which stay
-    let mine = Settings {
-        light: true,
-        ..Default::default()
-    };
-    mine.save(a.settings.as_ref().unwrap()).unwrap();
+    let at = a.settings.clone().unwrap();
+    fs::create_dir_all(at.parent().unwrap()).unwrap();
+    fs::write(
+        &at,
+        r#"{"theme":"light","targets":[{"path":"/x","pinned":true}]}"#,
+    )
+    .unwrap();
 
     let mut said = Vec::new();
     let done = install::install(&env, &a, &mut |s| said.push(s)).unwrap();
@@ -72,14 +78,19 @@ fn a_model_fetched_and_kept() {
     assert_eq!(done.places.models, file.parent().unwrap());
     assert_eq!(fs::read(&file).unwrap(), BODY);
     assert!(!fetch::part(&file).exists());
-    let settings = Settings::load(a.settings.as_ref().unwrap());
-    assert!(settings.light);
-    let named = settings.model.unwrap();
-    assert_eq!(named.file, file);
     assert_eq!(
-        (named.document_prefix.as_str(), named.query_prefix.as_str()),
-        ("search_document: ", "search_query: ")
+        settings(&at),
+        serde_json::json!({
+            "theme": "light",
+            "targets": [{"path": "/x", "pinned": true}],
+            "model": {
+                "file": file.to_str().unwrap(),
+                "document_prefix": "search_document: ",
+                "query_prefix": "search_query: ",
+            },
+        })
     );
+    assert!(!at.with_extension("json.tmp").exists());
 
     // an installation over it keeps the file, and asks no server
     *answer.lock().unwrap() = Answer::Missing;
@@ -163,12 +174,11 @@ fn a_model_that_is_on_the_disk() {
         let (env, a, _) = asked(top.path(), Model::File(file.clone()));
         let done = install::install(&env, &a, &mut |_| {}).unwrap();
         assert_eq!(done.notes, Vec::<String>::new());
-        let named = Settings::load(a.settings.as_ref().unwrap()).model.unwrap();
+        let named = &settings(a.settings.as_ref().unwrap())["model"];
         // the prefixes are known for the model of that name alone
-        assert_eq!(
-            (&named.file, named.document_prefix.as_str()),
-            (file, prefix)
-        );
+        assert_eq!(named["file"], file.to_str().unwrap());
+        assert_eq!(named["document_prefix"], prefix);
+        assert_eq!(named["query_prefix"], prefix.replace("document", "query"));
         // the file is the user's: it is nowhere in the manifest
         assert!(install::uninstall(&env, None).unwrap().is_empty());
         assert!(file.is_file());

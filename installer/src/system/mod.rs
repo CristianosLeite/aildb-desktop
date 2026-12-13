@@ -102,6 +102,28 @@ pub fn places(env: &Env, dir: Option<&Path>) -> Result<Places> {
     this::places(env, dir)
 }
 
+/// The file of the settings of the window, `aildb/gui.json` in the
+/// directory of the user's configuration, as `docs/desktop.md` has
+/// it; nothing where no such directory is known.
+pub fn settings(env: &Env) -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        env.path("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        env.path("HOME")
+            .map(|home| home.join("Library").join("Application Support"))
+    } else {
+        env.path("XDG_CONFIG_HOME")
+            .or_else(|| env.path("HOME").map(|home| home.join(".config")))
+    };
+    base.map(|base| base.join("aildb").join("gui.json"))
+}
+
+/// The programs that have the name of a command where the installer
+/// would put it, and are not of an installation in these places.
+pub fn in_the_way(env: &Env, places: &Places) -> Vec<PathBuf> {
+    this::in_the_way(env, places)
+}
+
 /// The links, lines and files that make the installed executables
 /// found, each an entry of the manifest. `notes` gets a line for what
 /// a person should know of it.

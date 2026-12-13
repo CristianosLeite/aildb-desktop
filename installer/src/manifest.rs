@@ -35,6 +35,10 @@ pub struct Manifest {
     pub version: String,
     /// The variant that was installed.
     pub variant: String,
+    /// The licences that were agreed to for it, by their names, and
+    /// when, in seconds since 1970.
+    pub agreed: Vec<String>,
+    pub agreed_at: u64,
     pub entries: Vec<Entry>,
 }
 
@@ -55,6 +59,8 @@ impl Manifest {
         Manifest {
             version: version.to_string(),
             variant: variant.to_string(),
+            agreed: Vec::new(),
+            agreed_at: 0,
             entries: Vec::new(),
         }
     }
@@ -93,6 +99,13 @@ impl Manifest {
         Ok(Manifest {
             version: v["version"].as_str().ok_or_else(not_one)?.to_string(),
             variant: v["variant"].as_str().ok_or_else(not_one)?.to_string(),
+            agreed: v["agreed"]["licences"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.as_str().map(str::to_string))
+                .collect(),
+            agreed_at: v["agreed"]["at"].as_u64().unwrap_or(0),
             entries,
         })
     }
@@ -114,7 +127,12 @@ impl Manifest {
                 }
             });
         }
-        let v = json!({"version": self.version, "variant": self.variant, "entries": entries});
+        let v = json!({
+            "version": self.version,
+            "variant": self.variant,
+            "agreed": {"at": self.agreed_at, "licences": self.agreed},
+            "entries": entries,
+        });
         let beside = path.with_extension("json.tmp");
         fs::write(&beside, format!("{v:#}\n"))
             .and_then(|()| fs::rename(&beside, path))

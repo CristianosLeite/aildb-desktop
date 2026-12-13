@@ -24,8 +24,11 @@ fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 const USAGE: &str = "\
-Usage: aildb-installer --silent [--variant NAME] [--payload FILE] [--dir DIRECTORY]
-                       [--no-path] [--no-shortcut] [--replace] [--no-model | --model FILE]
+Usage: aildb-installer [--uninstall]
+       aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
+                       [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
+                       [--no-model | --model FILE]
+       aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
        aildb-installer --version
@@ -50,6 +53,10 @@ fn the_version_and_the_usage() {
         &["install"],
         &["--silent", "--dir"],
         &["--silent", "--other"],
+        // the window is opened by no argument, and by the removal
+        // alone
+        &["--no-model"],
+        &["--uninstall", "--replace"],
     ] {
         assert_eq!(
             run(top.path(), args),
@@ -59,7 +66,7 @@ fn the_version_and_the_usage() {
     }
     // an executable of a test carries no payload
     assert_eq!(
-        run(top.path(), &["--silent"]),
+        run(top.path(), &["--silent", "--accept-licences"]),
         (
             Some(2),
             String::new(),
@@ -73,7 +80,10 @@ fn the_version_and_the_usage() {
         (Some(0), String::new(), String::new())
     );
     assert_eq!(
-        run(top.path(), &["--silent", "--variant", "cuda"]),
+        run(
+            top.path(),
+            &["--silent", "--accept-licences", "--variant", "cuda"]
+        ),
         (
             Some(2),
             String::new(),
@@ -97,6 +107,7 @@ fn installed_and_uninstalled_without_a_window() {
         &home,
         &[
             "--silent",
+            "--accept-licences",
             "--variant",
             "vulkan",
             "--payload",

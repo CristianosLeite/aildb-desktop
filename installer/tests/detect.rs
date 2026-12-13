@@ -88,8 +88,12 @@ fn a_payload_tried_where_it_is() {
     assert_eq!(found.len(), 2);
     assert_eq!(found[1].kind, "igpu");
     // what was unpacked for it is gone
-    let left = std::env::temp_dir().join(format!("aildb-installer-{}", std::process::id()));
-    assert!(!left.exists());
+    let ours = format!("aildb-installer-{}-", std::process::id());
+    let left = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .any(|e| e.file_name().to_string_lossy().starts_with(&ours));
+    assert!(!left);
 }
 
 #[test]
@@ -203,6 +207,7 @@ fn asked(top: &Path, variant: &str, aildb_of_it: &[u8], fallback: bool) -> (Env,
         model: None,
         settings: None,
         stop: Default::default(),
+        agreed: aildb_installer::licences::Agreed::ALL,
         fallback: fallback.then(|| kept(top, "cpu.tar.gz", &payload_of(&aildb(&[PROCESSOR])))),
     };
     (env, asked, home.join("aildb"))

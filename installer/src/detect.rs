@@ -7,6 +7,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use aildb::error::{Error, Result};
 use serde_json::Value as Json;
@@ -83,7 +84,13 @@ pub fn devices(aildb: &Path) -> std::result::Result<Vec<Device>, String> {
 /// The devices of a payload, which is unpacked into a directory of
 /// its own under the one of temporary files and taken away again.
 pub fn probe(payload: &Payload) -> Result<std::result::Result<Vec<Device>, String>> {
-    let dir = std::env::temp_dir().join(format!("aildb-installer-{}", std::process::id()));
+    // a directory for each call, also for two in one process
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "aildb-installer-{}-{}",
+        std::process::id(),
+        CALLS.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut manifest = Manifest::new("", "");
     let unpacked = manifest
         .directory(&dir)
@@ -215,7 +222,7 @@ impl Found {
                 variant: "cpu".to_string(),
                 works: true,
                 recommended: false,
-                said: "The processor alone".to_string(),
+                said: "It works on every machine".to_string(),
             });
         }
         let works = |name: &str| choices.iter().any(|c| c.variant == name && c.works);

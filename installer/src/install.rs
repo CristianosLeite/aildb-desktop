@@ -9,11 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use aildb::error::{Error, Result};
-use aildb_desktop::settings::{self, Settings};
+use serde_json::{Value as Json, json};
 
 use crate::VERSION;
 use crate::detect;
 use crate::fetch;
+use crate::licences::Agreed;
 use crate::manifest::Manifest;
 use crate::model::{self, Model};
 use crate::payload::Payload;
@@ -41,6 +42,9 @@ pub struct Asked {
     pub settings: Option<PathBuf>,
     /// Set, it ends the fetch of the model.
     pub stop: Arc<AtomicBool>,
+    /// The licences that were agreed to. Nothing is written while
+    /// one that this installation needs is not among them.
+    pub agreed: Agreed,
 }
 
 /// What an installation says while it runs.
@@ -76,6 +80,14 @@ pub const PROCESSOR: &str = "cpu";
 /// The model comes last, and an installation without it is whole: a
 /// model that cannot be fetched is a note.
 pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
+    let fetches = matches!(asked.model, Some(Model::Fetch(_)));
+    let missing = asked.agreed.missing(&asked.variant, fetches);
+    if !missing.is_empty() {
+        return Err(Error::Usage(format!(
+            "nothing is installed before these are agreed to: {}",
+            missing.join(", ")
+        )));
+    }
     let mut done = write(env, asked, said)?;
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
@@ -150,17 +162,42 @@ fn the_model(
             (file.clone(), prefixes)
         }
     };
-    if let Some(at) = &asked.settings {
-        let mut all = Settings::load(at);
-        all.model = Some(settings::Model {
-            file,
-            document_prefix: prefixes.0.to_string(),
-            query_prefix: prefixes.1.to_string(),
-        });
-        all.save(at)
-            .map_err(|e| Error::io(format!("cannot write {}", at.display()), e))?;
+    match &asked.settings {
+        Some(at) => name_the_model(at, &file, prefixes),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// The member `model` of the settings of the window, `gui.json`, as
+/// `docs/desktop.md` has it; what else the file has stays. It is
+/// written here, and not by the code of the window, so that what
+/// installs without a window has nothing of one in it:
+/// `tests/model.rs` has the window read it.
+fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> {
+    let file = file.to_str().ok_or_else(|| {
+        Error::invalid(format!(
+            "the path {} is not UTF-8 and cannot be kept in the settings",
+            file.display()
+        ))
+    })?;
+    let mut all = fs::read(at)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
+        .filter(Json::is_object)
+        .unwrap_or_else(|| json!({}));
+    all["model"] = json!({
+        "file": file,
+        "document_prefix": prefixes.0,
+        "query_prefix": prefixes.1,
+    });
+    let wrote = |e| Error::io(format!("cannot write {}", at.display()), e);
+    if let Some(dir) = at.parent() {
+        fs::create_dir_all(dir).map_err(wrote)?;
+    }
+    let beside = at.with_extension("json.tmp");
+    fs::write(&beside, format!("{all:#}\n"))
+        .and_then(|()| fs::rename(&beside, at))
+        .map_err(wrote)
 }
 
 fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
@@ -176,6 +213,17 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let at = places.files.join(Manifest::NAME);
     let mut notes = Vec::new();
     let mut manifest = Manifest::new(VERSION, &asked.variant);
+    let fetches = matches!(asked.model, Some(Model::Fetch(_)));
+    manifest.agreed = asked
+        .agreed
+        .needed(&asked.variant, fetches)
+        .into_iter()
+        .map(|(name, _)| name.to_string())
+        .collect();
+    manifest.agreed_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     if at.is_file() {
         said(Said::Part("Removing the installation that was there"));
         let (left, carried) = Manifest::load(&at)?.replace();

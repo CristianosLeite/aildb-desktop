@@ -46,4 +46,7 @@ jobs:
       - run: cargo test --features fake-embedder
       # the installer, which has no engine in it
       - run: cargo clippy -p aildb-installer --all-targets -- -D warnings
-      - run: cargo test -p aildb-installer
+      - run: cargo clippy -p aildb-installer --all-targets --no-default-features -- -D warnings
+      - run: cargo test -p aildb-installer --no-default-features
+      # and its window
+      - run: cargo test -p aildb-installer --test wizard --test window

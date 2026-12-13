@@ -8,10 +8,15 @@
 pub mod detect;
 pub mod fetch;
 pub mod install;
+pub mod licences;
 pub mod manifest;
 pub mod model;
 pub mod payload;
 pub mod system;
+#[cfg(feature = "window")]
+mod view;
+#[cfg(feature = "window")]
+pub mod wizard;
 
 /// The version of the installer, which is the one of what it installs.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,593 @@
+//! The window of the installer: its state, the messages that clicks
+//! and keys send, and what each does to the state. The steps are the
+//! welcome, the licences, the graphics card, the options, the
+//! installation and its end; an installation that is there can be
+//! taken away. What takes time is done on a thread of its own and
+//! comes back as a message: a test does that work itself, by the
+//! functions `look`, `perform` and `remove`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use aildb::error::{Error, Result};
+use aildb_desktop::theme;
+use iced::Task;
+use iced::futures::StreamExt;
+
+use crate::detect::{self, Choice, Found};
+use crate::fetch::{self, Remote};
+use crate::install::{self, Asked, Done, PROCESSOR, Said};
+use crate::licences::{self, Agreed, Licence};
+use crate::manifest::Manifest;
+use crate::model::Model;
+use crate::payload::Payload;
+use crate::system::{self, Env, Wanted};
+
+/// What the installer has to install and where it writes, which a
+/// test gives its own of.
+#[derive(Clone, Debug)]
+pub struct Setup {
+    pub env: Env,
+    /// The payloads of this executable, each by its variant.
+    pub payloads: Vec<(String, Payload)>,
+    /// The payload of CUDA of a release, where the build knows one.
+    pub cuda: Option<Remote>,
+    /// The model that is offered.
+    pub model: Remote,
+    /// The settings of the window.
+    pub settings: Option<PathBuf>,
+    /// This executable, which is kept as the uninstaller.
+    pub uninstaller: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Welcome,
+    Licences,
+    Card,
+    Options,
+    Installing,
+    Done,
+    Failed,
+    /// An installation is to be taken away.
+    Remove,
+    Removing,
+    Removed,
+}
+
+impl Step {
+    /// The steps of an installation that the top of the window names.
+    pub const NAMED: [(Step, &'static str); 5] = [
+        (Step::Welcome, "Welcome"),
+        (Step::Licences, "Licences"),
+        (Step::Card, "Graphics card"),
+        (Step::Options, "Options"),
+        (Step::Installing, "Install"),
+    ];
+}
+
+/// The model of an installation, as it is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chosen {
+    /// The one that is offered is fetched.
+    Fetch,
+    /// A file that is on the disk.
+    File,
+    /// None: the window asks for one.
+    Nothing,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Theme,
+    Back,
+    Next,
+    /// The licence whose text is shown, by its place in the list.
+    Shown(usize),
+    Agree(bool),
+    AgreeCuda(bool),
+    AgreeModel(bool),
+    /// The machine was looked at.
+    Found(std::result::Result<Found, String>),
+    Variant(String),
+    Dir(String),
+    PickDir,
+    Path(bool),
+    Shortcut(bool),
+    Replace(bool),
+    Model(Chosen),
+    ModelFile(String),
+    PickModel,
+    /// A file that has the payload of CUDA, in the place of a fetch.
+    PickCuda,
+    Said(Said),
+    Installed(std::result::Result<Done, String>),
+    /// The fetch that is running is ended.
+    Stop,
+    /// The window that was installed is started, and this one closed.
+    Open,
+    Close,
+    /// The installation that is there is taken away.
+    Remove,
+    Removed(std::result::Result<Vec<String>, String>),
+}
+
+pub struct Wizard {
+    pub setup: Setup,
+    pub step: Step,
+    pub light: bool,
+    /// The licences of the second step, and the one that is shown.
+    pub licences: Vec<Licence>,
+    pub shown: usize,
+    pub agreed: Agreed,
+    /// What was found of the machine, once it was looked at.
+    pub found: Option<std::result::Result<Found, String>>,
+    pub variant: String,
+    /// A file of the payload of CUDA that was chosen.
+    pub cuda_file: Option<PathBuf>,
+    pub dir: String,
+    pub wanted: Wanted,
+    pub model: Chosen,
+    pub model_file: String,
+    /// The part of the installation that is running, and how far a
+    /// fetch is.
+    pub part: &'static str,
+    pub fetched: Option<(u64, u64)>,
+    pub stop: Arc<AtomicBool>,
+    pub done: Option<Done>,
+    pub error: Option<String>,
+    /// What a removal could not take away.
+    pub left: Vec<String>,
+}
+
+fn said(e: Error) -> String {
+    e.to_string()
+}
+
+impl Wizard {
+    /// The window at its first step, or at the removal of the
+    /// installation that is there.
+    pub fn new(setup: Setup, remove: bool) -> Wizard {
+        let dir = system::places(&setup.env, None)
+            .map(|p| p.files.display().to_string())
+            .unwrap_or_default();
+        let mut licences = licences::own();
+        licences.extend(licences::third_party().iter().cloned());
+        Wizard {
+            step: if remove { Step::Remove } else { Step::Welcome },
+            light: false,
+            licences,
+            shown: 0,
+            agreed: Agreed::default(),
+            found: None,
+            variant: String::new(),
+            cuda_file: None,
+            dir,
+            wanted: Wanted {
+                path: true,
+                shortcut: true,
+                replace: false,
+            },
+            model: Chosen::Fetch,
+            model_file: String::new(),
+            part: "",
+            fetched: None,
+            stop: Arc::default(),
+            done: None,
+            error: None,
+            left: Vec::new(),
+            setup,
+        }
+    }
+
+    /// The variants the installer has or can fetch.
+    pub fn offered(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = self
+            .setup
+            .payloads
+            .iter()
+            .map(|(v, _)| v.as_str())
+            .collect();
+        if self.setup.cuda.is_some() || self.cuda_file.is_some() {
+            all.push("cuda");
+        }
+        all
+    }
+
+    fn payload(&self, variant: &str) -> Option<&Payload> {
+        self.setup
+            .payloads
+            .iter()
+            .find(|(v, _)| v == variant)
+            .map(|(_, payload)| payload)
+    }
+
+    /// The directory of the files as it is typed, or nothing for the
+    /// one of the system.
+    fn directory(&self) -> Option<PathBuf> {
+        let typed = PathBuf::from(self.dir.trim());
+        let usual = system::places(&self.setup.env, None).ok().map(|p| p.files);
+        (usual.as_ref() != Some(&typed)).then_some(typed)
+    }
+
+    /// The installation that is in the directory of the files.
+    pub fn installed(&self) -> Option<Manifest> {
+        let places = system::places(&self.setup.env, self.directory().as_deref()).ok()?;
+        Manifest::load(&places.files.join(Manifest::NAME)).ok()
+    }
+
+    /// The programs that have the name of a command already.
+    pub fn in_the_way(&self) -> Vec<PathBuf> {
+        if !self.wanted.path {
+            return Vec::new();
+        }
+        match system::places(&self.setup.env, self.directory().as_deref()) {
+            Ok(places) => system::in_the_way(&self.setup.env, &places),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// The variants as they are offered, once the machine was looked
+    /// at.
+    pub fn choices(&self) -> Vec<Choice> {
+        match &self.found {
+            Some(Ok(found)) => {
+                let mut found = found.clone();
+                found.offered = self.offered().iter().map(|v| v.to_string()).collect();
+                found.choices()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the installation that was made named a model to the
+    /// window.
+    pub fn model_is_there(&self) -> bool {
+        self.model != Chosen::Nothing
+            && self.done.as_ref().is_some_and(|done| {
+                !done
+                    .notes
+                    .iter()
+                    .any(|note| note.starts_with("the model was not installed"))
+            })
+    }
+
+    /// Whether the step that is shown lets the next one come.
+    pub fn can_next(&self) -> bool {
+        match self.step {
+            Step::Welcome => true,
+            Step::Licences => self.agreed.licences,
+            Step::Card => {
+                self.choices().iter().any(|c| c.variant == self.variant)
+                    && (self.variant != "cuda" || self.agreed.cuda)
+            }
+            Step::Options => {
+                !self.dir.trim().is_empty()
+                    && match self.model {
+                        Chosen::Fetch => self.agreed.model,
+                        Chosen::File => !self.model_file.trim().is_empty(),
+                        Chosen::Nothing => true,
+                    }
+            }
+            _ => false,
+        }
+    }
+
+    /// What the installation is asked, as the steps have it. The
+    /// payload of CUDA is the file that was chosen, and otherwise is
+    /// still to be fetched: `perform` does that.
+    pub fn asked(&self) -> Result<Asked> {
+        let payload = match (self.payload(&self.variant), &self.cuda_file) {
+            (Some(payload), _) => payload.clone(),
+            (None, Some(file)) if self.variant == "cuda" => Payload::File(file.clone()),
+            (None, _) if self.variant == "cuda" => match &self.setup.cuda {
+                Some(remote) => Payload::File(
+                    std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)),
+                ),
+                None => return Err(detect::unknown(&self.variant, &self.offered())),
+            },
+            (None, _) => return Err(detect::unknown(&self.variant, &self.offered())),
+        };
+        Ok(Asked {
+            variant: self.variant.clone(),
+            payload,
+            dir: self.directory(),
+            wanted: self.wanted,
+            uninstaller: self.setup.uninstaller.clone(),
+            fallback: self.payload(PROCESSOR).cloned(),
+            model: match self.model {
+                Chosen::Fetch => Some(Model::Fetch(self.setup.model.clone())),
+                Chosen::File => Some(Model::File(PathBuf::from(self.model_file.trim()))),
+                Chosen::Nothing => None,
+            },
+            settings: self.setup.settings.clone(),
+            stop: self.stop.clone(),
+            agreed: self.agreed,
+        })
+    }
+
+    /// The machine looked at, which takes the time of a command or
+    /// two.
+    pub fn look(&self) -> std::result::Result<Found, String> {
+        detect::look(&self.setup.env, &self.offered(), self.payload("vulkan")).map_err(said)
+    }
+
+    /// The work of an installation as the steps have it, which a
+    /// thread takes with it.
+    pub fn job(&self) -> Result<Job> {
+        let asked = self.asked()?;
+        let fetched =
+            self.variant == "cuda" && self.payload("cuda").is_none() && self.cuda_file.is_none();
+        let cuda = match (fetched, &self.setup.cuda, &asked.payload) {
+            (true, Some(remote), Payload::File(to)) => Some((remote.clone(), to.clone())),
+            _ => None,
+        };
+        Ok(Job {
+            env: self.setup.env.clone(),
+            asked,
+            cuda,
+        })
+    }
+
+    /// The installation made, on the thread that calls.
+    pub fn perform(&self, hears: &mut dyn FnMut(Said)) -> std::result::Result<Done, String> {
+        self.job().map_err(said)?.run(hears)
+    }
+
+    /// The installation of the directory taken away.
+    pub fn remove(&self) -> std::result::Result<Vec<String>, String> {
+        install::uninstall(&self.setup.env, self.directory().as_deref()).map_err(said)
+    }
+
+    fn start_looking(&mut self) -> Task<Message> {
+        if self.found.is_some() {
+            return Task::none();
+        }
+        let (env, offered, vulkan) = (
+            self.setup.env.clone(),
+            self.offered()
+                .iter()
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>(),
+            self.payload("vulkan").cloned(),
+        );
+        Task::perform(
+            async move {
+                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let offered: Vec<&str> = offered.iter().map(String::as_str).collect();
+                    let _ = tx.send(detect::look(&env, &offered, vulkan.as_ref()).map_err(said));
+                });
+                rx.await
+                    .unwrap_or_else(|_| Err("the machine could not be looked at".to_string()))
+            },
+            Message::Found,
+        )
+    }
+
+    fn start_installing(&mut self) -> Task<Message> {
+        self.step = Step::Installing;
+        self.part = "Starting";
+        self.fetched = None;
+        self.error = None;
+        self.stop = Arc::default();
+        let job = match self.job() {
+            Ok(job) => job,
+            Err(e) => return Task::done(Message::Installed(Err(said(e)))),
+        };
+        let run = async move {
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            std::thread::spawn(move || {
+                let during = tx.clone();
+                let done = job.run(&mut |s| {
+                    let _ = during.unbounded_send(Message::Said(s));
+                });
+                let _ = tx.unbounded_send(Message::Installed(done));
+            });
+            rx
+        };
+        Task::stream(iced::futures::stream::once(run).flatten())
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Theme => self.light = !self.light,
+            Message::Back => {
+                self.step = match self.step {
+                    Step::Licences => Step::Welcome,
+                    Step::Card => Step::Licences,
+                    Step::Options => Step::Card,
+                    Step::Failed => Step::Options,
+                    Step::Remove => Step::Welcome,
+                    step => step,
+                }
+            }
+            Message::Next => {
+                if !self.can_next() {
+                    return Task::none();
+                }
+                match self.step {
+                    Step::Welcome => self.step = Step::Licences,
+                    Step::Licences => {
+                        self.step = Step::Card;
+                        return self.start_looking();
+                    }
+                    Step::Card => self.step = Step::Options,
+                    Step::Options => return self.start_installing(),
+                    _ => {}
+                }
+            }
+            Message::Shown(at) => {
+                if at < self.licences.len() {
+                    self.shown = at;
+                }
+            }
+            Message::Agree(on) => self.agreed.licences = on,
+            Message::AgreeCuda(on) => self.agreed.cuda = on,
+            Message::AgreeModel(on) => self.agreed.model = on,
+            Message::Found(found) => {
+                self.found = Some(found);
+                // the variant that fits is the one that is chosen
+                // until another is
+                if self.variant.is_empty() {
+                    self.variant = self
+                        .choices()
+                        .into_iter()
+                        .find(|c| c.recommended)
+                        .map(|c| c.variant)
+                        .unwrap_or_default();
+                }
+            }
+            Message::Variant(variant) => {
+                if self
+                    .choices()
+                    .iter()
+                    .any(|c| c.variant == variant && c.works)
+                {
+                    self.variant = variant;
+                }
+            }
+            Message::Dir(text) => self.dir = text,
+            Message::PickDir => {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    self.dir = path.display().to_string();
+                }
+            }
+            Message::Path(on) => self.wanted.path = on,
+            Message::Shortcut(on) => self.wanted.shortcut = on,
+            Message::Replace(on) => self.wanted.replace = on,
+            Message::Model(chosen) => self.model = chosen,
+            Message::ModelFile(text) => self.model_file = text,
+            Message::PickModel => {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("GGUF model", &["gguf"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    self.model_file = path.display().to_string();
+                    self.model = Chosen::File;
+                }
+            }
+            Message::PickCuda => {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Payload", &["gz"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    self.cuda_file = Some(path);
+                }
+            }
+            Message::Said(Said::Part(part)) => {
+                self.part = part;
+                self.fetched = None;
+            }
+            Message::Said(Said::Fetched { done, of }) => self.fetched = Some((done, of)),
+            Message::Stop => self.stop.store(true, Ordering::Relaxed),
+            Message::Installed(done) => match done {
+                Ok(done) => {
+                    self.done = Some(done);
+                    self.step = Step::Done;
+                }
+                Err(why) => {
+                    self.error = Some(why);
+                    self.step = Step::Failed;
+                }
+            },
+            Message::Open => {
+                if let Some(done) = &self.done {
+                    let window = done.places.files.join(system::executable("aildb-desktop"));
+                    if let Err(e) = std::process::Command::new(&window).spawn() {
+                        self.error = Some(format!("{} does not start: {e}", window.display()));
+                        return Task::none();
+                    }
+                }
+                return iced::exit();
+            }
+            Message::Close => return iced::exit(),
+            Message::Remove => {
+                if self.step != Step::Remove {
+                    self.step = Step::Remove;
+                    return Task::none();
+                }
+                self.step = Step::Removing;
+                let (env, dir) = (self.setup.env.clone(), self.directory());
+                return Task::perform(
+                    async move {
+                        let (tx, rx) = iced::futures::channel::oneshot::channel();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(install::uninstall(&env, dir.as_deref()).map_err(said));
+                        });
+                        rx.await
+                            .unwrap_or_else(|_| Err("the removal did not end".to_string()))
+                    },
+                    Message::Removed,
+                );
+            }
+            Message::Removed(done) => {
+                match done {
+                    Ok(left) => self.left = left,
+                    Err(why) => self.error = Some(why),
+                }
+                self.step = Step::Removed;
+            }
+        }
+        Task::none()
+    }
+
+    pub fn theme(&self) -> iced::Theme {
+        theme::iced_theme(self.light)
+    }
+}
+
+/// The window opened; it returns when the window is closed.
+pub fn run(setup: Setup, remove: bool) -> Result<()> {
+    iced::application(
+        move || Wizard::new(setup.clone(), remove),
+        Wizard::update,
+        Wizard::view,
+    )
+    .title("Install aildb")
+    .theme(Wizard::theme)
+    .window_size((900.0, 720.0))
+    .run()
+    .map_err(|e| {
+        Error::io(
+            "cannot open the window",
+            std::io::Error::other(e.to_string()),
+        )
+    })
+}
+
+/// An installation that is to be made: what is asked of it, and the
+/// payload of CUDA where it is fetched first.
+#[derive(Clone, Debug)]
+pub struct Job {
+    env: Env,
+    asked: Asked,
+    cuda: Option<(Remote, PathBuf)>,
+}
+
+impl Job {
+    /// The payload of CUDA fetched where it is to be, then
+    /// everything `install` does. Nothing is fetched before the
+    /// licences are agreed to.
+    pub fn run(&self, hears: &mut dyn FnMut(Said)) -> std::result::Result<Done, String> {
+        if let Some((remote, to)) = &self.cuda {
+            let missing = self.asked.agreed.missing(&self.asked.variant, false);
+            if !missing.is_empty() {
+                return Err(format!(
+                    "nothing is fetched before these are agreed to: {}",
+                    missing.join(", ")
+                ));
+            }
+            hears(Said::Part("Fetching the variant of CUDA"));
+            let whole = fetch::fetch(remote, to, &self.asked.stop, &mut |done, of| {
+                hears(Said::Fetched { done, of })
+            })
+            .map_err(said)?;
+            if !whole {
+                return Err("the fetch of the variant of CUDA was stopped".to_string());
+            }
+        }
+        install::install(&self.env, &self.asked, hears).map_err(said)
+    }
+}
