@@ -257,7 +257,7 @@ fn an_installation_over_another_that_fails_puts_it_back() {
     }
     assert_eq!(fs::read(p("files/notes")).unwrap(), b"of a person");
 
-    let left = next.rollback();
+    let left = next.rollback().unwrap();
     assert!(left.is_empty(), "{left:?}");
     assert_eq!(common::tree(top.path()), before);
 
@@ -266,7 +266,7 @@ fn an_installation_over_another_that_fails_puts_it_back() {
     let mut first = Manifest::new("1", "cpu");
     assert!(first.file(&p("files/aildb"), b"x").is_err());
     assert_eq!(fs::read(p("files/aildb")).unwrap(), b"old");
-    assert!(first.rollback().is_empty());
+    assert!(first.rollback().unwrap().is_empty());
     assert_eq!(common::tree(top.path()), before);
 }
 
@@ -342,6 +342,65 @@ fn an_installation_over_another_that_was_ended() {
         other => panic!("{other:?}"),
     }
     assert_eq!(fs::read(Manifest::journal(&at)).unwrap(), b"of a person");
+}
+
+/// A file of the installation written over that cannot be put back
+/// is an error for as long as it cannot, and what says where it is
+/// kept stays until it is back.
+#[test]
+fn a_file_that_cannot_be_put_back_is_put_back_later() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let at = p("files/installed.json");
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
+    manifest.file(&p("files/aildb"), b"old").unwrap();
+    manifest.file(&p("files/other"), b"old too").unwrap();
+    manifest.save(&at).unwrap();
+    let before = common::tree(top.path());
+
+    let mut next = Manifest::new("2", "cpu");
+    next.over(&manifest, &at);
+    next.bind(&at);
+    next.add(Entry::File(at.clone())).unwrap();
+    next.file(&p("files/aildb"), b"new").unwrap();
+    next.file(&p("files/other"), b"new too").unwrap();
+    next.file(&p("files/more"), b"of the new one alone")
+        .unwrap();
+    // ended here, and then something that is not a file, and is not
+    // empty, has the name of an executable
+    drop(next);
+    fs::remove_file(p("files/aildb")).unwrap();
+    fs::create_dir(p("files/aildb")).unwrap();
+    fs::write(p("files/aildb/in the way"), b"").unwrap();
+
+    for _ in 0..2 {
+        match Manifest::open(&at) {
+            Err(Error::Io(text, _)) => {
+                assert!(text.contains("is not whole: cannot put"), "{text}");
+                assert!(text.contains("aildb back from"), "{text}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // what else there was to put back is back, and the file of
+        // the unfinished installation is still there with the copy
+        assert_eq!(fs::read(p("files/other")).unwrap(), b"old too");
+        assert!(!p("files/more").exists());
+        assert!(Manifest::journal(&at).is_file());
+        let kept: Vec<String> = names(&p("files"))
+            .into_iter()
+            .filter(|name| name.starts_with(".replaced-"))
+            .collect();
+        // the directory and the one copy in it
+        assert_eq!(kept.len(), 2, "{kept:?}");
+    }
+
+    // once nothing is in the way the installation is as it was
+    fs::remove_dir_all(p("files/aildb")).unwrap();
+    let (found, left) = Manifest::open(&at).unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(found, manifest);
+    assert_eq!(common::tree(top.path()), before);
 }
 
 /// The names that the installer takes for itself are ones that

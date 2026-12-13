@@ -351,6 +351,13 @@ leaves a manifest of what it wrote so far, which the next is
 written over and which the removal takes away. On Windows the entry
 of the installed programs may say the version that failed.
 
+A file of the other that cannot be put back, since something else
+has its name by now, is an error of the installation or the removal
+that tried, which then does nothing else: `installed.json.upgrade`
+and the directory of the files that were moved stay, and each start
+of the installer in that directory tries again, and fails in the
+same way, until the file is back.
+
 The names that the installer takes for a moment are ones that
 nothing has: the file that takes the name of the manifest, or of the
 settings of the window, is made as `<name>.<number>-<number>.tmp`

@@ -345,8 +345,7 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         manifest.publish(&at)
     };
     if let Err(e) = write() {
-        manifest.rollback();
-        return Err(e);
+        return Err(undone(&mut manifest, e));
     }
     // what the installation before it had and this one has not goes
     // now
@@ -356,6 +355,17 @@ fn write(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
         manifest,
         notes,
     })
+}
+
+/// What an installation that failed for `e` wrote is taken away, and
+/// the error is `e`; where a file of the installation that was there
+/// cannot be put back, the error says that as well.
+fn undone(manifest: &mut Manifest, e: Error) -> Error {
+    match manifest.rollback() {
+        Ok(_) => e,
+        Err(Error::Io(text, io)) => Error::Io(format!("{e}; and {text}"), io),
+        Err(other) => other,
+    }
 }
 
 /// The installation of a directory, or of where the system keeps one,

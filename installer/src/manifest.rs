@@ -262,7 +262,9 @@ impl Manifest {
     /// taken away and each file it wrote over is put back. One that
     /// was ended once it was whole, before what was left of the other
     /// was taken away, is finished. The lines are what could not be
-    /// undone.
+    /// undone. Where a file that was written over cannot be put
+    /// back it is an error, and the file beside the manifest stays,
+    /// so that the next start tries again.
     pub fn open(at: &Path) -> Result<(Manifest, Vec<String>)> {
         let mut left = Vec::new();
         let journal = Manifest::journal(at);
@@ -279,7 +281,7 @@ impl Manifest {
             if let Some(over) = &mut unfinished.over {
                 over.journal = Some(journal);
             }
-            left.extend(unfinished.rollback());
+            left.extend(unfinished.rollback()?);
         }
         let mut manifest = Manifest::read(at)?;
         if manifest.over.is_some() {
@@ -472,7 +474,14 @@ impl Manifest {
     /// last entry first, but what the installation it was written
     /// over wrote too, and each file of that one that was written
     /// over is put back. Without another installation it is `undo`.
-    pub fn rollback(&mut self) -> Vec<String> {
+    ///
+    /// The lines are what this installation wrote and could not be
+    /// taken away. A file of the other that cannot be put back is an
+    /// error: what says where each of them is kept, the file beside
+    /// the manifest and the directory of those files, then stays, and
+    /// whoever opens the manifest next puts them back, or fails as
+    /// this did. It can be done again: what is back already is left.
+    pub fn rollback(&mut self) -> Result<Vec<String>> {
         let over = self.over.take().unwrap_or_default();
         self.at = None;
         let mut left = Vec::new();
@@ -484,28 +493,34 @@ impl Manifest {
                 left.push(line);
             }
         }
+        let mut not_back = None;
         for (path, kept) in over.saved.iter().rev() {
             // one that was named and not yet moved is where it was
             if fs::symlink_metadata(kept).is_err() {
                 continue;
             }
             if let Err(e) = rename(kept, path) {
-                left.push(format!(
-                    "cannot put {} back from {}: {e}",
-                    path.display(),
-                    kept.display()
-                ));
+                not_back.get_or_insert((path, kept, e));
             }
         }
+        self.entries.clear();
+        if let Some((path, kept, e)) = not_back {
+            return Err(Error::io(
+                format!(
+                    "the installation that was there is not whole: cannot put {} back from {}",
+                    path.display(),
+                    kept.display()
+                ),
+                e,
+            ));
+        }
         if let Some(aside) = over.aside {
-            // it stays if a file could not be put back
             let _ = fs::remove_dir(aside);
         }
         if let Some(journal) = over.journal {
             let _ = fs::remove_file(journal);
         }
-        self.entries.clear();
-        left
+        Ok(left)
     }
 
     /// The manifest of a file, as an installation wrote it.
