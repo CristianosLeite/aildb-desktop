@@ -8,9 +8,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+// of the one test that only Linux runs
+#[cfg(target_os = "linux")]
 use aildb::error::Error;
 use aildb_installer::install::{self, Asked};
 use aildb_installer::licences::{self, Agreed};
+#[cfg(target_os = "linux")]
 use aildb_installer::manifest::Manifest;
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::Payload;
