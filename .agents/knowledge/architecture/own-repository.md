@@ -24,7 +24,7 @@ package, in a repository of its own, under the rules of aildb.
   window of aildb in AIL did: it loads the model for each search and
   shows progress only as text.
 - **Named by its address and its tag.** `Cargo.toml` has
-  `git = "https://github.com/CristianosLeite/aildb"` and
+  `git = "https://github.com/nighttware/aildb"` and
   `tag = "v0.3.0"` since 2026-12-13, when that tag was given, and
   `Cargo.lock` has the revision. On 2026-12-14 the tag named is
   `v0.3.1`, which reads a PDF file page by page and takes a file of

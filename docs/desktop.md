@@ -5,7 +5,7 @@ executable, which calls its library: it starts no other program and
 asks no server, and what it writes is what the commands of `aildb`
 write, the file of an index. The documents of aildb say what an
 index, a search, a filter and a model are
-(https://github.com/CristianosLeite/aildb, `docs/`). The window is
+(https://github.com/nighttware/aildb, `docs/`). The window is
 drawn by iced with a warm dark and light palette and vector icons
 rendered on iced's canvas.
 

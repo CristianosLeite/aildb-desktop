@@ -1,6 +1,6 @@
 # aildb-desktop
 
-The desktop client of [aildb](https://github.com/CristianosLeite/aildb),
+The desktop client of [aildb](https://github.com/nighttware/aildb),
 a local, file-based vector database in one portable file. It is a
 window in which a directory is indexed and searched in words, and the
 file of an index is built, checked, browsed and searched. The engine
@@ -27,7 +27,7 @@ installers of a release are built, [docs/TODO.md](docs/TODO.md) what is left to 
 
 The website of aildb, with the installers of a release and the
 documentation for a person who uses them, is https://aildb.org; its
-sources are [aildb-site](https://github.com/CristianosLeite/aildb-site).
+sources are [aildb-site](https://github.com/nighttware/aildb-site).
 
 aildb-desktop is distributed under the Apache License 2.0
 ([LICENSE](LICENSE)).
