@@ -1,6 +1,6 @@
 ---
 title: A program of its own
-last-verified: 2026-12-06
+last-verified: 2026-12-14
 sources: Cargo.toml, src/main.rs, src/work.rs, docs/desktop.md
 status: current
 ---
@@ -26,7 +26,12 @@ package, in a repository of its own, under the rules of aildb.
 - **Named by its address and its tag.** `Cargo.toml` has
   `git = "https://github.com/CristianosLeite/aildb"` and
   `tag = "v0.3.0"` since 2026-12-13, when that tag was given, and
-  `Cargo.lock` has the revision. From 2026-12-06 until then it was
+  `Cargo.lock` has the revision. On 2026-12-14 the tag named is
+  `v0.3.1`, which reads a PDF file page by page and takes a file of
+  any length; it is named before it is given, so the lock keeps the
+  revision of `v0.3.0` until `cargo update -p aildb` can fetch the
+  new one. The tests passed that day with the branch of that version
+  named in the place of the tag, at `6a45e76` of aildb. From 2026-12-06 until then it was
   `path = "../aildb"`, a checkout beside this repository, since a
   dependency by the address fails while the default branch has no
   `Cargo.toml`. aildb is in no registry, so it is not named by a
