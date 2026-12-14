@@ -714,8 +714,40 @@ the earlier run had not.
 No runner has a graphics card: that a variant for one computes on a
 card is known for Linux x86-64 alone, from the runs above.
 
-The payload was given as a file: no release has it, so the fetch of
-it from its address was not run but by `tests/wizard.rs`, against a
-server of the test. The installer was built without the text of the
-agreement of NVIDIA and says where it is read. The window of the
-installer was not opened, and neither was the window it installed.
+On 2026-12-13 the version 0.1.0 was released: the tag `v0.1.0`
+names the merge `644aa64`, and its release has the fourteen files
+of the run of `release` for that merge, the five installers and the
+payloads of CUDA for Linux and for Windows, each with the file of
+its SHA-256, which `sha256sum -c` found right for the seven after
+they were taken from the run. On the same day and machine the
+installer for Linux x86-64 of the release, with `--silent
+--accept-licences --variant cuda --no-model` and an empty home,
+fetched the payload of 1,027,231,291 bytes from the release and
+installed it in 1 min 8 s; the installed command said `aildb 0.3.0`
+and listed the GeForce RTX 3050 as `CUDA0`, and the removal left
+what the driver keeps (`.nv`) and nothing else. The payload for
+Windows was not fetched by its installer.
+
+On that day and machine the window of that installer was used by a
+person for the first time, on Linux: it found the card, took the
+variant of CUDA, fetched its payload from the release and the model
+from its address, and installed them in the usual place. What it
+left was looked at afterwards: `installed.json` with the variant
+`cuda` and the three agreements, the two links among the commands,
+the icon and the entry of the menu, the model of 84,106,624 bytes,
+`aildb --version` saying `aildb 0.3.0`, `aildb devices` listing the
+card as `CUDA0`, and the installed window running when the
+installer had closed. Before that the window refused twice, as it
+is to: an installer of another build, compiled for a payload with
+another SHA-256, did not take the file of the release, and a
+directory that held the files of aildb 0.1.2, which no installer
+had written, was left as it was. Nothing recorded which of its
+choices were made by a dialog of the system, and what was done in
+the window that was installed was not looked at.
+
+In the runs before that release the payload was given as a file,
+and the fetch of it from its address was run by `tests/wizard.rs`
+alone, against a server of the test. The installer was built
+without the text of the agreement of NVIDIA and says where it is
+read. In those runs the window of the installer was not opened, and
+neither was the window it installed.

@@ -11,7 +11,7 @@ in `docs/TODO.md`.
 - [ ] 2026-12-13 — AI-harness layout with conversational query feed, collapsible sidebar, warm terracotta dark/light palette, and canvas vector icons ([page](../architecture/window.md))
 - [ ] 2026-12-13 — The installer as a package of this workspace, for the user alone, with variants compiled beforehand and a removal by its manifest ([page](../architecture/installer.md))
 - [ ] 2026-12-13 — The variant chosen by running `aildb devices` of a payload, in the order metal, cuda, vulkan, cpu; a Mac of Intel gets the variant of the processor ([page](../architecture/installer.md))
-- [ ] 2026-12-13 — The variant of CUDA fetched from a release of this repository, whose address is compiled in; no release has it yet ([page](../architecture/installer.md))
+- [ ] 2026-12-13 — The variant of CUDA fetched from a release of this repository, whose address is compiled in; the release `v0.1.0` has it, and the installer for Linux fetched it from there ([page](../architecture/installer.md))
 - [ ] 2026-12-13 — The text shown for the libraries of NVIDIA, and the conditions of its agreement for distributing them ([page](../architecture/installer.md))
 - [ ] 2026-12-13 — The model that is fetched: nomic-embed-text v1.5 of 4 bits, pinned by revision and SHA-256, with its prefixes as the defaults of `gui.json` ([page](../architecture/installer.md))
 - [ ] 2026-12-13 — The MCP server added only for a directory that is named, by `claude mcp add --scope user` and `codex mcp add` ([page](../architecture/installer.md))
