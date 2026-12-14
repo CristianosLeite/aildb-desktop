@@ -1,6 +1,6 @@
 [package]
 name = "aildb-desktop"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.90"
 description = "The desktop client of aildb, a local vector database in one file"
@@ -20,7 +20,7 @@ name = "aildb-desktop"
 path = "src/main.rs"
 
 [dependencies]
-aildb = { git = "https://github.com/CristianosLeite/aildb", tag = "v0.3.0", default-features = false }
+aildb = { git = "https://github.com/CristianosLeite/aildb", tag = "v0.3.1", default-features = false }
 iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas"] }
 rfd = "0.17.2"
 serde_json = { version = "1.0.156", features = ["preserve_order"] }

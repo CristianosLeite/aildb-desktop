@@ -44,3 +44,6 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 - [ ] The MCP server added to a client that runs on Windows for an
   executable of Linux, through `wsl.exe`, which `docs/mcp.md` of
   aildb has by hand.
+- [ ] The release of 0.1.1, with the engine 0.3.1: the tag on the
+  merge into `main`, the five installers and the two payloads of
+  CUDA of the workflow.
