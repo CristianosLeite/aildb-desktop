@@ -145,7 +145,7 @@ for variant in $VARIANTS; do
 	if [ "$variant" = cuda ]; then
 		(cd "$out" && tar -czf - -- *) >"$top/$dist/$cuda_name"
 		sum "$dist/$cuda_name"
-		cuda_url=${RELEASE_URL-https://github.com/CristianosLeite/aildb-desktop/releases/download/v$version}/$cuda_name
+		cuda_url=${RELEASE_URL-https://github.com/nighttware/aildb-desktop/releases/download/v$version}/$cuda_name
 		cuda_sha256=$(cut -d ' ' -f 1 "$dist/$cuda_name.sha256")
 		cuda_bytes=$(wc -c < "$dist/$cuda_name" | tr -d ' ')
 		if [ -n "${CUDA_LICENCE-}" ]; then

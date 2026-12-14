@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.90"
 description = "The installer of aildb and of its desktop client"
 license = "Apache-2.0"
-repository = "https://github.com/CristianosLeite/aildb-desktop"
+repository = "https://github.com/nighttware/aildb-desktop"
 
 [lib]
 name = "aildb_installer"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 # the error and the exit statuses of aildb; no embedding engine is in
 # the installer
-aildb = { git = "https://github.com/CristianosLeite/aildb", tag = "v0.3.1", default-features = false }
+aildb = { git = "https://github.com/nighttware/aildb", tag = "v0.3.1", default-features = false }
 # the palette, the styles and the icons of the window, for the one
 # of the installer; nothing that installs without a window names it
 aildb-desktop = { path = "..", default-features = false, optional = true }

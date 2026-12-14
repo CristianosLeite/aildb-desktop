@@ -52,7 +52,7 @@ pub fn own() -> Vec<Licence> {
         Licence {
             of: "aildb, aildb-desktop and this installer".to_string(),
             licence: "Apache-2.0".to_string(),
-            source: "https://github.com/CristianosLeite/aildb".to_string(),
+            source: "https://github.com/nighttware/aildb".to_string(),
             texts: vec![("LICENSE", APACHE)],
         },
         Licence {
