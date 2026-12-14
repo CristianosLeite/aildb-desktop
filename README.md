@@ -25,5 +25,9 @@ needs, [docs/install.md](docs/install.md) the installer and how the
 installers of a release are built, [docs/TODO.md](docs/TODO.md) what is left to do, and
 [AGENTS.md](AGENTS.md) says how the repository is worked on.
 
+The website of aildb, with the installers of a release and the
+documentation for a person who uses them, is https://aildb.org; its
+sources are [aildb-site](https://github.com/CristianosLeite/aildb-site).
+
 aildb-desktop is distributed under the Apache License 2.0
 ([LICENSE](LICENSE)).
