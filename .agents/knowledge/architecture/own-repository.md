@@ -28,10 +28,8 @@ package, in a repository of its own, under the rules of aildb.
   `tag = "v0.3.0"` since 2026-12-13, when that tag was given, and
   `Cargo.lock` has the revision. On 2026-12-14 the tag named is
   `v0.3.1`, which reads a PDF file page by page and takes a file of
-  any length; it is named before it is given, so the lock keeps the
-  revision of `v0.3.0` until `cargo update -p aildb` can fetch the
-  new one. The tests passed that day with the branch of that version
-  named in the place of the tag, at `6a45e76` of aildb. From 2026-12-06 until then it was
+  any length; the tag was given that day and the lock has its
+  revision, `38814ca`, with which `make test` passed. From 2026-12-06 until then it was
   `path = "../aildb"`, a checkout beside this repository, since a
   dependency by the address fails while the default branch has no
   `Cargo.toml`. aildb is in no registry, so it is not named by a

@@ -44,3 +44,7 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `release` built for that merge, each with its SHA-256. The
   installer for Linux x86-64 of the release fetched the variant of
   CUDA from it ([install.md](install.md)).
+- [x] The engine at its tag `v0.3.1` (2026-12-14): `Cargo.toml`
+  names the tag and `Cargo.lock` has its revision, `38814ca`. The
+  engine reads a PDF file page by page and takes a file of any
+  length. `make test` passed with it on Linux x86-64.
