@@ -728,8 +728,26 @@ and listed the GeForce RTX 3050 as `CUDA0`, and the removal left
 what the driver keeps (`.nv`) and nothing else. The payload for
 Windows was not fetched by its installer.
 
+On that day and machine the window of that installer was used by a
+person for the first time, on Linux: it found the card, took the
+variant of CUDA, fetched its payload from the release and the model
+from its address, and installed them in the usual place. What it
+left was looked at afterwards: `installed.json` with the variant
+`cuda` and the three agreements, the two links among the commands,
+the icon and the entry of the menu, the model of 84,106,624 bytes,
+`aildb --version` saying `aildb 0.3.0`, `aildb devices` listing the
+card as `CUDA0`, and the installed window running when the
+installer had closed. Before that the window refused twice, as it
+is to: an installer of another build, compiled for a payload with
+another SHA-256, did not take the file of the release, and a
+directory that held the files of aildb 0.1.2, which no installer
+had written, was left as it was. Nothing recorded which of its
+choices were made by a dialog of the system, and what was done in
+the window that was installed was not looked at.
+
 In the runs before that release the payload was given as a file,
 and the fetch of it from its address was run by `tests/wizard.rs`
-alone, against a server of the test. The installer was built without the text of the
-agreement of NVIDIA and says where it is read. The window of the
-installer was not opened, and neither was the window it installed.
+alone, against a server of the test. The installer was built
+without the text of the agreement of NVIDIA and says where it is
+read. In those runs the window of the installer was not opened, and
+neither was the window it installed.

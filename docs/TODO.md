@@ -30,8 +30,10 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   ([install.md](install.md)), and nothing looked at the entry of
   the registry, the shortcut of the Start menu, the bundle among
   the applications, or the window of the installer on either.
-- [ ] The window of the installer used by a person on Linux: the
-  dialogs of the system and the button that starts the window.
+- [ ] The dialogs of the system in the window of the installer on
+  Linux, for a directory and for a file of a payload or of a model:
+  a person installed with the window on 2026-12-13
+  ([install.md](install.md)), and nothing says they were used.
 - [ ] The installers signed, and the one of macOS notarized, with
   the certificates of the owner: until then Windows and macOS warn
   of them. The bundle of macOS has no icon.
