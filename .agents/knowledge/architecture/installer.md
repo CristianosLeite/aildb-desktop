@@ -122,8 +122,10 @@ follows was chosen on 2026-12-13 and waits for review.
   and the linker of Visual Studio named, before the `link` of the
   shell.
 - The variant of CUDA was built on Linux x86-64 on 2026-12-13 and
-  computed on a card of NVIDIA, installed from its file; the fetch
-  of it from a release was not run, since there is none.
+  computed on a card of NVIDIA, installed from its file, and on the same
+  day from the release `v0.1.0`, which the installer of that
+  release fetched it from. The payload for Windows was not fetched
+  by its installer.
 - Which text NVIDIA asks to be shown for its libraries. Its
   agreement lists `cudart`, `cublas` and `cublasLt` among the files
   that may be distributed with an application (Attachment A, read on

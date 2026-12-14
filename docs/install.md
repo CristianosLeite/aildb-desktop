@@ -714,8 +714,22 @@ the earlier run had not.
 No runner has a graphics card: that a variant for one computes on a
 card is known for Linux x86-64 alone, from the runs above.
 
-The payload was given as a file: no release has it, so the fetch of
-it from its address was not run but by `tests/wizard.rs`, against a
-server of the test. The installer was built without the text of the
+On 2026-12-13 the version 0.1.0 was released: the tag `v0.1.0`
+names the merge `644aa64`, and its release has the fourteen files
+of the run of `release` for that merge, the five installers and the
+payloads of CUDA for Linux and for Windows, each with the file of
+its SHA-256, which `sha256sum -c` found right for the seven after
+they were taken from the run. On the same day and machine the
+installer for Linux x86-64 of the release, with `--silent
+--accept-licences --variant cuda --no-model` and an empty home,
+fetched the payload of 1,027,231,291 bytes from the release and
+installed it in 1 min 8 s; the installed command said `aildb 0.3.0`
+and listed the GeForce RTX 3050 as `CUDA0`, and the removal left
+what the driver keeps (`.nv`) and nothing else. The payload for
+Windows was not fetched by its installer.
+
+In the runs before that release the payload was given as a file,
+and the fetch of it from its address was run by `tests/wizard.rs`
+alone, against a server of the test. The installer was built without the text of the
 agreement of NVIDIA and says where it is read. The window of the
 installer was not opened, and neither was the window it installed.

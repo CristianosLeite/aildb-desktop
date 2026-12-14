@@ -30,16 +30,13 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   ([install.md](install.md)), and nothing looked at the entry of
   the registry, the shortcut of the Start menu, the bundle among
   the applications, or the window of the installer on either.
-- [ ] The fetch of the variant of CUDA from a release: no release
-  of this repository has the payload yet.
 - [ ] The window of the installer used by a person on Linux: the
   dialogs of the system and the button that starts the window.
 - [ ] The installers signed, and the one of macOS notarized, with
   the certificates of the owner: until then Windows and macOS warn
   of them. The bundle of macOS has no icon.
-- [ ] The payload of CUDA attached to a release under the name the
-  installer fetches it by, and the file of the agreement of NVIDIA
-  given to the build (`CUDA_LICENCE`).
+- [ ] The file of the agreement of NVIDIA given to the build
+  (`CUDA_LICENCE`).
 - [ ] An installation over one whose window is open: on Windows the
   executable that runs cannot be written.
 - [ ] The MCP server added to a client that runs on Windows for an

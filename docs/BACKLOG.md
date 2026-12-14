@@ -38,3 +38,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `Cargo.toml` names aildb as `git` and `tag = "v0.3.0"`, and
   `Cargo.lock` has its revision; no checkout of aildb is beside this
   repository for a build, for `make dist` or for the workflows.
+- [x] The version 0.1.0 released (2026-12-13): the tag `v0.1.0`
+  names the merge `644aa64`, and its release has the five
+  installers and the two payloads of CUDA that the workflow
+  `release` built for that merge, each with its SHA-256. The
+  installer for Linux x86-64 of the release fetched the variant of
+  CUDA from it ([install.md](install.md)).
