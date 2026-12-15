@@ -181,8 +181,9 @@ window or named with `--variant`, and the processor is taken, with
 the model of the processor. The line of such a variant says after
 the name of each such card, and of no other, that it has less than
 4 GiB of memory, as `A small card (less than 4 GiB of memory), A
-part of the processor`, and not what is taken, which the mark of a
-variant says: beside a card of NVIDIA of 2 GiB, a card of
+part of the processor`, also where another card has the variant
+taken, as `A small card (less than 4 GiB of memory), A card`, and
+not what is taken, which the mark of a variant says: beside a card of NVIDIA of 2 GiB, a card of
 4 GiB that Vulkan lists has `vulkan` taken. The model that is fetched for a card is a file of
 639150592 bytes, and a person reported on 2026-12-15 that the
 variant of Vulkan did not run a model on a notebook with a GeForce

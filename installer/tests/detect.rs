@@ -283,7 +283,8 @@ fn a_card_of_little_memory_is_offered_and_not_taken() {
     assert!(detect::enough(detect::CARD_MEMORY));
     assert_eq!(detect::CARD_MEMORY, 4294967296);
     // a small card beside one that is large enough: the large one is
-    // what the variant is taken for
+    // what the variant is taken for, and the small one alone is said
+    // to be small
     assert_eq!(
         taken(
             &all,
@@ -300,7 +301,26 @@ fn a_card_of_little_memory_is_offered_and_not_taken() {
     .choices()
     .remove(0)
     .said;
-    assert_eq!(said, "A small card, A card");
+    assert_eq!(said, format!("A small card ({SAID}), A card"));
+    // the same of two cards that Vulkan lists, and beside a card
+    // that does not say its memory
+    let second = r#"{"name":"Vulkan1","kind":"gpu","backend":"Vulkan","description":"A card","memory":4294967296,"memory_free":0}"#;
+    let silent = r#"{"name":"Vulkan1","kind":"gpu","backend":"Vulkan","description":"A silent card","memory":0,"memory_free":0}"#;
+    let two = found(&all, Some(&[PROCESSOR, SMALL, second]), &[]);
+    assert_eq!(two.recommended().as_deref(), Some("vulkan"));
+    assert_eq!(
+        two.choices()[1].said,
+        format!("A small card ({SAID}), A card")
+    );
+    let two = found(
+        &all,
+        Some(&[PROCESSOR, SMALL, silent]),
+        &[("A small card", 2 << 30), ("A silent card", 0)],
+    );
+    assert_eq!(two.recommended().as_deref(), Some("cuda"));
+    let said: Vec<String> = two.choices().into_iter().take(2).map(|c| c.said).collect();
+    let line = format!("A small card ({SAID}), A silent card");
+    assert_eq!(said, [line.clone(), line]);
     // a small card of NVIDIA and a large one of another maker: the
     // line of CUDA says the memory of its card and not what is
     // taken, which is Vulkan and has its mark

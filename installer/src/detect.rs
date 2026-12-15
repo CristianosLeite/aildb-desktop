@@ -235,21 +235,21 @@ impl Found {
         // whether a card of NVIDIA has the memory CUDA is taken for
         let large = self.nvidia.iter().any(|c| enough(c.memory));
         if offered("cuda") {
-            let names = || {
-                let names: Vec<&str> = self.nvidia.iter().map(|c| c.name.as_str()).collect();
-                names.join(", ")
-            };
             choices.push(Choice {
                 variant: "cuda".to_string(),
                 works: !self.nvidia.is_empty(),
                 recommended: false,
                 said: match self.nvidia.as_slice() {
                     [] => "No card of NVIDIA was found".to_string(),
-                    _ if large => names(),
-                    // none has the memory: each is said to be small
+                    // each card that has not the memory is said to
+                    // be small, also beside one that CUDA is taken
+                    // for
                     cards => cards
                         .iter()
-                        .map(|c| small(&c.name))
+                        .map(|c| match enough(c.memory) {
+                            true => c.name.clone(),
+                            false => small(&c.name),
+                        })
                         .collect::<Vec<_>>()
                         .join(", "),
                 },
@@ -261,13 +261,14 @@ impl Found {
                 Some(Ok(devices)) => {
                     let cards: Vec<&Device> = devices.iter().filter(|d| d.is_card()).collect();
                     own = cards.iter().any(|d| d.kind == "gpu" && enough(d.memory));
-                    // where no card of its own has the memory, each
-                    // of them is said to be small, and not a card
-                    // that is a part of the processor beside it,
-                    // which is not taken whatever its memory
+                    // each card of its own that has not the memory is
+                    // said to be small, also beside one that Vulkan
+                    // is taken for, and not a card that is a part of
+                    // the processor, which is not taken whatever its
+                    // memory
                     let names = cards
                         .iter()
-                        .map(|d| match !own && d.kind == "gpu" {
+                        .map(|d| match d.kind == "gpu" && !enough(d.memory) {
                             true => small(&d.description),
                             false => d.description.clone(),
                         })

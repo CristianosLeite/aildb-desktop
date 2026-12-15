@@ -62,7 +62,9 @@ follows was chosen on 2026-12-13 and waits for review.
   Vulkan lists; the mark of a variant says what is taken. It is
   said after the name of each small card, in brackets: said once
   after all the names, it was also of a part of the processor that
-  Vulkan lists beside the card, whatever its memory.
+  Vulkan lists beside the card, whatever its memory. A small card
+  is said to be small also beside a card that the variant is taken
+  for: left out there, nothing said that it is below the limit.
 - **The variants of the processor, of Vulkan and of Metal are in
   the installer; the one of CUDA is fetched.** Its executables have
   the libraries of CUDA in them and are hundreds of megabytes each.
