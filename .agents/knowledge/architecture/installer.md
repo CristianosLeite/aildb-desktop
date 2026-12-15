@@ -53,7 +53,10 @@ follows was chosen on 2026-12-13 and waits for review.
   (`docs/TODO.md`). A card that says no memory (0) and the variant
   of Metal are taken as before. Rejected: refusing the variant for
   such a card, since a smaller model that a person names may fit it.
-  Waits for review.
+  Waits for review. A line of `nvidia-smi` is a card only where it is
+  a name, a comma and a memory that is a number or `[N/A]`: a line
+  without a comma was a card that says no memory, so a warning of
+  the driver before the answer had CUDA taken for a card of 2 GiB.
 - **The variants of the processor, of Vulkan and of Metal are in
   the installer; the one of CUDA is fetched.** Its executables have
   the libraries of CUDA in them and are hundreds of megabytes each.

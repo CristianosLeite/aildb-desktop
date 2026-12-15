@@ -117,4 +117,6 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   with a line that says so, can be chosen or named with
   `--variant`, and the processor is taken with its model. A person
   reported that the variant of Vulkan ran no model on a notebook
-  with a GeForce MX110 (`docs/install.md`).
+  with a GeForce MX110 (`docs/install.md`). A line of `nvidia-smi`
+  that is no name and memory, as a warning of the driver, is of no
+  card.

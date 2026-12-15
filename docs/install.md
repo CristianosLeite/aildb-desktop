@@ -162,7 +162,9 @@ finds which fits:
   with its driver, which is asked for the name and the memory of
   each card (`--query-gpu=name,memory.total
   --format=csv,noheader,nounits`). With one, the variant of CUDA
-  works.
+  works. A line of its answer is a card where it is a name, a comma
+  and a memory that is a number or `[N/A]`; any other line, as a
+  warning that the driver prints before its answer, is of no card.
 
 What is taken without a choice is `metal` where the installer has
 it, then `cuda` for a card of NVIDIA, then `vulkan` for a card of
@@ -645,7 +647,8 @@ a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after
 the removal with what it was; `detect.rs` has scripts in the place of
 `aildb` and `nvidia-smi` say what a machine has, also a card of
-2 GiB, for which the processor is taken, and
+2 GiB, for which the processor is taken, one beside a larger card
+of another maker, and a warning of the driver before its answer, and
 `detect_fallback.rs` installs a variant for a card that lists none;
 `fetch.rs` fetches from a server
 of the test, whole, after a connection that was cut, after a fetch

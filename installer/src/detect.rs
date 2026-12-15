@@ -145,20 +145,28 @@ pub fn nvidia(env: &Env) -> Vec<Card> {
     // NVIDIA GeForce RTX 3050 Laptop GPU, 4096
     String::from_utf8_lossy(&ran.stdout)
         .lines()
-        .filter_map(|line| {
-            // the memory is the last value, in MiB; a name has no
-            // comma of its own, and one that had is kept whole
-            let (name, memory) = match line.rsplit_once(',') {
-                Some((name, memory)) => (name, memory.trim().parse::<u64>().unwrap_or(0)),
-                None => (line, 0),
-            };
-            let name = name.trim();
-            (!name.is_empty()).then(|| Card {
-                name: name.to_string(),
-                memory: memory.saturating_mul(1 << 20),
-            })
-        })
+        .filter_map(card)
         .collect()
+}
+
+/// The card that a line of `nvidia-smi` is of: its name, a comma and
+/// its memory in MiB, which is a number, or `[N/A]` where the driver
+/// does not say it. The memory is the last value: a name has no
+/// comma of its own, and one that had is kept whole. Any other line
+/// is of no card, as a warning that the driver prints before its
+/// answer: taken for a card that says no memory, it would be one that
+/// a variant is taken for.
+fn card(line: &str) -> Option<Card> {
+    let (name, memory) = line.rsplit_once(',')?;
+    let name = name.trim();
+    let memory = match memory.trim() {
+        "[N/A]" => 0,
+        mebibytes => mebibytes.parse::<u64>().ok()?,
+    };
+    (!name.is_empty()).then(|| Card {
+        name: name.to_string(),
+        memory: memory.saturating_mul(1 << 20),
+    })
 }
 
 /// What was found of the machine.

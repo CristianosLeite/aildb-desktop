@@ -125,6 +125,33 @@ fn the_cards_of_nvidia() {
             card("A card that says no memory", 0),
         ]
     );
+    // a line that is no name and memory is of no card: a warning
+    // before the answer is not a card that says no memory, which a
+    // variant would be taken for
+    script(
+        &top.path().join("nvidia-smi"),
+        b"#!/bin/sh\n\
+          echo 'Warning: driver message'\n\
+          echo 'NVIDIA GeForce MX110, 2048'\n\
+          echo 'A card, much'\n\
+          echo ', 4096'\n\
+          echo\n",
+    );
+    let cards = detect::nvidia(&env);
+    assert_eq!(cards, [card("NVIDIA GeForce MX110", 2 << 30)]);
+    let all = ["cpu", "cuda"];
+    let found = Found {
+        offered: all.iter().map(|v| v.to_string()).collect(),
+        vulkan: None,
+        nvidia: cards,
+    };
+    assert_eq!(found.recommended().as_deref(), Some("cpu"));
+    // and a warning alone is no card at all
+    script(
+        &top.path().join("nvidia-smi"),
+        b"#!/bin/sh\necho 'Warning: driver message'\n",
+    );
+    assert_eq!(detect::nvidia(&env), Vec::<Card>::new());
     // a driver that does not answer has no card to give
     script(
         &top.path().join("nvidia-smi"),
