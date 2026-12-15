@@ -55,11 +55,16 @@ pub struct Card {
     pub memory: u64,
 }
 
-/// What a line says of the cards that are too small, after their
-/// names: their memory alone. Which variant is taken is said by its
+/// What a line says of a card that is too small, after its name
+/// and of that card alone: its memory. Which variant is taken is said by its
 /// mark, and is not always the processor: a small card of NVIDIA
 /// can be beside a large one that Vulkan lists.
 const SMALL: &str = "less than 4 GiB of memory";
+
+/// A card that is too small as a line names it.
+fn small(name: &str) -> String {
+    format!("{name} ({SMALL})")
+}
 
 /// A command run to its end, with what it printed. A file that was
 /// just written can still be open for writing in a process that
@@ -241,7 +246,12 @@ impl Found {
                 said: match self.nvidia.as_slice() {
                     [] => "No card of NVIDIA was found".to_string(),
                     _ if large => names(),
-                    _ => format!("{}: {SMALL}", names()),
+                    // none has the memory: each is said to be small
+                    cards => cards
+                        .iter()
+                        .map(|c| small(&c.name))
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 },
             });
         }
@@ -251,16 +261,20 @@ impl Found {
                 Some(Ok(devices)) => {
                     let cards: Vec<&Device> = devices.iter().filter(|d| d.is_card()).collect();
                     own = cards.iter().any(|d| d.kind == "gpu" && enough(d.memory));
-                    // a card of its own, and none of the memory
-                    let small = !own && cards.iter().any(|d| d.kind == "gpu");
+                    // where no card of its own has the memory, each
+                    // of them is said to be small, and not a card
+                    // that is a part of the processor beside it,
+                    // which is not taken whatever its memory
                     let names = cards
                         .iter()
-                        .map(|d| d.description.as_str())
+                        .map(|d| match !own && d.kind == "gpu" {
+                            true => small(&d.description),
+                            false => d.description.clone(),
+                        })
                         .collect::<Vec<_>>()
                         .join(", ");
                     match cards.as_slice() {
                         [] => (false, "Vulkan lists no graphics card".to_string()),
-                        _ if small => (true, format!("{names}: {SMALL}")),
                         _ => (true, names),
                     }
                 }

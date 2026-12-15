@@ -268,8 +268,8 @@ fn a_card_of_little_memory_is_offered_and_not_taken() {
     assert_eq!(
         said,
         [
-            format!("A small card: {SAID}"),
-            format!("A small card: {SAID}"),
+            format!("A small card ({SAID})"),
+            format!("A small card ({SAID})"),
             "It works on every machine".to_string()
         ]
     );
@@ -318,12 +318,28 @@ fn a_card_of_little_memory_is_offered_and_not_taken() {
     assert_eq!(
         said,
         [
-            line("cuda", false, "A small card: less than 4 GiB of memory"),
+            line("cuda", false, "A small card (less than 4 GiB of memory)"),
             line("vulkan", true, "A card"),
             line("cpu", false, "It works on every machine"),
         ]
     );
     assert!(said.iter().all(|(_, _, said)| !said.contains("is taken")));
+    // a small card beside a part of the processor of more memory:
+    // the line says of the small card alone that it is small, and
+    // the processor is taken
+    let part = r#"{"name":"Vulkan1","kind":"igpu","backend":"Vulkan","description":"A part of the processor","memory":8589934592,"memory_free":0}"#;
+    let pair = found(&all, Some(&[PROCESSOR, SMALL, part]), &[]);
+    assert_eq!(pair.recommended().as_deref(), Some("cpu"));
+    assert_eq!(
+        pair.choices()[1].said,
+        format!("A small card ({SAID}), A part of the processor")
+    );
+    // and two small cards of NVIDIA, each
+    let said = found(&["cuda"], None, &[("One", 2 << 30), ("Other", 1 << 30)])
+        .choices()
+        .remove(0)
+        .said;
+    assert_eq!(said, format!("One ({SAID}), Other ({SAID})"));
     // a card that does not say its memory is taken as before
     assert_eq!(
         taken(&all, None, &[("A card", 0)]),

@@ -178,9 +178,11 @@ driver of NVIDIA says it for `cuda` and as `aildb devices` says it
 for `vulkan`. A card of less is as one that is a part of the
 processor: its variants work, are offered and can be chosen in the
 window or named with `--variant`, and the processor is taken, with
-the model of the processor. The line of such a variant says that the
-card has less than 4 GiB of memory and not what is taken, which the
-mark of a variant says: beside a card of NVIDIA of 2 GiB, a card of
+the model of the processor. The line of such a variant says after
+the name of each such card, and of no other, that it has less than
+4 GiB of memory, as `A small card (less than 4 GiB of memory), A
+part of the processor`, and not what is taken, which the mark of a
+variant says: beside a card of NVIDIA of 2 GiB, a card of
 4 GiB that Vulkan lists has `vulkan` taken. The model that is fetched for a card is a file of
 639150592 bytes, and a person reported on 2026-12-15 that the
 variant of Vulkan did not run a model on a notebook with a GeForce
@@ -650,7 +652,8 @@ with a shortcut that cannot be written, and compares the home after
 the removal with what it was; `detect.rs` has scripts in the place of
 `aildb` and `nvidia-smi` say what a machine has, also a card of
 2 GiB, for which the processor is taken, one beside a larger card
-of another maker, and a warning of the driver before its answer, and
+of another maker, one beside a part of the processor of more
+memory, and a warning of the driver before its answer, and
 `detect_fallback.rs` installs a variant for a card that lists none;
 `fetch.rs` fetches from a server
 of the test, whole, after a connection that was cut, after a fetch

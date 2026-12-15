@@ -369,7 +369,7 @@ fn a_card_of_little_memory_is_chosen_and_not_taken() {
                 "vulkan".to_string(),
                 true,
                 false,
-                "A small card: less than 4 GiB of memory".to_string()
+                "A small card (less than 4 GiB of memory)".to_string()
             ),
             (
                 "cpu".to_string(),

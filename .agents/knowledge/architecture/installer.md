@@ -59,7 +59,10 @@ follows was chosen on 2026-12-13 and waits for review.
   the driver before the answer had CUDA taken for a card of 2 GiB.
   The line of a small card says its memory and not that the
   processor is taken, which was false beside a large card that
-  Vulkan lists; the mark of a variant says what is taken.
+  Vulkan lists; the mark of a variant says what is taken. It is
+  said after the name of each small card, in brackets: said once
+  after all the names, it was also of a part of the processor that
+  Vulkan lists beside the card, whatever its memory.
 - **The variants of the processor, of Vulkan and of Metal are in
   the installer; the one of CUDA is fetched.** Its executables have
   the libraries of CUDA in them and are hundreds of megabytes each.
