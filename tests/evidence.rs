@@ -801,7 +801,6 @@ fn a_device_that_the_engine_has_not_is_let_go_before_a_search() {
 fn a_device_that_the_engine_has_not_is_let_go_before_a_run() {
     let _alone = alone();
     let top = tempfile::tempdir().unwrap();
-    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let dir = top.path().join("new");
     put(&dir, "a.txt", b"one\n");
     let file = top.path().join("gui.json");
