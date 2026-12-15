@@ -956,12 +956,18 @@ impl App {
                         );
                         self.summary = Some(ran);
                         // a directory that has no index yet is
-                        // offered what this one was indexed with
-                        if work::indexed(self.target().unwrap_or(Path::new(""))) {
+                        // offered what this one was indexed with:
+                        // what its index says, as it is published,
+                        // and not the inputs, which may have been
+                        // written in while the run went, or be of a
+                        // run that was stopped before it published
+                        self.read_indexing();
+                        if self.origin == Origin::Index
+                            && work::indexed(self.target().unwrap_or(Path::new("")))
+                        {
                             self.settings.last = Some(self.indexing.model());
                             self.save();
                         }
-                        self.read_indexing();
                         self.browsed = Browsed::default();
                     }
                     Err(e) => self.status = Status::Failed(e),

@@ -560,3 +560,72 @@ fn options_that_are_wrong_and_the_turn_after_them() {
         ]
     );
 }
+
+#[test]
+fn the_model_that_is_offered_next_is_the_one_the_index_has() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
+    let dir = top.path().join("first");
+    put(&dir, "a.txt", b"one\n");
+    let file = top.path().join("gui.json");
+    let mut app = App::new(Some(file.clone()));
+    open(&mut app, &dir);
+    send(
+        &mut app,
+        [
+            Message::Model("fake:8".into()),
+            Message::DocumentPrefix("doc: ".into()),
+            Message::RunIndex,
+        ],
+    );
+    // the run has the inputs as they were when it began
+    let asked = app.indexing.clone();
+    let done = work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {});
+    // and they are written in while it goes
+    send(
+        &mut app,
+        [
+            Message::Model("fake:32".into()),
+            Message::QueryPrefix("ask: ".into()),
+        ],
+    );
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, done)]);
+    let last = Settings::load(&file).last.unwrap();
+    assert_eq!(last.file, Path::new("fake:8"));
+    assert_eq!(
+        (last.document_prefix.as_str(), last.query_prefix.as_str()),
+        ("doc: ", "")
+    );
+    assert_eq!(app.indexing.model, "fake:8");
+
+    // an index that was to be made anew with another model, in a run
+    // that is stopped before it publishes, is still of the first
+    send(
+        &mut app,
+        [
+            Message::Model("fake:16".into()),
+            Message::DocumentPrefix(String::new()),
+            Message::RunIndex,
+        ],
+    );
+    let stop = work::Stop::default();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let done = work::index(&dir, &app.indexing.clone(), None, &stop, &mut |_| {});
+    assert!(done.as_ref().unwrap().summary.stopped);
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, done)]);
+    let last = Settings::load(&file).last.unwrap();
+    assert_eq!(last.file, Path::new("fake:8"));
+    assert_eq!(last.document_prefix, "doc: ");
+    assert_eq!(app.indexing.model, "fake:8");
+
+    // which is what the next directory without an index is offered
+    let other = top.path().join("other");
+    put(&other, "b.txt", b"two\n");
+    open(&mut app, &other);
+    assert_eq!(app.indexing.model, "fake:8");
+    assert_eq!(app.indexing.document_prefix, "doc: ");
+    assert!(matches!(app.origin, Origin::Last), "{:?}", app.origin);
+}

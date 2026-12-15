@@ -97,3 +97,10 @@ the executable of aildb, and holds here. It waits for review.
   plain text or of a PDF file: a short line is one its writer
   ended. Code is shown as it is and scrolled. The number waits for
   review.
+- **The model used last is read from the index** (2026-12-15). The
+  inputs of Index were kept as `last` when a run ended, and a run
+  has the inputs as they were when it began: a model written in
+  meanwhile, or the one of a run that was stopped before it
+  published, was offered to the next directory though it had
+  indexed none. The inputs are read from the index first, and kept
+  only if they are of it.

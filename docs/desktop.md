@@ -69,8 +69,11 @@ and its `query_prefix`, and where the installer wrote them its `name`
 and whether it was chosen for a graphics card (`card`). The window
 has no input for it: the installer of aildb writes it for the model
 it fetched (`docs/install.md`). `last` is the same three of the
-directory that the window indexed last, and `device` the name of the
-device that was chosen in Index. The inputs of the Index view of a
+directory that the window indexed last, as its index has them once
+the run ended: what is written into the inputs while a run goes, or
+for a run that is stopped before it publishes, is of no index and
+is not kept. `device` is the name of the device that was chosen in
+Index. The inputs of the Index view of a
 directory that has no index yet begin with `model`, while its file
 is there, and otherwise with `last`; a line above them says which of
 the two it is and why. A directory that has an index shows what the
