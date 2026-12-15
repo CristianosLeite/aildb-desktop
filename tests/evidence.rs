@@ -629,3 +629,42 @@ fn the_model_that_is_offered_next_is_the_one_the_index_has() {
     assert_eq!(app.indexing.document_prefix, "doc: ");
     assert!(matches!(app.origin, Origin::Last), "{:?}", app.origin);
 }
+
+#[test]
+fn a_device_is_chosen_while_a_search_has_the_model() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    let dir = indexed(top.path());
+    let mut app = App::new(Some(top.path().join("gui.json")));
+    open(&mut app, &dir);
+    // a search has the model, as for the time of a long refresh
+    let engines = app.engines().clone();
+    let (has_it, it_has) = std::sync::mpsc::channel();
+    let (let_go, goes) = std::sync::mpsc::channel::<()>();
+    let search = std::thread::spawn(move || {
+        engines.held(|| {
+            has_it.send(()).unwrap();
+            // whether it was told to end, and did not give up waiting
+            goes.recv_timeout(std::time::Duration::from_secs(20))
+                .is_ok()
+        })
+    });
+    it_has.recv().unwrap();
+    // the device is another at once, and the window goes on
+    let device = work::Device {
+        name: Some("cpu".to_string()),
+        label: "the processor".to_string(),
+    };
+    send(&mut app, [Message::Device(device)]);
+    assert_eq!(app.settings.device.as_deref(), Some("cpu"));
+    let_go.send(()).unwrap();
+    assert!(search.join().unwrap(), "the window waited for the search");
+
+    // the search after it is on that device, with a model of its own
+    send(&mut app, [Message::Query("zebra".into())]);
+    send(&mut app, [Message::Search]);
+    let found = work::search_directory(app.engines(), &dir, &app.asked, Some("cpu"));
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    assert_eq!(app.turns.last().unwrap().rows()[0].title(), "animals.txt");
+}

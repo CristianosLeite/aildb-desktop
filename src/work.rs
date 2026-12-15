@@ -31,11 +31,23 @@ type Held = (PathBuf, Option<String>, Texts);
 pub struct Engines(Arc<Mutex<Option<Held>>>);
 
 impl Engines {
-    /// The model let go, so that the next search loads one.
+    /// The model let go, so that its memory is free before the next
+    /// search loads one, if no search has it. It does not wait: a
+    /// search holds the model while it loads it, refreshes the index
+    /// and embeds the words, and the window that asks this is not kept
+    /// for as long. A search finds what it is given by its directory
+    /// and its device, and loads another where they are not its own.
     pub fn forget(&self) {
-        if let Ok(mut held) = self.0.lock() {
+        if let Ok(mut held) = self.0.try_lock() {
             *held = None;
         }
+    }
+
+    /// The engine held for as long as `during` runs, as a search holds
+    /// it: for a test of what the window does meanwhile.
+    pub fn held<T>(&self, during: impl FnOnce() -> T) -> T {
+        let _held = self.0.lock();
+        during()
     }
 }
 

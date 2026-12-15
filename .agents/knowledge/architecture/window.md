@@ -104,3 +104,8 @@ the executable of aildb, and holds here. It waits for review.
   published, was offered to the next directory though it had
   indexed none. The inputs are read from the index first, and kept
   only if they are of it.
+- **A device is chosen without waiting for a search** (2026-12-15).
+  The model was let go under the lock that a search holds while it
+  loads, refreshes and embeds, so the window stood still for a long
+  refresh. It is let go only if no search has it; a search compares
+  the device of the model it finds with its own and loads another.

@@ -895,7 +895,9 @@ impl App {
                 if self.settings.device != device.name {
                     self.settings.device = device.name;
                     // the model that is loaded is on the device of
-                    // before
+                    // before: it goes now if no search has it, and
+                    // otherwise when the next search finds it on
+                    // another device than its own
                     self.engines.forget();
                     self.save();
                 }

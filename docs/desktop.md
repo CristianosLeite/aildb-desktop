@@ -123,6 +123,9 @@ executable finds, as `aildb devices` lists them, or the one llama.cpp
 chooses), chunk line and byte limits, and checkboxes for keeping
 text, groups, and 8-bit integers, as `aildb index` takes them. The
 device is that of the runs and of the questions of every directory.
+It can be chosen while a search goes: the window does not wait for
+the model that the search has, which goes when the next search finds
+it on another device than its own.
 The inputs reflect what the existing index holds. **Index directory**
 runs `aildb index` with a live progress bar and file/chunk counters,
 and says at the end what it did in sentences: the day and the hour
