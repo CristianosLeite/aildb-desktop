@@ -30,7 +30,7 @@ package, in a repository of its own, under the rules of aildb.
   `v0.3.1`, which reads a PDF file page by page and takes a file of
   any length; the tag was given that day and the lock has its
   revision, `38814ca`, with which `make test` passed. On 2026-12-15
-  the engine is named by the revision `c6cc766` of its branch
+  the engine is named by the revision `839021f` of its branch
   `version-0.3.2`, since the window of 0.1.2 calls what that branch
   adds and the tag `v0.3.2` is the owner's to give; the commit after
   it names the tag. From 2026-12-06 until 2026-12-13 it was
