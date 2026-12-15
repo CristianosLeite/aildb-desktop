@@ -276,6 +276,9 @@ pub struct Found {
     /// that was asked for.
     pub below: Vec<Row>,
     pub refresh: Refresh,
+    /// The least score that was asked for, which told `rows` from
+    /// `below`, if one was.
+    pub least: Option<f32>,
     /// The model file of the index of a directory, as its index names
     /// it; empty for the file of an index, whose vectors are given.
     pub model: String,
@@ -296,6 +299,11 @@ impl Found {
             .map(|(_, pages)| pages.as_slice())
     }
 
+    /// A score of this search as it is written.
+    pub fn score(&self, score: f32) -> String {
+        score_text(score, self.least)
+    }
+
     /// How a score of this index is read, in a line.
     pub fn score_line(&self) -> String {
         let how = match self.measure.as_str() {
@@ -308,6 +316,25 @@ impl Found {
             }
         };
         format!("{how} It compares results of one model and one collection, and is no probability.")
+    }
+}
+
+/// A score as the window writes it: with three decimals, but where
+/// they would put it on the other side of the least score that was
+/// asked for. A record of 0.79961604 is below a least score of 0.8,
+/// and "0.800" would say that it is not; it is then written with
+/// every digit that tells it from the next, as `aildb search` writes
+/// a score.
+pub fn score_text(score: f32, least: Option<f32>) -> String {
+    let short = format!("{score:.3}");
+    let other_side = |least: f32| {
+        short
+            .parse::<f32>()
+            .is_ok_and(|rounded| (rounded >= least) != (score >= least))
+    };
+    match least {
+        Some(least) if other_side(least) => score.to_string(),
+        _ => short,
     }
 }
 
@@ -379,14 +406,16 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
     )?;
     // the records of the least score are the first of those found,
     // which are in the order of their scores
-    let kept = match asked.least.trim() {
-        "" => hits.len(),
-        l => {
-            let least = l
-                .parse::<f32>()
-                .map_err(|_| Error::Usage(format!("{l:?} is no score")))?;
-            at_least(index, hits.clone(), least)?.len()
-        }
+    let least = match asked.least.trim() {
+        "" => None,
+        l => Some(
+            l.parse::<f32>()
+                .map_err(|_| Error::Usage(format!("{l:?} is no score")))?,
+        ),
+    };
+    let kept = match least {
+        None => hits.len(),
+        Some(least) => at_least(index, hits.clone(), least)?.len(),
     };
     let mut out = Vec::with_capacity(hits.len());
     for (rank, hit) in hits.iter().enumerate() {
@@ -402,6 +431,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
     Ok(Found {
         rows: out,
         below,
+        least,
         measure: index.header().measure.name().to_string(),
         ..Found::default()
     })

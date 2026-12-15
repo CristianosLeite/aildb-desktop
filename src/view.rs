@@ -235,6 +235,8 @@ struct Evidence<'a> {
     opens: bool,
     /// The pages of that file that the index has not.
     unread: Option<&'a [u64]>,
+    /// The least score that its search was asked for.
+    least: Option<f32>,
 }
 
 /// Full document preview pane used in both Search and Browser views.
@@ -274,10 +276,13 @@ fn document_preview<'a>(
             if show_score {
                 head = head.push(
                     container(
-                        text(format!("{:.3}", r.score))
-                            .font(Font::MONOSPACE)
-                            .size(12)
-                            .style(theme::accent_text),
+                        text(work::score_text(
+                            r.score,
+                            evidence.as_ref().and_then(|e| e.least),
+                        ))
+                        .font(Font::MONOSPACE)
+                        .size(12)
+                        .style(theme::accent_text),
                     )
                     .padding([3, 8])
                     .style(theme::accent_pill),
@@ -983,6 +988,7 @@ impl App {
                 copied: self.excerpt_copied,
                 opens: record.path().is_some() && self.target().is_some_and(|t| t.is_dir()),
                 unread: self.selected_found().and_then(|f| f.unread(record)),
+                least: self.selected_found().and_then(|f| f.least),
             };
             all = all.push(
                 container(document_preview(selected, true, true, Some(evidence)))
@@ -1397,15 +1403,15 @@ impl App {
         // nothing is near enough: said, with the nearest of what is
         // below the least score within reach
         if !found.below.is_empty() && !turn.below_shown {
-            let nearest = found.below[0].score;
+            let nearest = found.score(found.below[0].score);
             let said = match found.rows.len() {
                 0 => format!(
                     "Nothing of this source scored the least that was asked for: the nearest \
-                     record scored {nearest:.3}. It may have no answer to this question."
+                     record scored {nearest}. It may have no answer to this question."
                 ),
                 _ => format!(
                     "{} more scored below the least that was asked for, the nearest of them \
-                     {nearest:.3}.",
+                     {nearest}.",
                     work::counted(found.below.len() as u64, "record")
                 ),
             };
@@ -1469,7 +1475,7 @@ impl App {
                     .wrapping(text::Wrapping::WordOrGlyph)
                     .width(Length::Fill),
                 container(
-                    text(format!("{:.3}", r.score))
+                    text(found.score(r.score))
                         .font(Font::MONOSPACE)
                         .size(11)
                         .style(theme::secondary_text),

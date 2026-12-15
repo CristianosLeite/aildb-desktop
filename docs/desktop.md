@@ -106,7 +106,10 @@ was at its end and keeps its place when an older turn was being read;
 it keeps it too when another tool is opened and when the sidebar is
 collapsed. With a least score, a turn none of whose results reaches
 it says that nothing was found above it, and `Show them anyway` lists
-the ranked results below. A result of a PDF file some of whose pages
+the ranked results below. A score is written with three decimals,
+but where they would put it on the other side of the least score: a
+record of 0.79961604 under a least score of 0.8 is written with all
+its digits, and not as 0.800. A result of a PDF file some of whose pages
 were not read says which. Clicking a card opens the preview panel at
 the right, with the file, the score, the lines and the text: the
 lines of prose that a file wrapped are joined, a line of 48
