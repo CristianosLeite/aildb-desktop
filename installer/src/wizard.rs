@@ -21,7 +21,7 @@ use crate::install::{self, Asked, Done, PROCESSOR, Said};
 use crate::licences::{self, Agreed, Licence};
 use crate::manifest::Manifest;
 use crate::mcp::{self, Client};
-use crate::model::Model;
+use crate::model::{self, Model, Offered};
 use crate::payload::Payload;
 use crate::system::{self, Env, Wanted};
 
@@ -34,8 +34,10 @@ pub struct Setup {
     pub payloads: Vec<(String, Payload)>,
     /// The payload of CUDA of a release, where the build knows one.
     pub cuda: Option<Remote>,
-    /// The model that is offered.
-    pub model: Remote,
+    /// The models that are offered: the one for the processor, and
+    /// the one for a variant that computes on a graphics card.
+    pub model: Offered,
+    pub card_model: Offered,
     /// The settings of the window.
     pub settings: Option<PathBuf>,
     /// This executable, which is kept as the uninstaller.
@@ -218,7 +220,7 @@ impl Wizard {
         all
     }
 
-    fn payload(&self, variant: &str) -> Option<&Payload> {
+    pub(crate) fn payload(&self, variant: &str) -> Option<&Payload> {
         self.setup
             .payloads
             .iter()
@@ -289,6 +291,15 @@ impl Wizard {
             })
     }
 
+    /// The model that is offered with the variant that is chosen.
+    pub fn offered_model(&self) -> &Offered {
+        if model::for_card(&self.variant) {
+            &self.setup.card_model
+        } else {
+            &self.setup.model
+        }
+    }
+
     /// Whether the step that is shown lets the next one come.
     pub fn can_next(&self) -> bool {
         match self.step {
@@ -333,10 +344,12 @@ impl Wizard {
             uninstaller: self.setup.uninstaller.clone(),
             fallback: self.payload(PROCESSOR).cloned(),
             model: match self.model {
-                Chosen::Fetch => Some(Model::Fetch(self.setup.model.clone())),
+                Chosen::Fetch => Some(Model::Fetch(self.offered_model().clone())),
                 Chosen::File => Some(Model::File(PathBuf::from(self.model_file.trim()))),
                 Chosen::Nothing => None,
             },
+            processor_model: matches!(self.model, Chosen::Fetch)
+                .then(|| Model::Fetch(self.setup.model.clone())),
             settings: self.setup.settings.clone(),
             stop: self.stop.clone(),
             agreed: self.agreed,
@@ -489,6 +502,11 @@ impl Wizard {
                     .iter()
                     .any(|c| c.variant == variant && c.works)
                 {
+                    // the licence that was agreed to is that of the
+                    // model of the variant of before
+                    if model::for_card(&variant) != model::for_card(&self.variant) {
+                        self.agreed.model = false;
+                    }
                     self.variant = variant;
                 }
             }

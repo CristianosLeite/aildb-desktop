@@ -11,8 +11,8 @@ use iced::{Alignment, Element, Font, Length, Padding};
 use crate::icons::{Icon, Tone, icon};
 use crate::settings::Tab;
 use crate::theme::{self, BannerKind};
-use crate::work::{MEASURES, Row};
-use crate::{App, Message, Status, Turn, TurnOutcome};
+use crate::work::{self, Found, MEASURES, Refresh, Row};
+use crate::{App, COMPOSER, FEED, FEED_END, FEED_GAP, Message, Place, Status, Turn, TurnOutcome};
 
 type El<'a> = Element<'a, Message>;
 
@@ -150,10 +150,11 @@ fn stats_grid<'a>(items: &'a [(String, String)]) -> El<'a> {
         for (name, value) in chunk {
             r = r.push(
                 row![
-                    text(name).size(13).style(theme::secondary_text).width(150),
+                    text(name).size(13).style(theme::secondary_text).width(190),
                     text(value)
                         .font(Font::MONOSPACE)
                         .size(13)
+                        .wrapping(text::Wrapping::WordOrGlyph)
                         .width(Length::Fill),
                 ]
                 .spacing(8)
@@ -198,8 +199,53 @@ fn page_header<'a>(
     header.into()
 }
 
+/// A small button with an icon and a word, for the preview.
+fn chip<'a>(kind: Icon, label: &'a str, active: bool, id: &'static str, msg: Message) -> El<'a> {
+    container(
+        button(
+            row![
+                icon(
+                    kind,
+                    13.0,
+                    if active {
+                        Tone::Success
+                    } else {
+                        Tone::Secondary
+                    }
+                ),
+                text(label).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([5, 10])
+        .style(theme::chip_button(active))
+        .on_press(msg),
+    )
+    .id(Id::new(id))
+    .into()
+}
+
+/// What the preview of a result of a search has beside the record.
+#[derive(Clone, Copy, Default)]
+struct Evidence<'a> {
+    /// Whether the record was copied.
+    copied: bool,
+    /// Whether the record names a file that the system can open.
+    opens: bool,
+    /// The pages of that file that the index has not.
+    unread: Option<&'a [u64]>,
+    /// The least score that its search was asked for.
+    least: Option<f32>,
+}
+
 /// Full document preview pane used in both Search and Browser views.
-fn document_preview<'a>(record: Option<&'a Row>, closable: bool, show_score: bool) -> El<'a> {
+fn document_preview<'a>(
+    record: Option<&'a Row>,
+    closable: bool,
+    show_score: bool,
+    evidence: Option<Evidence<'a>>,
+) -> El<'a> {
     let body: El = match record {
         None => container(
             column![
@@ -219,7 +265,7 @@ fn document_preview<'a>(record: Option<&'a Row>, closable: bool, show_score: boo
         Some(r) => {
             let mut head = row![
                 icon(Icon::Database, 16.0, Tone::Accent),
-                text(r.name.as_str())
+                text(r.title())
                     .size(15)
                     .wrapping(text::Wrapping::WordOrGlyph)
                     .width(Length::Fill),
@@ -230,10 +276,13 @@ fn document_preview<'a>(record: Option<&'a Row>, closable: bool, show_score: boo
             if show_score {
                 head = head.push(
                     container(
-                        text(format!("{:.3}", r.score))
-                            .font(Font::MONOSPACE)
-                            .size(12)
-                            .style(theme::accent_text),
+                        text(work::score_text(
+                            r.score,
+                            evidence.as_ref().and_then(|e| e.least),
+                        ))
+                        .font(Font::MONOSPACE)
+                        .size(12)
+                        .style(theme::accent_text),
                     )
                     .padding([3, 8])
                     .style(theme::accent_pill),
@@ -251,41 +300,109 @@ fn document_preview<'a>(record: Option<&'a Row>, closable: bool, show_score: boo
                 ));
             }
 
-            let mut meta = row![].spacing(6);
-            for (k, v) in r.fields.iter().take(6) {
+            let tags = r.tags();
+            let mut meta = row![].spacing(6).align_y(Alignment::Center);
+            for tag in tags.iter().take(6) {
                 meta = meta.push(
-                    container(
-                        text(format!("{k}: {v}"))
-                            .size(11)
-                            .style(theme::secondary_text),
-                    )
-                    .padding([3, 8])
-                    .style(theme::pill),
+                    container(text(tag.clone()).size(11).style(theme::secondary_text))
+                        .padding([3, 8])
+                        .style(theme::pill),
                 );
             }
+            if let Some(e) = evidence {
+                meta = meta.push(space().width(Length::Fill));
+                if r.text.is_some() {
+                    meta = meta.push(chip(
+                        if e.copied { Icon::Check } else { Icon::Copy },
+                        if e.copied { "Copied" } else { "Copy" },
+                        e.copied,
+                        "copy-excerpt",
+                        Message::CopyExcerpt,
+                    ));
+                }
+                if e.opens {
+                    meta = meta.push(chip(
+                        Icon::Folder,
+                        "Open file",
+                        false,
+                        "open-file",
+                        Message::OpenFile,
+                    ));
+                }
+            }
 
-            let content_text: El = match &r.text {
-                Some(t) => text(t.as_str())
-                    .font(Font::MONOSPACE)
-                    .size(13)
-                    .line_height(1.45)
-                    .into(),
-                None => text("The index keeps no text for this record.")
-                    .size(13)
-                    .style(theme::muted_text)
-                    .into(),
+            // prose is wrapped at the width of the pane, and any
+            // other text has its lines as its file has them, which
+            // the pane scrolls sideways for
+            let content: El = match r.shown() {
+                Some((prose, true)) => scrollable(
+                    container(text(prose).size(14).line_height(1.5)).padding(Padding {
+                        top: 4.0,
+                        right: 14.0,
+                        bottom: 4.0,
+                        left: 2.0,
+                    }),
+                )
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .style(theme::subtle_scrollable)
+                .into(),
+                Some((code, false)) => scrollable(
+                    container(
+                        text(code)
+                            .font(Font::MONOSPACE)
+                            .size(13)
+                            .line_height(1.45)
+                            .wrapping(text::Wrapping::None),
+                    )
+                    .padding(Padding {
+                        top: 4.0,
+                        right: 14.0,
+                        bottom: 14.0,
+                        left: 2.0,
+                    }),
+                )
+                .direction(scrollable::Direction::Both {
+                    vertical: scrollable::Scrollbar::default(),
+                    horizontal: scrollable::Scrollbar::default(),
+                })
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .style(theme::subtle_scrollable)
+                .into(),
+                None => container(
+                    text("The index keeps no text for this record.")
+                        .size(13)
+                        .style(theme::muted_text),
+                )
+                .height(Length::Fill)
+                .into(),
             };
 
             let mut col = column![head].spacing(10);
-            if !r.fields.is_empty() {
+            if !tags.is_empty() || evidence.is_some() {
                 col = col.push(meta);
             }
-            col = col.push(h_rule()).push(
-                scrollable(container(content_text).padding([4, 2]))
-                    .height(Length::Fill)
+            if let Some(unread) = evidence.and_then(|e| e.unread) {
+                col = col.push(
+                    container(
+                        row![
+                            icon(Icon::Alert, 13.0, Tone::Danger),
+                            text(format!(
+                                "The index has not {} of this file, which could not be read.",
+                                work::pages(unread)
+                            ))
+                            .size(12),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center),
+                    )
+                    .padding([6, 10])
                     .width(Length::Fill)
-                    .style(theme::subtle_scrollable),
-            );
+                    .style(|t| theme::status_banner(t, BannerKind::Danger)),
+                );
+            }
+            col = col.push(h_rule()).push(content);
             col.height(Length::Fill).into()
         }
     };
@@ -355,10 +472,14 @@ fn need_target_card<'a>(title: &'a str, description: &'a str, dir_only: bool) ->
 
 impl App {
     pub fn view(&self) -> El<'_> {
+        // the sidebar and its rule have their two places whether
+        // they are shown or not, so that what is beside them keeps
+        // what it has: the place of the feed, the keys of an input
         let mut root = row![].height(Length::Fill).width(Length::Fill);
-        if self.sidebar_open {
-            root = root.push(self.view_sidebar()).push(v_rule());
-        }
+        root = match self.sidebar_open {
+            true => root.push(self.view_sidebar()).push(v_rule()),
+            false => root.push(space().width(0)).push(space().width(0)),
+        };
 
         let content: El = match self.settings.tab {
             Tab::Search => self.view_chat(),
@@ -439,7 +560,7 @@ impl App {
 
         let mut right = row![].spacing(8).align_y(Alignment::Center);
 
-        match &self.status {
+        match self.shown_status() {
             Status::Idle => {}
             Status::Working(what) => {
                 right = right.push(
@@ -750,6 +871,17 @@ impl App {
             );
         }
 
+        let [this, engine] = crate::versions();
+        let versions = container(
+            column![
+                text(this).size(10).style(theme::muted_text),
+                text(engine).size(10).style(theme::muted_text),
+            ]
+            .spacing(2),
+        )
+        .padding([0, 9])
+        .id(Id::new("versions"));
+
         side = side
             .push(
                 scrollable(target_list)
@@ -759,7 +891,8 @@ impl App {
             .push(h_rule())
             .push(tools)
             .push(h_rule())
-            .push(theme_toggle);
+            .push(theme_toggle)
+            .push(versions);
 
         container(side.padding(12))
             .width(260)
@@ -768,36 +901,57 @@ impl App {
             .into()
     }
 
-    /// Main text interaction screen: centered welcome state when idle,
-    /// conversational feed + collapsible preview panel once queries are sent.
+    /// Main text interaction screen: a welcome while nothing was
+    /// asked, and then the feed of the turns, with the composer under
+    /// either, in one place, and the preview panel at the right once a
+    /// record is chosen.
     fn view_chat(&self) -> El<'_> {
-        if self.turns.is_empty() {
-            return self.view_chat_welcome();
-        }
-
-        let mut feed = column![].spacing(22).width(Length::Fill);
-        for (turn_idx, turn) in self.turns.iter().enumerate() {
-            feed = feed.push(self.view_turn(turn_idx, turn));
-        }
-
-        let feed_pane = scrollable(
-            container(
-                container(feed)
-                    .max_width(760)
+        let body: El =
+            if self.turns.is_empty() {
+                self.view_chat_welcome()
+            } else {
+                let mut feed = column![].spacing(FEED_GAP).width(Length::Fill);
+                if self.kept_sources() > 0
+                    && let Some(t) = self.target()
+                {
+                    feed = feed.push(
+                        text(format!(
+                            "The questions asked of {} since the window was opened. Each source \
+                         keeps its own, and has them back when it is opened again.",
+                            target_name(t)
+                        ))
+                        .size(12)
+                        .style(theme::muted_text),
+                    );
+                }
+                for (turn_idx, turn) in self.turns.iter().enumerate() {
+                    feed = feed.push(self.view_turn(turn_idx, turn));
+                }
+                scrollable(
+                    container(container(feed).max_width(760).width(Length::Fill).padding(
+                        Padding {
+                            top: 22.0,
+                            right: 20.0,
+                            bottom: FEED_END,
+                            left: 20.0,
+                        },
+                    ))
                     .width(Length::Fill)
-                    .padding(Padding {
-                        top: 22.0,
-                        right: 20.0,
-                        bottom: 20.0,
-                        left: 20.0,
-                    }),
-            )
-            .width(Length::Fill)
-            .center_x(Length::Fill),
-        )
-        .height(Length::Fill)
-        .width(Length::Fill)
-        .style(theme::subtle_scrollable);
+                    .center_x(Length::Fill),
+                )
+                .id(Id::new(FEED))
+                .on_scroll(|v| {
+                    Message::Scrolled(Place {
+                        offset: v.absolute_offset().y,
+                        height: v.bounds().height,
+                        content: v.content_bounds().height,
+                    })
+                })
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .style(theme::subtle_scrollable)
+                .into()
+            };
 
         let bottom_composer = container(
             container(self.view_composer())
@@ -812,15 +966,32 @@ impl App {
         })
         .center_x(Length::Fill);
 
-        let chat_col = column![feed_pane, bottom_composer]
-            .height(Length::Fill)
-            .width(Length::FillPortion(6));
+        // the composer is the second of the two whatever is above it,
+        // and the preview comes after them: neither loses its place
+        // when the other appears
+        let chat_col = column![
+            container(body).height(Length::Fill).width(Length::Fill),
+            bottom_composer
+        ]
+        .height(Length::Fill)
+        .width(Length::FillPortion(6));
 
+        let mut all = row![chat_col]
+            .spacing(8)
+            .height(Length::Fill)
+            .width(Length::Fill);
         let selected = self.selected_row();
-        if self.preview_open && selected.is_some() {
-            row![
-                chat_col,
-                container(document_preview(selected, true, true))
+        if self.preview_open
+            && let Some(record) = selected
+        {
+            let evidence = Evidence {
+                copied: self.excerpt_copied,
+                opens: record.path().is_some() && self.target().is_some_and(|t| t.is_dir()),
+                unread: self.selected_found().and_then(|f| f.unread(record)),
+                least: self.selected_found().and_then(|f| f.least),
+            };
+            all = all.push(
+                container(document_preview(selected, true, true, Some(evidence)))
                     .padding(Padding {
                         top: 14.0,
                         right: 16.0,
@@ -829,21 +1000,18 @@ impl App {
                     })
                     .width(Length::FillPortion(5))
                     .height(Length::Fill),
-            ]
-            .spacing(8)
-            .height(Length::Fill)
-            .width(Length::Fill)
-            .into()
-        } else {
-            container(chat_col)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
+            );
         }
+        all.into()
     }
 
     fn view_chat_welcome(&self) -> El<'_> {
         let (headline, subtitle) = match self.target() {
+            Some(t) if t.is_dir() && self.unindexed() => (
+                format!("{} has no index yet", target_name(t)),
+                "A directory is searched once it has an index, which the Index view makes."
+                    .to_string(),
+            ),
             Some(t) if t.is_dir() => (
                 format!("Search {}", target_name(t)),
                 "Ask in natural language to retrieve matching passages from this directory."
@@ -865,15 +1033,6 @@ impl App {
                 .style(theme::accent_pill),
             text(headline).size(28),
             text(subtitle).size(14).style(theme::secondary_text),
-            container(self.view_composer())
-                .max_width(700)
-                .width(Length::Fill)
-                .padding(Padding {
-                    top: 10.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                    left: 0.0,
-                }),
         ]
         .spacing(12)
         .align_x(Alignment::Center)
@@ -907,20 +1066,8 @@ impl App {
             ]
             .spacing(10);
             hero = hero.push(quick);
-        } else if self.target().is_some_and(|t| t.is_dir()) && self.indexing.model.is_empty() {
-            hero = hero.push(
-                button(
-                    row![
-                        icon(Icon::Layers, 14.0, Tone::Accent),
-                        text("Not indexed yet — configure a model in Index").size(12),
-                    ]
-                    .spacing(7)
-                    .align_y(Alignment::Center),
-                )
-                .padding([7, 13])
-                .style(theme::chip_button(false))
-                .on_press(Message::Tab(Tab::Index)),
-            );
+        } else if self.unindexed() {
+            hero = hero.push(self.to_index_button());
         }
 
         container(hero)
@@ -932,6 +1079,26 @@ impl App {
             .into()
     }
 
+    /// The button that opens the Index view, for a directory that
+    /// has no index.
+    fn to_index_button(&self) -> El<'_> {
+        container(
+            button(
+                row![
+                    icon(Icon::Layers, 14.0, Tone::OnAccent),
+                    text("Open Index").size(13),
+                ]
+                .spacing(7)
+                .align_y(Alignment::Center),
+            )
+            .padding([8, 14])
+            .style(theme::accent_button)
+            .on_press(Message::Tab(Tab::Index)),
+        )
+        .id(Id::new("to-index"))
+        .into()
+    }
+
     fn view_composer(&self) -> El<'_> {
         let directory = self.target().is_some_and(|t| t.is_dir());
         let placeholder = match self.target() {
@@ -941,14 +1108,22 @@ impl App {
         };
 
         let input = text_input(placeholder, &self.asked.query)
-            .id(Id::new("composer-input"))
+            .id(Id::new(COMPOSER))
             .on_input(Message::Query)
             .on_submit(Message::Search)
             .padding([8, 6])
             .size(15)
             .style(theme::composer_input);
 
-        let custom_opts = self.has_custom_options();
+        let set = self.asked.set();
+        let custom_opts = !set.is_empty();
+        // the button says what is set, by its name
+        let options_label = match set.as_slice() {
+            [] => "Options".to_string(),
+            [(one, _)] => format!("{one} set"),
+            [(one, _), (two, _)] => format!("{one}, {two} set"),
+            more => format!("{} options set", more.len()),
+        };
         let options_chip = container(
             button(
                 row![
@@ -961,12 +1136,7 @@ impl App {
                             Tone::Secondary
                         }
                     ),
-                    text(if custom_opts {
-                        "Filters •"
-                    } else {
-                        "Options"
-                    })
-                    .size(12),
+                    text(options_label).size(12),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -1040,6 +1210,7 @@ impl App {
                 )
                 .width(Length::Fill),
                 field("Recall", "exact", &self.asked.recall, Message::Recall).width(84),
+                field("Least score", "any", &self.asked.least, Message::Least).width(96),
             ]
             .spacing(10)
             .align_y(Alignment::End);
@@ -1059,6 +1230,29 @@ impl App {
             box_col = box_col.push(h_rule()).push(opts);
         }
 
+        // what is set is seen while the options are closed, with the
+        // one action that takes all of it away
+        if custom_opts && !self.options_open {
+            let mut chips = row![].spacing(6).align_y(Alignment::Center);
+            for (_, shown) in &set {
+                chips = chips.push(
+                    container(text(shown.clone()).size(11).style(theme::secondary_text))
+                        .padding([2, 8])
+                        .style(theme::pill),
+                );
+            }
+            chips = chips.push(
+                container(
+                    button(text("Clear").size(11))
+                        .padding([2, 8])
+                        .style(theme::chip_button(false))
+                        .on_press(Message::ClearOptions),
+                )
+                .id(Id::new("clear-options")),
+            );
+            box_col = box_col.push(chips);
+        }
+
         box_col = box_col.push(toolbar);
 
         container(box_col)
@@ -1071,53 +1265,15 @@ impl App {
     fn view_turn<'a>(&'a self, turn_idx: usize, turn: &'a Turn) -> El<'a> {
         // User prompt bubble (right-aligned)
         let mut user_col = column![text(turn.query.as_str()).size(15)].spacing(6);
-        let mut chips = row![].spacing(6);
-        let mut has_chip = false;
-        if !turn.filters.trim().is_empty() {
-            has_chip = true;
-            chips = chips.push(
-                container(
-                    text(format!("filter: {}", turn.filters.trim()))
-                        .size(11)
-                        .style(theme::secondary_text),
-                )
-                .padding([2, 8])
-                .style(theme::pill),
-            );
-        }
-        if !turn.limit.trim().is_empty() {
-            has_chip = true;
-            chips = chips.push(
-                container(
-                    text(format!("top {}", turn.limit.trim()))
-                        .size(11)
-                        .style(theme::secondary_text),
-                )
-                .padding([2, 8])
-                .style(theme::pill),
-            );
-        }
-        if !turn.recall.trim().is_empty() {
-            has_chip = true;
-            chips = chips.push(
-                container(
-                    text(format!("recall {}", turn.recall.trim()))
-                        .size(11)
-                        .style(theme::secondary_text),
-                )
-                .padding([2, 8])
-                .style(theme::pill),
-            );
-        }
-        if turn.stale {
-            has_chip = true;
-            chips = chips.push(
-                container(text("no refresh").size(11).style(theme::secondary_text))
-                    .padding([2, 8])
-                    .style(theme::pill),
-            );
-        }
-        if has_chip {
+        if !turn.set.is_empty() {
+            let mut chips = row![].spacing(6);
+            for (_, shown) in &turn.set {
+                chips = chips.push(
+                    container(text(shown.as_str()).size(11).style(theme::secondary_text))
+                        .padding([2, 8])
+                        .style(theme::pill),
+                );
+            }
             user_col = user_col.push(chips);
         }
 
@@ -1151,101 +1307,226 @@ impl App {
             .width(Length::Fill)
             .style(|t| theme::status_banner(t, BannerKind::Danger))
             .into(),
-            TurnOutcome::Results(rows) => {
-                let summary_label = match rows.len() {
-                    0 => "No matching records found.".to_string(),
-                    1 => "1 matching record".to_string(),
-                    n => format!("{n} matching records"),
-                };
-                let mut block = column![
+            TurnOutcome::NoIndex => container(
+                column![
                     row![
-                        icon(Icon::Brand, 16.0, Tone::Accent),
-                        text(summary_label).size(13).style(theme::secondary_text),
+                        icon(Icon::Layers, 16.0, Tone::Accent),
+                        text("This directory has no index yet, so nothing of it was searched.")
+                            .size(13),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
+                    text(
+                        "The Index view makes one: it reads the files, and a model turns \
+                         their passages into vectors. Ask again when it is done."
+                    )
+                    .size(12)
+                    .style(theme::secondary_text),
+                    self.to_index_button(),
                 ]
-                .spacing(8)
-                .width(Length::Fill);
-
-                for (row_idx, r) in rows.iter().enumerate() {
-                    let selected = self.preview_open
-                        && self.active_turn == Some(turn_idx)
-                        && self.selected == Some(row_idx);
-
-                    let top = row![
-                        container(
-                            text(format!("#{}", r.rank))
-                                .font(Font::MONOSPACE)
-                                .size(11)
-                                .style(if selected {
-                                    theme::accent_text
-                                } else {
-                                    theme::secondary_text
-                                }),
-                        )
-                        .padding([2, 7])
-                        .style(if selected {
-                            theme::accent_pill
-                        } else {
-                            theme::pill
-                        }),
-                        text(r.name.as_str())
-                            .size(14)
-                            .wrapping(text::Wrapping::WordOrGlyph)
-                            .width(Length::Fill),
-                        container(
-                            text(format!("{:.3}", r.score))
-                                .font(Font::MONOSPACE)
-                                .size(11)
-                                .style(theme::secondary_text),
-                        )
-                        .padding([2, 7])
-                        .style(theme::pill),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center);
-
-                    let mut card_col = column![top].spacing(6);
-
-                    if !r.fields.is_empty() {
-                        let mut tags = row![].spacing(6);
-                        for (k, v) in r.fields.iter().take(4) {
-                            tags = tags
-                                .push(text(format!("{k}={v}")).size(11).style(theme::muted_text));
-                        }
-                        card_col = card_col.push(tags);
-                    }
-
-                    if let Some(raw) = &r.text {
-                        let preview_text = snippet(raw);
-                        if !preview_text.is_empty() {
-                            card_col = card_col.push(
-                                text(preview_text)
-                                    .font(Font::MONOSPACE)
-                                    .size(12)
-                                    .style(theme::secondary_text)
-                                    .line_height(1.4),
-                            );
-                        }
-                    }
-
-                    block = block.push(
-                        button(card_col)
-                            .padding([11, 14])
-                            .width(Length::Fill)
-                            .style(theme::result_card_button(selected))
-                            .on_press(Message::SelectResult(turn_idx, row_idx)),
-                    );
-                }
-                block.into()
-            }
+                .spacing(8),
+            )
+            .padding([12, 14])
+            .width(Length::Fill)
+            .style(theme::card)
+            .into(),
+            TurnOutcome::Results(found) => self.view_found(turn_idx, turn, found),
         };
 
         column![user_row, response]
             .spacing(12)
             .width(Length::Fill)
             .into()
+    }
+
+    /// What a search found: how many, of which model and how a score
+    /// is read, what the refresh did, and the records.
+    fn view_found<'a>(&'a self, turn_idx: usize, turn: &'a Turn, found: &'a Found) -> El<'a> {
+        let shown = found.rows.len()
+            + if turn.below_shown {
+                found.below.len()
+            } else {
+                0
+            };
+        let summary_label = match shown {
+            0 => "No matching records found.".to_string(),
+            n => format!(
+                "{} matching {}",
+                n,
+                if n == 1 { "record" } else { "records" }
+            ),
+        };
+        let mut block = column![
+            row![
+                icon(Icon::Brand, 16.0, Tone::Accent),
+                text(summary_label).size(13).style(theme::secondary_text),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8)
+        .width(Length::Fill);
+
+        if found.refresh == Refresh::Busy {
+            block = block.push(
+                container(
+                    row![
+                        icon(Icon::Alert, 13.0, Tone::Danger),
+                        text(
+                            "Another program was writing the index, so it was not refreshed: \
+                             these are of the index as it was published last."
+                        )
+                        .size(12),
+                    ]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
+        // how a score is read, once: under the turn that is last
+        if shown > 0 && turn_idx + 1 == self.turns.len() {
+            let model = match found.model.as_str() {
+                "" => String::new(),
+                m => format!("Model: {}. ", target_name(std::path::Path::new(m))),
+            };
+            block = block.push(
+                text(format!("{model}{}", found.score_line()))
+                    .size(11)
+                    .style(theme::muted_text),
+            );
+        }
+
+        // nothing is near enough: said, with the nearest of what is
+        // below the least score within reach
+        if !found.below.is_empty() && !turn.below_shown {
+            let nearest = found.score(found.below[0].score);
+            let said = match found.rows.len() {
+                0 => format!(
+                    "Nothing of this source scored the least that was asked for: the nearest \
+                     record scored {nearest}. It may have no answer to this question."
+                ),
+                _ => format!(
+                    "{} more scored below the least that was asked for, the nearest of them \
+                     {nearest}.",
+                    work::counted(found.below.len() as u64, "record")
+                ),
+            };
+            block = block.push(
+                container(
+                    column![
+                        text(said).size(12),
+                        container(
+                            button(text("Show them anyway").size(12))
+                                .padding([5, 10])
+                                .style(theme::chip_button(false))
+                                .on_press(Message::ShowBelow(turn_idx)),
+                        )
+                        .id(Id::from(format!("show-below-{turn_idx}"))),
+                    ]
+                    .spacing(8),
+                )
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(theme::card),
+            );
+        }
+
+        let below = turn.below_shown.then_some(&found.below);
+        for (row_idx, r) in found
+            .rows
+            .iter()
+            .chain(below.into_iter().flatten())
+            .enumerate()
+        {
+            if row_idx == found.rows.len() {
+                block = block.push(
+                    text("Below the least score that was asked for:")
+                        .size(12)
+                        .style(theme::muted_text),
+                );
+            }
+            let selected = self.preview_open
+                && self.active_turn == Some(turn_idx)
+                && self.selected == Some(row_idx);
+
+            let top = row![
+                container(
+                    text(format!("#{}", r.rank))
+                        .font(Font::MONOSPACE)
+                        .size(11)
+                        .style(if selected {
+                            theme::accent_text
+                        } else {
+                            theme::secondary_text
+                        }),
+                )
+                .padding([2, 7])
+                .style(if selected {
+                    theme::accent_pill
+                } else {
+                    theme::pill
+                }),
+                text(r.title())
+                    .size(14)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
+                container(
+                    text(found.score(r.score))
+                        .font(Font::MONOSPACE)
+                        .size(11)
+                        .style(theme::secondary_text),
+                )
+                .padding([2, 7])
+                .style(theme::pill),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+
+            let mut card_col = column![top].spacing(6);
+
+            let mut tags = r.tags();
+            if let Some(unread) = found.unread(r) {
+                tags.push(format!("{} not read", work::pages(unread)));
+            }
+            if !tags.is_empty() {
+                card_col = card_col.push(
+                    text(
+                        tags.into_iter()
+                            .take(5)
+                            .collect::<Vec<_>>()
+                            .join("  \u{b7}  "),
+                    )
+                    .size(11)
+                    .style(theme::muted_text),
+                );
+            }
+
+            if let Some(raw) = &r.text {
+                let preview_text = snippet(raw);
+                if !preview_text.is_empty() {
+                    card_col = card_col.push(
+                        text(preview_text)
+                            .font(Font::MONOSPACE)
+                            .size(12)
+                            .style(theme::secondary_text)
+                            .line_height(1.4),
+                    );
+                }
+            }
+
+            block = block.push(
+                button(card_col)
+                    .padding([11, 14])
+                    .width(Length::Fill)
+                    .style(theme::result_card_button(selected))
+                    .on_press(Message::SelectResult(turn_idx, row_idx)),
+            );
+        }
+        block.into()
     }
 
     fn view_index(&self) -> El<'_> {
@@ -1260,50 +1541,84 @@ impl App {
         let can_run = !self.busy();
         let can_stop = self.stop.is_some();
 
+        let mut model_col = column![text("Embedding Model").size(15)].spacing(12);
+        if let Some(line) = self.origin.line() {
+            model_col = model_col.push(
+                container(text(line).size(12))
+                    .padding([8, 10])
+                    .width(Length::Fill)
+                    .style(|t| theme::status_banner(t, BannerKind::Neutral))
+                    .id(Id::new("model-origin")),
+            );
+        }
         let model_card = container(
-            column![
-                text("Embedding Model").size(15),
-                row![
-                    field(
-                        "GGUF model file",
-                        "/path/to/model.gguf",
-                        &i.model,
-                        Message::Model
-                    )
-                    .width(Length::Fill),
-                    button(
-                        row![
-                            icon(Icon::Folder, 14.0, Tone::Secondary),
-                            text("Browse").size(13),
-                        ]
-                        .spacing(7)
-                        .align_y(Alignment::Center),
-                    )
-                    .padding([9, 14])
-                    .style(theme::secondary_button)
-                    .on_press(Message::PickModel),
-                ]
-                .spacing(10)
-                .align_y(Alignment::End),
-                row![
-                    field(
-                        "Document prefix",
-                        "search_document: ",
-                        &i.document_prefix,
-                        Message::DocumentPrefix
-                    )
-                    .width(Length::Fill),
-                    field(
-                        "Query prefix",
-                        "search_query: ",
-                        &i.query_prefix,
-                        Message::QueryPrefix
-                    )
-                    .width(Length::Fill),
-                ]
-                .spacing(12),
-            ]
-            .spacing(12),
+            model_col
+                .push(
+                    row![
+                        field(
+                            "GGUF model file",
+                            "/path/to/model.gguf",
+                            &i.model,
+                            Message::Model
+                        )
+                        .width(Length::Fill),
+                        button(
+                            row![
+                                icon(Icon::Folder, 14.0, Tone::Secondary),
+                                text("Browse").size(13),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([9, 14])
+                        .style(theme::secondary_button)
+                        .on_press(Message::PickModel),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::End),
+                )
+                .push(
+                    row![
+                        field(
+                            "Document prefix",
+                            "search_document: ",
+                            &i.document_prefix,
+                            Message::DocumentPrefix
+                        )
+                        .width(Length::Fill),
+                        field(
+                            "Query prefix",
+                            "search_query: ",
+                            &i.query_prefix,
+                            Message::QueryPrefix
+                        )
+                        .width(Length::Fill),
+                    ]
+                    .spacing(12),
+                )
+                .push(
+                    column![
+                        text("Computed on").size(12).style(theme::secondary_text),
+                        container(
+                            pick_list(
+                                self.devices.as_slice(),
+                                self.device().cloned(),
+                                Message::Device
+                            )
+                            .text_size(13)
+                            .padding([8, 10])
+                            .width(Length::Fill)
+                        )
+                        .id(Id::new("device")),
+                        text(
+                            "The device that indexes this directory and embeds the questions \
+                             asked of it, of those the engine of this program computes on."
+                        )
+                        .size(11)
+                        .style(theme::muted_text),
+                    ]
+                    .spacing(5),
+                ),
         )
         .padding(18)
         .width(Length::Fill)
@@ -1408,8 +1723,18 @@ impl App {
             );
         }
 
-        if !self.summary.is_empty() {
-            content = content.push(stats_grid(&self.summary));
+        if let Some(ran) = &self.summary {
+            let mut said = column![].spacing(6);
+            for sentence in ran.sentences() {
+                said = said.push(text(sentence).size(13).line_height(1.4));
+            }
+            content = content.push(
+                container(said)
+                    .padding([12, 16])
+                    .width(Length::Fill)
+                    .style(theme::card)
+                    .id(Id::new("index-summary")),
+            );
         }
 
         scrollable(
@@ -1540,7 +1865,7 @@ impl App {
                 .width(Length::FillPortion(2))
                 .height(Length::Fill)
                 .style(theme::card),
-                container(document_preview(selected, false, false))
+                container(document_preview(selected, false, false, None))
                     .width(Length::FillPortion(3))
                     .height(Length::Fill),
             ]
@@ -1711,6 +2036,29 @@ impl App {
         .spacing(14)
         .max_width(820)
         .width(Length::Fill);
+
+        if !self.engine_found() {
+            content = content.push(
+                container(
+                    row![
+                        icon(Icon::Alert, 14.0, Tone::Danger),
+                        text(
+                            "No command aildb is beside this program or in a directory of \
+                             PATH. The lines below name it, and a client that is given them \
+                             does not find it until aildb is installed there: the installer \
+                             of aildb puts it beside this program."
+                        )
+                        .size(12),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Danger))
+                .id(Id::new("no-engine")),
+            );
+        }
 
         for (i, (title, what)) in self.exports().into_iter().enumerate() {
             let copied = self.copied == Some(i);

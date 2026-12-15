@@ -15,6 +15,7 @@ use std::path::Path;
 use aildb_installer::detect::{Device, Found};
 use aildb_installer::fetch::Remote;
 use aildb_installer::install::Said;
+use aildb_installer::model::{self, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
 use aildb_installer::wizard::{Message, Setup, Step, Wizard};
@@ -85,10 +86,21 @@ fn setup(top: &Path) -> Setup {
             sha256: "0".repeat(64),
             bytes: 729_000_000,
         }),
-        model: Remote {
-            url: "http://127.0.0.1:1/model".to_string(),
-            sha256: "0".repeat(64),
-            bytes: 84_106_624,
+        model: Offered {
+            remote: Remote {
+                url: "http://127.0.0.1:1/model".to_string(),
+                sha256: "0".repeat(64),
+                bytes: 84_106_624,
+            },
+            ..model::nomic()
+        },
+        card_model: Offered {
+            remote: Remote {
+                url: "http://127.0.0.1:1/card-model".to_string(),
+                sha256: "0".repeat(64),
+                bytes: 639_150_592,
+            },
+            ..model::qwen3()
         },
         uninstaller: None,
         dir: None,
@@ -185,7 +197,7 @@ fn the_steps_clicked_through() {
     });
     assert_eq!(w.model_file, "/models/m.gguf");
     act(&mut w, |ui| {
-        ui.click("Fetch nomic-embed-text v1.5").unwrap();
+        ui.click("Fetch Qwen3-Embedding-0.6B").unwrap();
     });
     act(&mut w, |ui| {
         ui.click("I agree to the licence of the model").unwrap();

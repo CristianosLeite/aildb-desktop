@@ -38,12 +38,21 @@ fn asked(top: &Path, model: Model) -> (Env, Asked, PathBuf) {
         uninstaller: None,
         fallback: None,
         model: Some(model),
+        processor_model: None,
         settings: Some(home.join(".config/aildb/gui.json")),
         stop: Default::default(),
         agreed: aildb_installer::licences::Agreed::ALL,
         mcp: None,
     };
     (Env::of(&[("HOME", &home)]), asked, home)
+}
+
+/// The model for the processor, fetched from a server of the test.
+fn offered(remote: Remote) -> model::Offered {
+    model::Offered {
+        remote,
+        ..model::nomic()
+    }
 }
 
 #[test]
@@ -55,7 +64,7 @@ fn a_model_fetched_and_kept() {
         sha256: sha256(BODY),
         bytes: BODY.len() as u64,
     };
-    let (env, a, home) = asked(top.path(), Model::Fetch(remote));
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
     // the window has settings already, which stay
     let at = a.settings.clone().unwrap();
     fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -89,6 +98,8 @@ fn a_model_fetched_and_kept() {
                 "file": file.to_str().unwrap(),
                 "document_prefix": "search_document: ",
                 "query_prefix": "search_query: ",
+                "name": "nomic-embed-text v1.5",
+                "card": false,
             },
         })
     );
@@ -120,7 +131,7 @@ fn a_model_that_cannot_be_fetched() {
         sha256: sha256(BODY),
         bytes: BODY.len() as u64,
     };
-    let (env, a, home) = asked(top.path(), Model::Fetch(remote));
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
     // the installation is made, and says what is missing
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(done.notes.len(), 1);
@@ -146,7 +157,7 @@ fn a_model_that_cannot_be_fetched() {
         sha256: sha256(&big),
         bytes: big.len() as u64,
     };
-    let (env, a, home) = asked(top.path(), Model::Fetch(remote));
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
     let stop = a.stop.clone();
     let done = install::install(&env, &a, &mut |s| {
         if matches!(s, Said::Fetched { done, .. } if done > 0) {
@@ -165,22 +176,137 @@ fn a_model_that_cannot_be_fetched() {
     assert_eq!(tree(&home), []);
 }
 
+/// A GGUF file of the version 3 with no tensor, whose keys are
+/// strings, but one that is a number of 32 bits.
+fn gguf(keys: &[(&str, &str)]) -> Vec<u8> {
+    let mut file = b"GGUF".to_vec();
+    file.extend(3u32.to_le_bytes());
+    file.extend(0u64.to_le_bytes());
+    file.extend((keys.len() as u64 + 1).to_le_bytes());
+    let text = |file: &mut Vec<u8>, text: &str| {
+        file.extend((text.len() as u64).to_le_bytes());
+        file.extend(text.as_bytes());
+    };
+    text(&mut file, "general.quantization_version");
+    file.extend(4u32.to_le_bytes());
+    file.extend(2u32.to_le_bytes());
+    for (key, value) in keys {
+        text(&mut file, key);
+        file.extend(8u32.to_le_bytes());
+        text(&mut file, value);
+    }
+    file
+}
+
+/// What a file says of itself, as the two files that are offered and
+/// a model that generates say it.
+#[test]
+fn what_a_file_says_it_is() {
+    let top = tempfile::tempdir().unwrap();
+    let at = |name: &str, bytes: &[u8]| {
+        let path = top.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    };
+    let nomic = at(
+        "a.gguf",
+        &gguf(&[
+            ("general.architecture", "nomic-bert"),
+            ("general.name", "nomic-embed-text-v1.5"),
+        ]),
+    );
+    let identity = model::identity(&nomic);
+    assert_eq!(
+        (identity.architecture.as_str(), identity.name.as_str()),
+        ("nomic-bert", "nomic-embed-text-v1.5")
+    );
+    assert_eq!(
+        identity.prefixes(),
+        (model::DOCUMENT_PREFIX, model::QUERY_PREFIX)
+    );
+    let qwen = at(
+        "b.gguf",
+        &gguf(&[
+            ("general.architecture", "qwen3"),
+            ("general.type", "model"),
+            ("general.name", "Qwen3 Embedding 0.6b"),
+        ]),
+    );
+    assert_eq!(
+        model::identity(&qwen).prefixes(),
+        ("", model::CARD_QUERY_PREFIX)
+    );
+    // a model of the same architecture that generates text has none
+    let generator = at(
+        "c.gguf",
+        &gguf(&[
+            ("general.architecture", "qwen3"),
+            ("general.name", "Qwen3 4B Instruct"),
+        ]),
+    );
+    assert_eq!(model::identity(&generator).prefixes(), ("", ""));
+    // and neither has what is no GGUF file, is cut short, or is gone
+    let whole = gguf(&[("general.architecture", "nomic-bert")]);
+    for other in [
+        at("d.gguf", b"no model"),
+        at("e.gguf", &whole[..whole.len() - 3]),
+        top.path().join("gone.gguf"),
+    ] {
+        assert_eq!(model::identity(&other), model::Identity::default());
+    }
+}
+
 #[test]
 fn a_model_that_is_on_the_disk() {
     let top = tempfile::tempdir().unwrap();
-    let nomic = top.path().join("nomic-embed-text-v1.5.f16.gguf");
+    // the prefixes are those of the model that a file says it is,
+    // whatever its name
+    let nomic = top.path().join("renamed.gguf");
+    let qwen = top.path().join("nomic-embed-text-by-its-name.gguf");
     let other = top.path().join("other.gguf");
-    fs::write(&nomic, b"x").unwrap();
+    fs::write(
+        &nomic,
+        gguf(&[
+            ("general.architecture", "nomic-bert"),
+            ("general.name", "nomic-embed-text-v1.5"),
+        ]),
+    )
+    .unwrap();
+    fs::write(
+        &qwen,
+        gguf(&[
+            ("general.architecture", "qwen3"),
+            ("general.name", "Qwen3 Embedding 0.6b"),
+        ]),
+    )
+    .unwrap();
     fs::write(&other, b"y").unwrap();
-    for (file, prefix) in [(&nomic, "search_document: "), (&other, "")] {
+    for (file, document, query, name) in [
+        (
+            &nomic,
+            "search_document: ",
+            "search_query: ",
+            Some("nomic-embed-text-v1.5"),
+        ),
+        (
+            &qwen,
+            "",
+            model::CARD_QUERY_PREFIX,
+            Some("Qwen3 Embedding 0.6b"),
+        ),
+        (&other, "", "", None),
+    ] {
         let (env, a, _) = asked(top.path(), Model::File(file.clone()));
         let done = install::install(&env, &a, &mut |_| {}).unwrap();
         assert_eq!(done.notes, Vec::<String>::new());
         let named = &settings(a.settings.as_ref().unwrap())["model"];
-        // the prefixes are known for the model of that name alone
         assert_eq!(named["file"], file.to_str().unwrap());
-        assert_eq!(named["document_prefix"], prefix);
-        assert_eq!(named["query_prefix"], prefix.replace("document", "query"));
+        assert_eq!(named["document_prefix"], document);
+        assert_eq!(named["query_prefix"], query);
+        // the name the file has, and nothing of a card: the file
+        // was chosen by a person
+        assert_eq!(named.get("name").and_then(|n| n.as_str()), name);
+        assert!(named.get("card").is_none());
         // the file is the user's: it is nowhere in the manifest
         assert!(install::uninstall(&env, None).unwrap().is_empty());
         assert!(file.is_file());
@@ -191,11 +317,25 @@ fn a_model_that_is_on_the_disk() {
 /// address has the revision its SHA-256 was read at.
 #[test]
 fn the_model_that_is_offered() {
-    let remote = model::remote();
-    assert!(remote.url.starts_with("https://huggingface.co/nomic-ai/"));
-    assert!(remote.url.ends_with(model::FILE));
-    assert!(!remote.url.contains("/main/") && !remote.url.contains(' '));
-    assert_eq!(remote.sha256.len(), 64);
+    for (offered, author) in [(model::nomic(), "nomic-ai"), (model::qwen3(), "Qwen")] {
+        let remote = &offered.remote;
+        assert!(
+            remote
+                .url
+                .starts_with(&format!("https://huggingface.co/{author}/"))
+        );
+        assert!(remote.url.ends_with(&offered.file));
+        assert!(!remote.url.contains("/main/") && !remote.url.contains(' '));
+        assert_eq!(remote.sha256.len(), 64);
+    }
+    // the one for a card with a variant for a card, the other with
+    // that of the processor
+    assert_eq!(model::offered("cpu"), model::nomic());
+    for variant in ["vulkan", "cuda", "metal"] {
+        assert_eq!(model::offered(variant), model::qwen3());
+    }
+    assert!(model::qwen3().card && !model::nomic().card);
+    assert_eq!(model::qwen3().document_prefix, "");
 }
 
 /// A model that is in the directory of the models already, and that
@@ -212,7 +352,7 @@ fn a_model_that_was_there_is_left() {
         sha256: sha256(BODY),
         bytes: BODY.len() as u64,
     };
-    let (env, a, home) = asked(top.path(), Model::Fetch(remote.clone()));
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote.clone())));
     let models = home.join(".local/share/aildb/models");
     let model = models.join(model::FILE);
     fs::create_dir_all(&models).unwrap();
@@ -284,7 +424,7 @@ fn a_directory_of_the_models_that_is_a_link_by_now() {
         sha256: sha256(BODY),
         bytes: BODY.len() as u64,
     };
-    let (env, a, home) = asked(top.path(), Model::Fetch(remote));
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
     let models = home.join(".local/share/aildb/models");
     install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(fs::read(models.join(model::FILE)).unwrap(), BODY);

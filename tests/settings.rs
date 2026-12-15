@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use aildb_desktop::settings::{Model, RECENT, Settings, Tab};
-use aildb_desktop::work::Indexing;
+use aildb_desktop::work::{Indexing, Origin};
 
 #[test]
 fn settings_read_back() {
@@ -22,9 +22,31 @@ fn settings_read_back() {
         file: PathBuf::from("/models/m.gguf"),
         document_prefix: "search_document: ".to_string(),
         query_prefix: "search_query: ".to_string(),
+        name: "nomic-embed-text v1.5".to_string(),
+        card: Some(false),
     });
+    // the model of the directory that was indexed last has no name,
+    // and the device is kept by the name the engine gives it
+    s.last = Some(Model {
+        file: PathBuf::from("/models/other.gguf"),
+        query_prefix: "ask: ".to_string(),
+        ..Model::default()
+    });
+    s.device = Some("CUDA0".to_string());
     s.save(&file).unwrap();
     assert_eq!(Settings::load(&file), s);
+    // settings that an installer or a window of before wrote have
+    // none of that
+    std::fs::write(
+        &file,
+        b"{\"model\":{\"file\":\"/m.gguf\",\"document_prefix\":\"d\",\"query_prefix\":\"q\"}}",
+    )
+    .unwrap();
+    let old = Settings::load(&file);
+    let model = old.model.unwrap();
+    assert_eq!((model.name.as_str(), model.card), ("", None));
+    assert_eq!((old.last, old.device), (None, None));
+    s.save(&file).unwrap();
     assert!(!file.with_extension("json.tmp").exists());
     // a file that is not what this wrote is a first run
     std::fs::write(&file, b"not json").unwrap();
@@ -79,7 +101,9 @@ fn recent_and_pinned_targets() {
 }
 
 /// The model of the settings is what the inputs of a directory
-/// without an index begin with, while its file is there.
+/// without an index begin with, while its file is there: the one the
+/// installer wrote, and without it the one of the directory that was
+/// indexed last. The inputs say which it is.
 #[test]
 fn the_model_of_a_new_index() {
     let top = tempfile::tempdir().unwrap();
@@ -88,20 +112,77 @@ fn the_model_of_a_new_index() {
         file: file.clone(),
         document_prefix: "d: ".to_string(),
         query_prefix: "q: ".to_string(),
+        name: "Some-Embedding".to_string(),
+        card: Some(true),
     };
-    let none = Indexing::of(top.path(), None);
+    let (none, origin) = Indexing::of(top.path(), None, None);
     assert_eq!(
         (none.model.as_str(), none.document_prefix.as_str()),
         ("", "")
     );
+    assert_eq!(origin, Origin::Nothing);
+    assert!(origin.line().unwrap().contains("Name a model file"));
     // a file that is gone is not named
-    assert_eq!(Indexing::of(top.path(), Some(&model)), none);
+    assert_eq!(
+        Indexing::of(top.path(), Some(&model), Some(&model)),
+        (none, Origin::Nothing)
+    );
     std::fs::write(&file, b"a model").unwrap();
-    let with = Indexing::of(top.path(), Some(&model));
+    let (with, origin) = Indexing::of(top.path(), Some(&model), None);
     assert_eq!(with.model, file.to_str().unwrap());
     assert_eq!(
         (with.document_prefix.as_str(), with.query_prefix.as_str()),
         ("d: ", "q: ")
     );
     assert!(with.store && with.groups);
+    // the view says which model it is and why it is that one
+    let line = origin.line().unwrap();
+    assert!(
+        line.contains("Some-Embedding") && line.contains("computes on a graphics card"),
+        "{line}"
+    );
+    let processor = Model {
+        card: Some(false),
+        ..model.clone()
+    };
+    let line = Indexing::of(top.path(), Some(&processor), None)
+        .1
+        .line()
+        .unwrap();
+    assert!(line.contains("on the processor alone"), "{line}");
+    let named = Model {
+        card: None,
+        ..model.clone()
+    };
+    let line = Indexing::of(top.path(), Some(&named), None)
+        .1
+        .line()
+        .unwrap();
+    assert!(line.contains("named to the installer"), "{line}");
+
+    // the model of the directory that was indexed last, where the
+    // installer wrote none or its file is gone
+    let other = top.path().join("other.gguf");
+    std::fs::write(&other, b"another model").unwrap();
+    let last = Model {
+        file: other.clone(),
+        query_prefix: "ask: ".to_string(),
+        ..Model::default()
+    };
+    let (with, origin) = Indexing::of(top.path(), None, Some(&last));
+    assert_eq!(origin, Origin::Last);
+    assert!(origin.line().unwrap().contains("indexed last"));
+    assert_eq!(
+        (with.model.as_str(), with.query_prefix.as_str()),
+        (other.to_str().unwrap(), "ask: ")
+    );
+    // the one of the installer comes first
+    let (with, origin) = Indexing::of(top.path(), Some(&model), Some(&last));
+    assert_eq!(with.model, file.to_str().unwrap());
+    assert!(matches!(origin, Origin::Installed { .. }));
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        Indexing::of(top.path(), Some(&model), Some(&last)).1,
+        Origin::Last
+    );
 }

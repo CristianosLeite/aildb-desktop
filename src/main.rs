@@ -21,11 +21,9 @@ fn main() -> ExitCode {
             }
         },
         ["--version" | "-V"] => {
-            let _ = writeln!(
-                std::io::stdout(),
-                "aildb-desktop {}",
-                env!("CARGO_PKG_VERSION")
-            );
+            // this program and the engine in it, a line each
+            let [this, engine] = aildb_desktop::versions();
+            let _ = writeln!(std::io::stdout(), "{this}\n{engine}");
             ExitCode::SUCCESS
         }
         ["--help" | "-h"] => {

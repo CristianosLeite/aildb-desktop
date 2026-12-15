@@ -39,6 +39,10 @@ pub struct Asked {
     pub fallback: Option<Payload>,
     /// The model that the window gives a new index.
     pub model: Option<Model>,
+    /// The model that is fetched in the place of `model` where that
+    /// one is offered for a card and the variant turns out not to
+    /// compute on one here. Without it such a model is not fetched.
+    pub processor_model: Option<Model>,
     /// The settings of the window, where the model is written.
     pub settings: Option<PathBuf>,
     /// Set, it ends the fetch of the model.
@@ -88,7 +92,12 @@ pub const PROCESSOR: &str = "cpu";
 /// is the one that a failure leaves.
 ///
 /// The model comes last, and an installation without it is whole: a
-/// model that cannot be fetched is a note.
+/// model that cannot be fetched is a note. A model that is fetched
+/// for a card is the one of the variant that was asked for, and not
+/// of an installation that computes on the processor: there the
+/// model of the processor is fetched in its place, or none where the
+/// installer was given none, and a note says which. A file that was
+/// chosen is the model whatever the variant.
 pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let fetches = matches!(asked.model, Some(Model::Fetch(_)));
     let missing = asked.agreed.missing(&asked.variant, fetches);
@@ -106,6 +115,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     let places = system::places(env, asked.dir.as_deref())?;
     let lock = system::lock(&places.files)?;
     let mut done = write(env, asked, &places, lock.made(), said)?;
+    let mut model = asked.model.as_ref();
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
         if let Err(detect::Unfit { starts, why }) = detect::check(&done.places.files) {
@@ -142,6 +152,28 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                     asked.variant
                 ),
             );
+            if let Some(Model::Fetch(of_card)) = model
+                && of_card.card
+            {
+                model = asked.processor_model.as_ref();
+                // which model it is now, and not that it is there:
+                // it is fetched last, and a note says so if it is not
+                done.notes.push(match model {
+                    Some(Model::Fetch(other)) => format!(
+                        "the model {} is the one for a card, and {} was chosen in its place",
+                        of_card.name, other.name
+                    ),
+                    Some(Model::File(file)) => format!(
+                        "the model {} is the one for a card, and {} was chosen in its place",
+                        of_card.name,
+                        file.display()
+                    ),
+                    None => format!(
+                        "the model {} is the one for a card and was not fetched: one is chosen in the window",
+                        of_card.name
+                    ),
+                });
+            }
         }
     }
     // whole: its manifest is the one of the directory now, and what
@@ -171,7 +203,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
         done.manifest
             .save(&done.places.files.join(Manifest::NAME))?;
     }
-    if let Some(model) = &asked.model {
+    if let Some(model) = model {
         if let Err(e) = the_model(asked, model, &mut done, said) {
             done.notes.push(format!(
                 "the model was not installed, and one is chosen in the window: {e}"
@@ -191,10 +223,11 @@ fn the_model(
     done: &mut Done,
     said: &mut dyn FnMut(Said),
 ) -> Result<()> {
-    let (file, prefixes) = match model {
-        Model::Fetch(remote) => {
+    let (file, named) = match model {
+        Model::Fetch(offered) => {
+            let remote = &offered.remote;
             said(Said::Part("Fetching the model"));
-            let to = done.places.models.join(model::FILE);
+            let to = done.places.models.join(&offered.file);
             let part = fetch::part(&to);
             done.manifest.directory(&done.places.models)?;
             // the directory of the models is where the system said
@@ -253,25 +286,40 @@ fn the_model(
                     .retain(|e| *e != Entry::Kept(part.clone()));
                 done.manifest.kept(&to)?;
             }
-            (to, (model::DOCUMENT_PREFIX, model::QUERY_PREFIX))
+            let named = Named {
+                document_prefix: offered.document_prefix.clone(),
+                query_prefix: offered.query_prefix.clone(),
+                name: offered.name.clone(),
+                card: Some(offered.card),
+            };
+            (to, named)
         }
         Model::File(file) => {
-            // the prefixes are those of the model of that name
-            let known = file
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with("nomic-embed-text"));
-            let prefixes = if known {
-                (model::DOCUMENT_PREFIX, model::QUERY_PREFIX)
-            } else {
-                ("", "")
+            // the prefixes are those of the model that the file
+            // says it is, whatever its name
+            let identity = model::identity(file);
+            let (document_prefix, query_prefix) = identity.prefixes();
+            let named = Named {
+                document_prefix: document_prefix.to_string(),
+                query_prefix: query_prefix.to_string(),
+                name: identity.name,
+                card: None,
             };
-            (file.clone(), prefixes)
+            (file.clone(), named)
         }
     };
     match &asked.settings {
-        Some(at) => name_the_model(at, &file, prefixes),
+        Some(at) => name_the_model(at, &file, &named),
         None => Ok(()),
     }
+}
+
+/// What the window is told of a model beside its file.
+struct Named {
+    document_prefix: String,
+    query_prefix: String,
+    name: String,
+    card: Option<bool>,
 }
 
 /// The member `model` of the settings of the window, `gui.json`, as
@@ -279,7 +327,7 @@ fn the_model(
 /// written here, and not by the code of the window, so that what
 /// installs without a window has nothing of one in it:
 /// `tests/model.rs` has the window read it.
-fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> {
+fn name_the_model(at: &Path, file: &Path, named: &Named) -> Result<()> {
     let file = file.to_str().ok_or_else(|| {
         Error::invalid(format!(
             "the path {} is not UTF-8 and cannot be kept in the settings",
@@ -293,9 +341,17 @@ fn name_the_model(at: &Path, file: &Path, prefixes: (&str, &str)) -> Result<()> 
         .unwrap_or_else(|| json!({}));
     all["model"] = json!({
         "file": file,
-        "document_prefix": prefixes.0,
-        "query_prefix": prefixes.1,
+        "document_prefix": named.document_prefix,
+        "query_prefix": named.query_prefix,
     });
+    // the name a person reads, and whether the model was chosen for
+    // a graphics card, where they are known
+    if !named.name.is_empty() {
+        all["model"]["name"] = json!(named.name);
+    }
+    if let Some(card) = named.card {
+        all["model"]["card"] = json!(card);
+    }
     let wrote = |e| Error::io(format!("cannot write {}", at.display()), e);
     if let Some(dir) = at.parent() {
         fs::create_dir_all(dir).map_err(wrote)?;

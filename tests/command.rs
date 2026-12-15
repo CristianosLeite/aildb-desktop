@@ -17,7 +17,22 @@ fn run(args: &[&str]) -> (Option<i32>, String, String) {
 
 #[test]
 fn the_version_and_the_usage() {
-    let version = format!("aildb-desktop {}\n", env!("CARGO_PKG_VERSION"));
+    // this program and the engine in it, each with its version and
+    // the revision of its sources
+    let [this, engine] = aildb_desktop::versions();
+    assert!(
+        this.starts_with(&format!("aildb-desktop {} (", env!("CARGO_PKG_VERSION"))),
+        "{this}"
+    );
+    assert!(
+        engine.starts_with(&format!("engine aildb {} (", aildb::VERSION)),
+        "{engine}"
+    );
+    // the revision of the engine is the one Cargo.lock has
+    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.lock")).unwrap();
+    let revision = aildb_desktop::ENGINE_REVISION;
+    assert!(lock.contains(&format!("#{revision}")), "{revision}");
+    let version = format!("{this}\n{engine}\n");
     for flag in ["--version", "-V"] {
         assert_eq!(run(&[flag]), (Some(0), version.clone(), String::new()));
     }

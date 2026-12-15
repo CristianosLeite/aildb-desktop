@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 
 use aildb::store::Index;
 use aildb_desktop::settings::Tab;
-use aildb_desktop::work::{self, BROWSED, STOPPED};
+use aildb_desktop::work::{self, BROWSED, Ran};
 use aildb_desktop::{App, Message, Status};
 
 fn put(dir: &Path, path: &str, lines: usize) {
@@ -27,9 +27,18 @@ fn send(app: &mut App, messages: impl IntoIterator<Item = Message>) {
     }
 }
 
-fn pair(pairs: &[(String, String)], name: &str) -> String {
-    let found = pairs.iter().find(|(k, _)| k == name);
-    found.map(|(_, v)| v.clone()).unwrap_or_default()
+/// A figure of what a run did, by the name the engine gives it.
+fn pair(ran: &Ran, name: &str) -> String {
+    let s = &ran.summary;
+    match name {
+        "stopped" => s.stopped.to_string(),
+        "files" => s.files.to_string(),
+        "records" => s.records.to_string(),
+        "unchanged" => s.unchanged.to_string(),
+        "embedded" => s.embedded.to_string(),
+        "bytes" => s.bytes.to_string(),
+        _ => panic!("{name}"),
+    }
 }
 
 /// The page that the button asks for, read and given back.
@@ -46,9 +55,19 @@ fn turn(app: &mut App, next: bool) {
     send(app, [Message::Browsed(opened, read)]);
     assert!(!app.busy());
 }
+/// One test of this file at a time. A lock of an index is held by an
+/// open file, which a process that another test starts at that
+/// moment has too until it runs its program: the lock then outlives
+/// the writer for an instant, and a refresh right after it finds
+/// the index taken. On macOS a search of this file said so once.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[test]
 fn a_run_that_is_stopped_and_the_pages_of_its_records() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let dir = top.path().join("project");
@@ -80,7 +99,7 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     let done = {
         let app = &mut app;
         let pressed = &mut pressed;
-        work::index(&dir, &asked, &stop, &mut |p| {
+        work::index(&dir, &asked, None, &stop, &mut |p| {
             if p.files_done == 1 && !*pressed {
                 *pressed = true;
                 send(app, [Message::StopIndex]);
@@ -90,7 +109,7 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     assert!(pressed && stop.load(Ordering::Relaxed));
     assert!(matches!(&app.status, Status::Working(w) if w == "stopping the run"));
     let pairs = done.clone().unwrap();
-    assert_eq!(pair(&pairs, STOPPED), "true");
+    assert_eq!(pair(&pairs, "stopped"), "true");
     assert_eq!(pair(&pairs, "files"), "1");
     assert_eq!(pair(&pairs, "records"), "600");
     let run = app.run;
@@ -108,9 +127,9 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     // the next run does what was left, and no more
     send(&mut app, [Message::RunIndex]);
     let stop = app.stop.clone().unwrap();
-    let done = work::index(&dir, &app.indexing.clone(), &stop, &mut |_| {});
+    let done = work::index(&dir, &app.indexing.clone(), None, &stop, &mut |_| {});
     let pairs = done.clone().unwrap();
-    assert_eq!(pair(&pairs, STOPPED), "false");
+    assert_eq!(pair(&pairs, "stopped"), "false");
     assert_eq!(pair(&pairs, "unchanged"), "1");
     assert_eq!(pair(&pairs, "embedded"), "1200");
     assert_eq!(pair(&pairs, "records"), "1800");
@@ -123,8 +142,8 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     let before = std::fs::read(dir.join(".aildb")).unwrap();
     let stop = work::Stop::default();
     stop.store(true, Ordering::Relaxed);
-    let pairs = work::index(&dir, &app.indexing.clone(), &stop, &mut |_| {}).unwrap();
-    assert_eq!(pair(&pairs, STOPPED), "true");
+    let pairs = work::index(&dir, &app.indexing.clone(), None, &stop, &mut |_| {}).unwrap();
+    assert_eq!(pair(&pairs, "stopped"), "true");
     assert_eq!(pair(&pairs, "records"), "1800");
     assert_eq!(pair(&pairs, "bytes"), before.len().to_string());
     assert!(std::fs::read(dir.join(".aildb")).unwrap() == before);
@@ -135,6 +154,7 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     let pairs = work::index(
         &dir,
         &app.indexing.clone(),
+        None,
         &work::Stop::default(),
         &mut |_| {},
     );
@@ -146,7 +166,7 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
     let opened = app.opened;
     send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
     let report = app.browsed.report.clone();
-    assert!(report.contains(&("records".to_string(), "1230".to_string())));
+    assert!(report.contains(&("Records".to_string(), "1230".to_string())));
     assert_eq!((app.browsed.first, app.browsed.total), (0, 1230));
     assert_eq!(app.browsed.records.len(), BROWSED);
     // every record that was not taken out, once, in the order of the
@@ -190,6 +210,7 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
 
 #[test]
 fn what_a_run_says_after_its_target_was_closed_is_not_shown() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let (first, second) = (top.path().join("first"), top.path().join("second"));
@@ -215,6 +236,7 @@ fn what_a_run_says_after_its_target_was_closed_is_not_shown() {
     let done_of_first = work::index(
         &first,
         &app.indexing.clone(),
+        None,
         &work::Stop::default(),
         &mut |p| seen.push(p),
     );
@@ -237,7 +259,7 @@ fn what_a_run_says_after_its_target_was_closed_is_not_shown() {
     );
     assert!(app.progress.is_none());
     send(&mut app, [Message::Indexed(run_of_first, done_of_first)]);
-    assert!(app.busy() && app.summary.is_empty());
+    assert!(app.busy() && app.summary.is_none());
     assert!(matches!(&app.status, Status::Working(w) if w.contains("second")));
     // and the button still stops the run that is shown
     send(&mut app, [Message::StopIndex]);
@@ -246,12 +268,13 @@ fn what_a_run_says_after_its_target_was_closed_is_not_shown() {
     let done = work::index(
         &second,
         &app.indexing.clone(),
+        None,
         &work::Stop::default(),
         &mut |_| {},
     );
     send(&mut app, [Message::Indexed(run, done)]);
     assert!(!app.busy() && app.stop.is_none());
-    assert_eq!(pair(&app.summary, "records"), "5");
+    assert_eq!(pair(app.summary.as_ref().unwrap(), "records"), "5");
 
     // a target that is taken off the list ends its run as well
     send(&mut app, [Message::RunIndex]);

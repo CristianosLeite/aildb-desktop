@@ -7,11 +7,13 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use aildb_installer::fetch::Remote;
 use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::manifest::Manifest;
+use aildb_installer::model::{self, Model};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
-use common::{CARD, PROCESSOR, aildb, payload_of};
+use common::{Answer, CARD, PROCESSOR, aildb, payload_of, serve, sha256};
 
 fn kept(dir: &Path, name: &str, bytes: &[u8]) -> Payload {
     let path = dir.join(name);
@@ -34,6 +36,7 @@ fn asked(top: &Path, variant: &str, aildb_of_it: &[u8], fallback: bool) -> (Env,
         },
         uninstaller: None,
         model: None,
+        processor_model: None,
         settings: None,
         stop: Default::default(),
         agreed: aildb_installer::licences::Agreed::ALL,
@@ -229,4 +232,217 @@ fn the_directory_is_the_one_that_was_locked() {
     let dir = home.join("a/aildb");
     assert!(install::uninstall(&env, Some(&dir)).unwrap().is_empty());
     assert_eq!(common::tree(&home.join("a")), []);
+}
+
+/// A model that a server of the test gives, with its requests.
+fn served(
+    of: model::Offered,
+    body: &[u8],
+) -> (Model, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let (url, requests, _) = serve(body.to_vec(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    (Model::Fetch(model::Offered { remote, ..of }), requests)
+}
+
+fn settings(at: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(at).unwrap()).unwrap()
+}
+
+const OF_CARD: &[u8] = b"the model for a card, as far as a test goes";
+const OF_PROCESSOR: &[u8] = b"the model for the processor, as far as a test goes";
+
+#[test]
+fn the_model_is_the_one_of_the_variant_that_stays() {
+    let fails = b"#!/bin/sh\necho 'no libvulkan.so.1' >&2\nexit 127\n";
+
+    // the variant for a card does not start, and the one of the
+    // processor is installed: the model is the one of the processor,
+    // by its file, its name and its prefixes, and the server of the
+    // other is not asked
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, files) = asked(top.path(), "vulkan", fails, true);
+    let (of_card, card_requests) = served(model::qwen3(), OF_CARD);
+    let (of_processor, processor_requests) = served(model::nomic(), OF_PROCESSOR);
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.model = Some(of_card.clone());
+    a.processor_model = Some(of_processor.clone());
+    a.settings = Some(at.clone());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "cpu");
+    assert_eq!(
+        Manifest::load(&files.join(Manifest::NAME)).unwrap().variant,
+        "cpu"
+    );
+    assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+    assert_eq!(
+        done.notes[1],
+        "the model Qwen3-Embedding-0.6B is the one for a card, and nomic-embed-text v1.5 was chosen in its place"
+    );
+    let models = &done.places.models;
+    assert_eq!(fs::read(models.join(model::FILE)).unwrap(), OF_PROCESSOR);
+    assert!(!models.join(model::CARD_FILE).exists());
+    assert_eq!(card_requests.lock().unwrap().len(), 0);
+    assert_eq!(processor_requests.lock().unwrap().len(), 1);
+    assert_eq!(
+        settings(&at),
+        serde_json::json!({
+            "model": {
+                "file": models.join(model::FILE).to_str().unwrap(),
+                "document_prefix": model::DOCUMENT_PREFIX,
+                "query_prefix": model::QUERY_PREFIX,
+                "name": "nomic-embed-text v1.5",
+                "card": false,
+            },
+        })
+    );
+
+    // an installer that was given no model for the processor fetches
+    // none, and says so: the window asks for one
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, _) = asked(top.path(), "vulkan", fails, true);
+    let (of_card, card_requests) = served(model::qwen3(), OF_CARD);
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.model = Some(of_card);
+    a.settings = Some(at.clone());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "cpu");
+    assert_eq!(
+        done.notes[1],
+        "the model Qwen3-Embedding-0.6B is the one for a card and was not fetched: one is chosen in the window"
+    );
+    assert_eq!(card_requests.lock().unwrap().len(), 0);
+    assert!(!done.places.models.join(model::CARD_FILE).exists());
+    assert!(!at.exists());
+
+    // a file that was chosen is the model whatever the variant
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, _) = asked(top.path(), "vulkan", fails, true);
+    let chosen = top.path().join("chosen.gguf");
+    fs::write(&chosen, b"no model at all").unwrap();
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.model = Some(Model::File(chosen.clone()));
+    a.processor_model = Some(of_processor);
+    a.settings = Some(at.clone());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "cpu");
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert_eq!(settings(&at)["model"]["file"], chosen.to_str().unwrap());
+    assert_eq!(processor_requests.lock().unwrap().len(), 1);
+
+    // and a variant that computes on a card has the model of a card
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, _) = asked(top.path(), "vulkan", &aildb(&[PROCESSOR, CARD]), true);
+    let (of_card, card_requests) = served(model::qwen3(), OF_CARD);
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.model = Some(of_card);
+    a.processor_model = Some(Model::Fetch(model::Offered {
+        remote: Remote {
+            url: "http://127.0.0.1:1/model".to_string(),
+            ..model::remote()
+        },
+        ..model::nomic()
+    }));
+    a.settings = Some(at.clone());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(
+        fs::read(done.places.models.join(model::CARD_FILE)).unwrap(),
+        OF_CARD
+    );
+    assert_eq!(card_requests.lock().unwrap().len(), 1);
+    let named = settings(&at);
+    assert_eq!(named["model"]["name"], "Qwen3-Embedding-0.6B");
+    assert_eq!(named["model"]["card"], true);
+    assert_eq!(named["model"]["query_prefix"], model::CARD_QUERY_PREFIX);
+    assert_eq!(named["model"]["document_prefix"], "");
+}
+
+#[test]
+fn the_model_in_the_place_of_another_is_said_before_it_is_there() {
+    let fails = b"#!/bin/sh\necho 'no libvulkan.so.1' >&2\nexit 127\n";
+    let chosen = "the model Qwen3-Embedding-0.6B is the one for a card, and nomic-embed-text v1.5 was chosen in its place";
+
+    // a file that is not the model is where the model goes: the note
+    // says which model was chosen, and the next that it is not there
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, _) = asked(top.path(), "vulkan", fails, true);
+    let (of_card, _) = served(model::qwen3(), OF_CARD);
+    let (of_processor, processor_requests) = served(model::nomic(), OF_PROCESSOR);
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.model = Some(of_card.clone());
+    a.processor_model = Some(of_processor.clone());
+    a.settings = Some(at.clone());
+    let models = top.path().join("home/aildb/models");
+    fs::create_dir_all(&models).unwrap();
+    fs::write(models.join(model::FILE), b"of someone else").unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.places.models, models);
+    assert_eq!(done.notes.len(), 3, "{:?}", done.notes);
+    assert_eq!(done.notes[1], chosen);
+    assert!(
+        done.notes[2].starts_with("the model was not installed, and one is chosen in the window: "),
+        "{}",
+        done.notes[2]
+    );
+    assert!(
+        !done.notes.iter().any(|n| n.contains("was fetched")),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(
+        fs::read(models.join(model::FILE)).unwrap(),
+        b"of someone else"
+    );
+    assert_eq!(processor_requests.lock().unwrap().len(), 0);
+    assert!(!at.exists());
+
+    // a server that has no such file: the same two notes
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, _) = asked(top.path(), "vulkan", fails, true);
+    let (url, requests, _) = serve(OF_PROCESSOR.to_vec(), Answer::Missing);
+    a.model = Some(of_card.clone());
+    a.processor_model = Some(Model::Fetch(model::Offered {
+        remote: Remote {
+            url,
+            sha256: sha256(OF_PROCESSOR),
+            bytes: OF_PROCESSOR.len() as u64,
+        },
+        ..model::nomic()
+    }));
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.settings = Some(at.clone());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 3, "{:?}", done.notes);
+    assert_eq!(done.notes[1], chosen);
+    assert!(done.notes[2].starts_with("the model was not installed"));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(!at.exists());
+
+    // the model is there already, with its bytes: it is the model,
+    // no server is asked, and the note does not say that it was
+    // fetched
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, _) = asked(top.path(), "vulkan", fails, true);
+    let (of_processor, processor_requests) = served(model::nomic(), OF_PROCESSOR);
+    a.model = Some(of_card);
+    a.processor_model = Some(of_processor);
+    let at = top.path().join("home/.config/aildb/gui.json");
+    a.settings = Some(at.clone());
+    let models = top.path().join("home/aildb/models");
+    fs::create_dir_all(&models).unwrap();
+    fs::write(models.join(model::FILE), OF_PROCESSOR).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+    assert_eq!(done.notes[1], chosen);
+    assert_eq!(processor_requests.lock().unwrap().len(), 0);
+    assert_eq!(settings(&at)["model"]["name"], "nomic-embed-text v1.5");
+    assert_eq!(
+        settings(&at)["model"]["file"],
+        models.join(model::FILE).to_str().unwrap()
+    );
 }

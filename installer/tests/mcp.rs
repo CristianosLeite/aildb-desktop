@@ -71,6 +71,7 @@ impl Machine {
             uninstaller: None,
             fallback: None,
             model: None,
+            processor_model: None,
             settings: None,
             stop: Default::default(),
             agreed: Agreed::ALL,
