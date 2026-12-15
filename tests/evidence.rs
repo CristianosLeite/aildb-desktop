@@ -496,3 +496,51 @@ fn the_feed_follows_a_new_turn_from_its_end_alone() {
     );
     assert_eq!(app.place, Some(above));
 }
+
+/// What is wrong in the options is said for its turn, and the turn
+/// after it is as any other: a recall that is no number, one that is
+/// out of its range, a filter that is not one, and then a recall and
+/// a filter that are.
+#[test]
+fn options_that_are_wrong_and_the_turn_after_them() {
+    let top = tempfile::tempdir().unwrap();
+    let dir = indexed(top.path());
+    let mut app = App::new(None);
+    open(&mut app, &dir);
+    let failed = |app: &App| match &app.turns.last().unwrap().outcome {
+        TurnOutcome::Error(line) => line.clone(),
+        other => panic!("{other:?}"),
+    };
+    for (recall, filters) in [("much", ""), ("7", ""), ("", "language")] {
+        send(
+            &mut app,
+            [
+                Message::Query("zebra".into()),
+                Message::Recall(recall.into()),
+                Message::Filters(filters.into()),
+            ],
+        );
+        search(&mut app);
+        assert!(!failed(&app).is_empty(), "{recall} {filters}");
+        assert!(matches!(app.status, Status::Failed(_)), "{:?}", app.status);
+    }
+    send(
+        &mut app,
+        [
+            Message::Query("zebra".into()),
+            Message::Recall("0.9".into()),
+            Message::Filters("path=animals.txt".into()),
+        ],
+    );
+    search(&mut app);
+    assert!(matches!(app.status, Status::Done(_)), "{:?}", app.status);
+    let titles: Vec<&str> = app.results.iter().map(|r| r.title()).collect();
+    assert_eq!(titles, ["animals.txt"]);
+    assert_eq!(
+        app.turns.last().unwrap().set,
+        [
+            ("Filter", "filter: path=animals.txt".to_string()),
+            ("Recall", "recall 0.9".to_string())
+        ]
+    );
+}

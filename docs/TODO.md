@@ -63,5 +63,7 @@ What the second pass of `REVIEW.md` found and no item above has.
   Xtigervnc.
 - [ ] The texts of the window in Portuguese and Spanish, as the
   site has them.
-- [ ] Try what the pass left out: a run of Build, Stop, the Copy
-  buttons, Recall, "No refresh" and a filter that is not valid.
+- [ ] Try what the pass left out by hand, in the window: a run of
+  Build, Stop and the Copy buttons. `tests/` have each as the
+  message it sends, and since 2026-12-15 a recall and a filter that
+  are wrong and that are right (`tests/evidence.rs`).
