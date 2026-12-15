@@ -48,3 +48,8 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   names the tag and `Cargo.lock` has its revision, `38814ca`. The
   engine reads a PDF file page by page and takes a file of any
   length. `make test` passed with it on Linux x86-64.
+- [x] The version 0.1.1 released (2026-12-14): the tag `v0.1.1`
+  names the merge `2131228`, which has the engine at its tag
+  `v0.3.1`, and its release has the five installers and the two
+  payloads of CUDA that the workflow `release` built for that
+  merge, each with its SHA-256.
