@@ -668,3 +668,54 @@ fn a_device_is_chosen_while_a_search_has_the_model() {
     send(&mut app, [Message::Found(session, found)]);
     assert_eq!(app.turns.last().unwrap().rows()[0].title(), "animals.txt");
 }
+
+#[test]
+fn a_prefix_of_two_lines_is_one_line_in_its_input() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
+    let dir = top.path().join("new");
+    put(&dir, "a.txt", b"one\n");
+    let file = top.path().join("gui.json");
+    // the prefix of Qwen3-Embedding, as the installer writes it
+    let asked = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:";
+    let settings = Settings {
+        model: Some(Model {
+            file: PathBuf::from("fake:16"),
+            query_prefix: asked.to_string(),
+            ..Model::default()
+        }),
+        ..Settings::default()
+    };
+    settings.save(&file).unwrap();
+    let mut app = App::new(Some(file.clone()));
+    open(&mut app, &dir);
+    // the input has it without its line feed, which is written
+    let shown = "Instruct: Given a web search query, retrieve relevant passages that answer the query\\nQuery:";
+    assert_eq!(app.indexing.query_prefix, shown);
+    assert_eq!(app.indexing.model().query_prefix, asked);
+
+    // the index is given the prefix, not its text
+    send(&mut app, [Message::RunIndex]);
+    let done = work::index(
+        &dir,
+        &app.indexing.clone(),
+        None,
+        &work::Stop::default(),
+        &mut |_| {},
+    );
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, done)]);
+    assert_eq!(app.origin, Origin::Index);
+    let index = aildb::store::Index::open(&aildb::index::index_path(&dir)).unwrap();
+    let (config, _) =
+        aildb::index::state(&index.root().sections, &aildb::index::index_path(&dir)).unwrap();
+    assert_eq!(config.query_prefix, asked);
+    assert_eq!(Settings::load(&file).last.unwrap().query_prefix, asked);
+    // and the input of the index that is has its text again
+    assert_eq!(app.indexing.query_prefix, shown);
+
+    // what is typed is read the same way, a tab and a backslash too
+    send(&mut app, [Message::DocumentPrefix("a\\tb\\\\c\\".into())]);
+    assert_eq!(app.indexing.model().document_prefix, "a\tb\\c\\");
+}

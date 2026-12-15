@@ -122,7 +122,10 @@ question asked of a directory that has no index is answered by a card
 that says so, with a button that opens Index.
 
 **Index.** For a directory: card-grouped settings for the GGUF model
-file (typed or chosen via `Browse`), document and query prefixes, the
+file (typed or chosen via `Browse`), document and query prefixes, each
+on one line, with a line feed written `\n`, a carriage return `\r`, a
+tab `\t` and a backslash `\\`, as the prefix of Qwen3-Embedding has a
+line feed before `Query:`, the
 device that computes (`Computed on`: those that the engine of the
 executable finds, as `aildb devices` lists them, or the one llama.cpp
 chooses), chunk line and byte limits, and checkboxes for keeping
