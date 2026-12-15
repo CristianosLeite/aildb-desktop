@@ -32,8 +32,9 @@ package, in a repository of its own, under the rules of aildb.
   revision, `38814ca`, with which `make test` passed. On 2026-12-15
   the engine is named by the revision `839021f` of its branch
   `version-0.3.2`, since the window of 0.1.2 calls what that branch
-  adds and the tag `v0.3.2` is the owner's to give; the commit after
-  it names the tag. From 2026-12-06 until 2026-12-13 it was
+  adds and the tag `v0.3.2` was not given yet; the tag was given
+  that day, for the merge `c4056b3`, and is what is named since,
+  with which `make test` passed. From 2026-12-06 until 2026-12-13 it was
   `path = "../aildb"`, a checkout beside this repository, since a
   dependency by the address fails while the default branch has no
   `Cargo.toml`. aildb is in no registry, so it is not named by a
