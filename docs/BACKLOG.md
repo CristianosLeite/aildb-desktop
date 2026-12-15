@@ -53,6 +53,11 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `v0.3.1`, and its release has the five installers and the two
   payloads of CUDA that the workflow `release` built for that
   merge, each with its SHA-256.
+- [x] The version 0.1.2 released (2026-12-15): the tag `v0.1.2`
+  names the merge `434d302`, which has the engine at its tag
+  `v0.3.2`, and its release has the five installers and the two
+  payloads of CUDA that the workflow `release` built for that
+  merge, each with its SHA-256.
 - [x] What the validation of 0.1.1 found in the window (2026-12-15),
   with the engine of aildb 0.3.2:
   - A search of a directory whose index another writer has is made
