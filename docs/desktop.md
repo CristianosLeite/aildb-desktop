@@ -213,6 +213,11 @@ index and turns the pages of the browser. `tests/window.rs` draws
 every view without a display at 1200x780 with the simulator of iced,
 finds widgets by text and ID, clicks icon buttons and types into the
 composer; `make shots` writes each view as a PNG file.
+`tests/window_score.rs` draws a search whose nearest record is below
+its least score. Each test that draws the window is a file of its
+own, and so a process of its own: two renderers at a time in one
+process ended with a fault of the memory in a run of two threads,
+whose cause is not known.
 `tests/settings.rs` tests `gui.json` and which model a new index is
 offered, and `tests/command.rs` starts the executable with an
 argument. `tests/work.rs` has what the window says of a record, of a

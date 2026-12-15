@@ -109,3 +109,9 @@ the executable of aildb, and holds here. It waits for review.
   loads, refreshes and embeds, so the window stood still for a long
   refresh. It is let go only if no search has it; a search compares
   the device of the model it finds with its own and loads another.
+- **One test that draws the window in a file** (2026-12-15). A second
+  test with a simulator in `tests/window.rs` ran beside the first,
+  and the process ended with signal 11 in runs of two threads on
+  one machine (Ubuntu 26.04, Rust 1.99, tests built without debug
+  information); seven such runs on another did not. The cause was
+  not found. Each such test is a file, which cargo runs as a process.
