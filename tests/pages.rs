@@ -55,9 +55,19 @@ fn turn(app: &mut App, next: bool) {
     send(app, [Message::Browsed(opened, read)]);
     assert!(!app.busy());
 }
+/// One test of this file at a time. A lock of an index is held by an
+/// open file, which a process that another test starts at that
+/// moment has too until it runs its program: the lock then outlives
+/// the writer for an instant, and a refresh right after it finds
+/// the index taken. On macOS a search of this file said so once.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[test]
 fn a_run_that_is_stopped_and_the_pages_of_its_records() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let dir = top.path().join("project");
@@ -200,6 +210,7 @@ fn a_run_that_is_stopped_and_the_pages_of_its_records() {
 
 #[test]
 fn what_a_run_says_after_its_target_was_closed_is_not_shown() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let (first, second) = (top.path().join("first"), top.path().join("second"));

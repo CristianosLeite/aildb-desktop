@@ -83,9 +83,19 @@ fn indexed(top: &Path) -> PathBuf {
     work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {}).unwrap();
     dir
 }
+/// One test of this file at a time. A lock of an index is held by an
+/// open file, which a process that another test starts at that
+/// moment has too until it runs its program: the lock then outlives
+/// the writer for an instant, and a refresh right after it finds
+/// the index taken. On macOS a search of this file said so once.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[test]
 fn the_questions_of_a_source_come_back_with_it() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let (first, second) = (
         built(top.path(), "first", "cosine"),
@@ -159,6 +169,7 @@ fn the_questions_of_a_source_come_back_with_it() {
 
 #[test]
 fn a_least_score_and_what_is_below_it() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let file = built(top.path(), "angles", "cosine");
     let mut app = App::new(None);
@@ -265,6 +276,7 @@ fn a_least_score_and_what_is_below_it() {
 
 #[test]
 fn a_refresh_that_another_writer_leaves_no_room_for() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let dir = indexed(top.path());
     let mut app = App::new(None);
@@ -308,6 +320,7 @@ fn a_refresh_that_another_writer_leaves_no_room_for() {
 
 #[test]
 fn a_directory_without_an_index_is_offered_a_model() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let dir = top.path().join("new");
@@ -394,6 +407,7 @@ fn a_directory_without_an_index_is_offered_a_model() {
 
 #[test]
 fn what_ended_is_said_in_the_view_of_its_tool() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let file = built(top.path(), "angles", "cosine");
     let mut app = App::new(None);
@@ -434,6 +448,7 @@ fn what_ended_is_said_in_the_view_of_its_tool() {
 
 #[test]
 fn the_feed_follows_a_new_turn_from_its_end_alone() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let file = built(top.path(), "angles", "cosine");
     let mut app = App::new(None);
@@ -503,6 +518,7 @@ fn the_feed_follows_a_new_turn_from_its_end_alone() {
 /// a filter that are.
 #[test]
 fn options_that_are_wrong_and_the_turn_after_them() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let dir = indexed(top.path());
     let mut app = App::new(None);

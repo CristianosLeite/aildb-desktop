@@ -46,9 +46,19 @@ fn search(app: &mut App) {
     send(app, [Message::Found(session, found)]);
     assert!(!app.busy());
 }
+/// One test of this file at a time. A lock of an index is held by an
+/// open file, which a process that another test starts at that
+/// moment has too until it runs its program: the lock then outlives
+/// the writer for an instant, and a refresh right after it finds
+/// the index taken. On macOS a search of this file said so once.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 #[test]
 fn a_directory_indexed_searched_and_browsed() {
+    let _alone = alone();
     // git is to find no work tree above the directory
     let top = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
@@ -331,6 +341,7 @@ fn a_directory_indexed_searched_and_browsed() {
 
 #[test]
 fn a_file_built_and_searched_by_a_vector() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     put(
         top.path(),
@@ -393,6 +404,7 @@ fn a_file_built_and_searched_by_a_vector() {
 /// cleared, it is not shown and the window does not wait for it.
 #[test]
 fn a_search_that_ends_after_its_session_is_not_shown() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let rows = |name: &str| {
         put(
@@ -472,6 +484,7 @@ fn a_search_that_ends_after_its_session_is_not_shown() {
 /// shown under it.
 #[test]
 fn what_the_browser_read_of_another_target_is_not_shown() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     let rows = |name: &str| {
         put(
@@ -548,6 +561,7 @@ fn what_the_browser_read_of_another_target_is_not_shown() {
 /// field says when it ends.
 #[test]
 fn a_build_opens_the_file_it_wrote() {
+    let _alone = alone();
     let top = tempfile::tempdir().unwrap();
     put(
         top.path(),
@@ -582,6 +596,7 @@ fn a_build_opens_the_file_it_wrote() {
 /// one argument, and the program that is started gets it as it is.
 #[test]
 fn the_line_for_a_shell_gives_each_path_as_it_is() {
+    let _alone = alone();
     use work::shell_argument;
     assert_eq!(
         shell_argument("/opt/aildb/aildb", false),
@@ -615,6 +630,7 @@ fn the_line_for_a_shell_gives_each_path_as_it_is() {
 #[cfg(unix)]
 #[test]
 fn a_shell_reads_the_arguments_back() {
+    let _alone = alone();
     for path in [
         "/opt/aildb/aildb",
         "/a b/c",
@@ -637,6 +653,7 @@ fn a_shell_reads_the_arguments_back() {
 /// Windows always, and elsewhere where it is installed.
 #[test]
 fn powershell_reads_the_arguments_back() {
+    let _alone = alone();
     let found = ["powershell", "pwsh"].into_iter().find(|name| {
         std::process::Command::new(name)
             .args(["-NoProfile", "-Command", "exit 0"])
