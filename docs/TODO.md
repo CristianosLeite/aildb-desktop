@@ -11,6 +11,13 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   to the fetch of Qwen3-Embedding from its address and a first
   index with it: `tests/` fetch from a server of their own.
 
+- [ ] The variant of Vulkan on a card of less than 4 GiB, as the
+  GeForce MX110 of the report of 2026-12-15, with what
+  `aildb devices` and the run of a model print kept: the limit of
+  the installer stands on that report and has no figure of it
+  ([install.md](install.md)). And whether nomic-embed-text, a file
+  of 84106624 bytes, runs on such a card.
+
 ## File previews for v0.2.0
 
 Show what matched a search in the format of the source. Use the same

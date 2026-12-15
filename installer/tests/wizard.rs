@@ -16,7 +16,9 @@ use aildb_installer::model::{self, Model, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
 use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
-use common::{Answer, CARD, CLIENT, PROCESSOR, aildb, payload_of, script, serve, sha256, tree};
+use common::{
+    Answer, CARD, CLIENT, PROCESSOR, SMALL, aildb, payload_of, script, serve, sha256, tree,
+};
 
 const MODEL: &[u8] = b"a model of GGUF, as far as a test goes";
 
@@ -339,6 +341,64 @@ fn an_installation_that_fails_is_said() {
 }
 
 #[test]
+fn a_card_of_little_memory_is_chosen_and_not_taken() {
+    // a machine whose card has 2 GiB, by Vulkan and by its driver
+    let m = Machine::new();
+    let mut setup = m.setup(None);
+    setup.payloads[1].1 = m.kept("small.tar.gz", &payload_of(&aildb(&[PROCESSOR, SMALL])));
+    script(
+        &m.top.path().join("commands/nvidia-smi"),
+        b"#!/bin/sh\necho 'A small card, 2048'\n",
+    );
+    let mut w = Wizard::new(setup, false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    // the processor is taken, with its model, and the variant of the
+    // card is said to work
+    assert_eq!(w.variant, "cpu");
+    assert_eq!(w.offered_model().file, model::nomic().file);
+    let shown: Vec<(String, bool, bool, String)> = w
+        .choices()
+        .into_iter()
+        .map(|c| (c.variant, c.works, c.recommended, c.said))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (
+                "vulkan".to_string(),
+                true,
+                false,
+                "A small card: less than 4 GiB of memory, so the processor is taken".to_string()
+            ),
+            (
+                "cpu".to_string(),
+                true,
+                true,
+                "It works on every machine".to_string()
+            )
+        ]
+    );
+    // it is installed for a person who chooses it
+    send(
+        &mut w,
+        [
+            Message::Variant("vulkan".to_string()),
+            Message::Next,
+            Message::Model(Chosen::Nothing),
+            Message::Path(false),
+            Message::Shortcut(false),
+        ],
+    );
+    assert_eq!(w.variant, "vulkan");
+    install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    let done = w.done.clone().unwrap();
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert_eq!(done.notes, Vec::<String>::new());
+}
+
+#[test]
 fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
     let m = Machine::new();
     let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
@@ -351,7 +411,7 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
     // the driver of NVIDIA answers on this machine
     script(
         &m.top.path().join("commands/nvidia-smi"),
-        b"#!/bin/sh\necho 'GPU 0: NVIDIA Test Card (UUID: GPU-1)'\n",
+        b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
     );
     let fetched_to = std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256));
     let _ = fs::remove_file(&fetched_to);
@@ -447,7 +507,7 @@ fn a_variant_of_cuda_that_is_not_fetched_leads_back_to_the_card() {
     };
     script(
         &m.top.path().join("commands/nvidia-smi"),
-        b"#!/bin/sh\necho 'GPU 0: NVIDIA Test Card (UUID: GPU-1)'\n",
+        b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
     );
     let _ =
         fs::remove_file(std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)));

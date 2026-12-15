@@ -9,10 +9,10 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use aildb_installer::detect::{self, Device, Found};
+use aildb_installer::detect::{self, Card, Device, Found};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::Env;
-use common::{CARD, PART, PROCESSOR, aildb, payload_of};
+use common::{CARD, PART, PROCESSOR, SMALL, aildb, payload_of};
 
 fn script(path: &Path, text: &[u8]) {
     fs::write(path, text).unwrap();
@@ -43,7 +43,7 @@ fn the_devices_of_an_executable() {
         detect::devices(&at).unwrap(),
         [
             device("CPU", "cpu", "A processor", 1024),
-            device("Vulkan0", "gpu", "A card", 4096)
+            device("Vulkan0", "gpu", "A card", 4 << 30)
         ]
     );
     assert!(detect::check(top.path()).is_ok());
@@ -95,42 +95,67 @@ fn a_payload_tried_where_it_is() {
     assert!(!left);
 }
 
+fn card(name: &str, memory: u64) -> Card {
+    Card {
+        name: name.to_string(),
+        memory,
+    }
+}
+
 #[test]
 fn the_cards_of_nvidia() {
     let top = tempfile::tempdir().unwrap();
     let env = Env::of(&[("PATH", top.path())]);
-    assert_eq!(detect::nvidia(&env), Vec::<String>::new());
+    assert_eq!(detect::nvidia(&env), Vec::<Card>::new());
+    // the name and the memory of each card, in MiB, and nothing else
     script(
         &top.path().join("nvidia-smi"),
-        b"#!/bin/sh\n[ \"$1\" = -L ] || exit 2\n\
-          echo 'GPU 0: NVIDIA GeForce RTX 3050 Laptop GPU (UUID: GPU-4fd4)'\n\
-          echo 'GPU 1: NVIDIA RTX A2000 (UUID: GPU-77aa)'\n",
+        b"#!/bin/sh\n\
+          [ \"$1\" = --query-gpu=name,memory.total ] || exit 2\n\
+          [ \"$2\" = --format=csv,noheader,nounits ] || exit 2\n\
+          echo 'NVIDIA GeForce RTX 3050 Laptop GPU, 4096'\n\
+          echo 'NVIDIA GeForce MX110, 2048'\n\
+          echo 'A card that says no memory, [N/A]'\n",
     );
     assert_eq!(
         detect::nvidia(&env),
-        ["NVIDIA GeForce RTX 3050 Laptop GPU", "NVIDIA RTX A2000"]
+        [
+            card("NVIDIA GeForce RTX 3050 Laptop GPU", 4 << 30),
+            card("NVIDIA GeForce MX110", 2 << 30),
+            card("A card that says no memory", 0),
+        ]
     );
     // a driver that does not answer has no card to give
     script(
         &top.path().join("nvidia-smi"),
         b"#!/bin/sh\necho 'NVIDIA-SMI has failed'\nexit 9\n",
     );
-    assert_eq!(detect::nvidia(&env), Vec::<String>::new());
-    assert_eq!(detect::nvidia(&Env::default()), Vec::<String>::new());
+    assert_eq!(detect::nvidia(&env), Vec::<Card>::new());
+    assert_eq!(detect::nvidia(&Env::default()), Vec::<Card>::new());
 }
 
-/// What is taken, and which variants work, for what was found.
-fn taken(offered: &[&str], vulkan: Option<&[&str]>, nvidia: &[&str]) -> (Option<String>, String) {
+/// What is found of a machine: what its Vulkan lists and its cards of
+/// NVIDIA, each with its memory in bytes.
+fn found(offered: &[&str], vulkan: Option<&[&str]>, nvidia: &[(&str, u64)]) -> Found {
     let top = tempfile::tempdir().unwrap();
     let at = top.path().join("aildb");
-    let found = Found {
+    Found {
         offered: offered.iter().map(|v| v.to_string()).collect(),
         vulkan: vulkan.map(|lines| {
             script(&at, &aildb(lines));
             detect::devices(&at)
         }),
-        nvidia: nvidia.iter().map(|c| c.to_string()).collect(),
-    };
+        nvidia: nvidia.iter().map(|(n, m)| card(n, *m)).collect(),
+    }
+}
+
+/// What is taken, and which variants work, for what was found.
+fn taken(
+    offered: &[&str],
+    vulkan: Option<&[&str]>,
+    nvidia: &[(&str, u64)],
+) -> (Option<String>, String) {
+    let found = found(offered, vulkan, nvidia);
     let works: Vec<String> = found
         .choices()
         .into_iter()
@@ -147,7 +172,7 @@ fn the_variant_that_is_taken() {
     let some = |v: &str| Some(v.to_string());
     // a card of NVIDIA: CUDA before Vulkan
     assert_eq!(
-        taken(&all, Some(&[PROCESSOR, CARD]), &["A card"]),
+        taken(&all, Some(&[PROCESSOR, CARD]), &[("A card", 4 << 30)]),
         (some("cuda"), "cuda vulkan cpu".to_string())
     );
     // a card of another maker
@@ -157,7 +182,11 @@ fn the_variant_that_is_taken() {
     );
     // a card of NVIDIA and an installer that has no CUDA
     assert_eq!(
-        taken(&["cpu", "vulkan"], Some(&[PROCESSOR, CARD]), &["A card"]),
+        taken(
+            &["cpu", "vulkan"],
+            Some(&[PROCESSOR, CARD]),
+            &[("A card", 4 << 30)]
+        ),
         (some("vulkan"), "vulkan cpu".to_string())
     );
     // a card that is a part of the processor is offered, not taken
@@ -177,7 +206,10 @@ fn the_variant_that_is_taken() {
         (some("metal"), "metal".to_string())
     );
     // an installer that carries nothing
-    assert_eq!(taken(&[], None, &["A card"]), (None, String::new()));
+    assert_eq!(
+        taken(&[], None, &[("A card", 4 << 30)]),
+        (None, String::new())
+    );
 
     // why a variant does not work is said
     let found = Found {
@@ -187,4 +219,74 @@ fn the_variant_that_is_taken() {
     };
     let said: Vec<String> = found.choices().into_iter().map(|c| c.said).collect();
     assert_eq!(said, ["No card of NVIDIA was found", "it does not start"]);
+}
+
+#[test]
+fn a_card_of_little_memory_is_offered_and_not_taken() {
+    let all = ["cpu", "vulkan", "cuda"];
+    let some = |v: &str| Some(v.to_string());
+    const SAID: &str = "less than 4 GiB of memory, so the processor is taken";
+    // a card of NVIDIA of 2 GiB: both variants for it work, and the
+    // processor is taken
+    let small = [("A small card", 2 << 30)];
+    assert_eq!(
+        taken(&all, Some(&[PROCESSOR, SMALL]), &small),
+        (some("cpu"), "cuda vulkan cpu".to_string())
+    );
+    let said: Vec<String> = found(&all, Some(&[PROCESSOR, SMALL]), &small)
+        .choices()
+        .into_iter()
+        .map(|c| c.said)
+        .collect();
+    assert_eq!(
+        said,
+        [
+            format!("A small card: {SAID}"),
+            format!("A small card: {SAID}"),
+            "It works on every machine".to_string()
+        ]
+    );
+    // one of another maker
+    assert_eq!(
+        taken(&all, Some(&[PROCESSOR, SMALL]), &[]),
+        (some("cpu"), "vulkan cpu".to_string())
+    );
+    // one byte below the limit, and the limit itself
+    assert!(!detect::enough(detect::CARD_MEMORY - 1));
+    assert!(detect::enough(detect::CARD_MEMORY));
+    assert_eq!(detect::CARD_MEMORY, 4294967296);
+    // a small card beside one that is large enough: the large one is
+    // what the variant is taken for
+    assert_eq!(
+        taken(
+            &all,
+            Some(&[PROCESSOR, CARD]),
+            &[("A small card", 2 << 30), ("A card", 4 << 30)]
+        ),
+        (some("cuda"), "cuda vulkan cpu".to_string())
+    );
+    let said = found(
+        &["cuda"],
+        None,
+        &[("A small card", 2 << 30), ("A card", 4 << 30)],
+    )
+    .choices()
+    .remove(0)
+    .said;
+    assert_eq!(said, "A small card, A card");
+    // a small card of NVIDIA and a large one of another maker
+    assert_eq!(
+        taken(&all, Some(&[PROCESSOR, CARD]), &small),
+        (some("vulkan"), "cuda vulkan cpu".to_string())
+    );
+    // a card that does not say its memory is taken as before
+    assert_eq!(
+        taken(&all, None, &[("A card", 0)]),
+        (some("cuda"), "cuda cpu".to_string())
+    );
+    let silent = r#"{"name":"Vulkan0","kind":"gpu","backend":"Vulkan","description":"A card","memory":0,"memory_free":0}"#;
+    assert_eq!(
+        taken(&all, Some(&[PROCESSOR, silent]), &[]),
+        (some("vulkan"), "vulkan cpu".to_string())
+    );
 }

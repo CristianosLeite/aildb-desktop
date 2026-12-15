@@ -158,8 +158,11 @@ finds which fits:
   away. It works if it lists a device that is no processor; if it
   does not start, as on a machine without the library of Vulkan, its
   first line of error is why.
-- A card of NVIDIA is known by `nvidia-smi -L`, the command that
-  comes with its driver. With one, the variant of CUDA works.
+- A card of NVIDIA is known by `nvidia-smi`, the command that comes
+  with its driver, which is asked for the name and the memory of
+  each card (`--query-gpu=name,memory.total
+  --format=csv,noheader,nounits`). With one, the variant of CUDA
+  works.
 
 What is taken without a choice is `metal` where the installer has
 it, then `cuda` for a card of NVIDIA, then `vulkan` for a card of
@@ -167,10 +170,26 @@ its own (`"kind":"gpu"`), then `cpu`. A card that is a part of the
 processor (`"kind":"igpu"`) makes Vulkan an offer, and the processor
 is taken.
 
+Since 2026-12-15 `cuda` and `vulkan` are taken without a choice only
+for a card of 4 GiB of memory or more (4294967296 bytes), as the
+driver of NVIDIA says it for `cuda` and as `aildb devices` says it
+for `vulkan`. A card of less is as one that is a part of the
+processor: its variants work, are offered and can be chosen in the
+window or named with `--variant`, the line of each says that the
+card has less than 4 GiB, and the processor is taken, with the model
+of the processor. The model that is fetched for a card is a file of
+639150592 bytes, and a person reported on 2026-12-15 that the
+variant of Vulkan did not run a model on a notebook with a GeForce
+MX110; what its `aildb` printed was not kept, so no figure of that
+run is here, and the run is to be made again
+([TODO.md](TODO.md)). A card that does not say its memory, 0, is
+taken as before, and so is the one variant of macOS, whose card
+shares the memory of the machine.
+
 `aildb-installer --detect` prints what was found: a line
-`nvidia: NAME` for each card of NVIDIA, and for each variant of the
-installer whether it works, whether it is the one taken, and what
-it computes on or why it does not.
+`nvidia: NAME, MEMORY MiB` for each card of NVIDIA, and for each
+variant of the installer whether it works, whether it is the one
+taken, and what it computes on or why it does not.
 
 A variant for a card is asked again once its files are written:
 `aildb devices` of the executable in its place must list a card. If
@@ -625,7 +644,8 @@ without `~/.local/bin` on `PATH`, over another installation, beside
 a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after
 the removal with what it was; `detect.rs` has scripts in the place of
-`aildb` and `nvidia-smi` say what a machine has, and
+`aildb` and `nvidia-smi` say what a machine has, also a card of
+2 GiB, for which the processor is taken, and
 `detect_fallback.rs` installs a variant for a card that lists none;
 `fetch.rs` fetches from a server
 of the test, whole, after a connection that was cut, after a fetch

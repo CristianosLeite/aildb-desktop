@@ -30,12 +30,30 @@ follows was chosen on 2026-12-13 and waits for review.
   installer cannot mend.
 - **The variant is found by trying it.** The payload of Vulkan is
   unpacked to a temporary directory and its `aildb devices` is run:
-  a card it lists is a card it computes on. `nvidia-smi -L` says
+  a card it lists is a card it computes on. `nvidia-smi` says
   that a card is of NVIDIA. The order is metal, cuda, vulkan, cpu,
   the person can take another, and a variant that does not start
   after it is installed gives way to the one of the processor.
   Rejected: reading the loader of Vulkan or the driver, which says
   what is installed and not what works.
+- **A variant for a card is taken only for a card of 4 GiB**
+  (2026-12-15). `cuda` and `vulkan` are the variant taken without a
+  choice only where a card has 4294967296 bytes of memory or more:
+  `nvidia-smi` is asked for the name and the memory of each card
+  (`--query-gpu=name,memory.total`) in the place of `-L`, and
+  `aildb devices` of the payload of Vulkan says the memory of what
+  it lists. A card of less is offered, said to have less than
+  4 GiB, and can be chosen or named with `--variant`; the processor
+  is taken, and with it the model of the processor. The reason is a
+  report of that day: on a notebook with a GeForce MX110 the variant
+  of Vulkan did not run a model for the memory of the card. What it
+  printed was not kept, so the limit stands on the report and on the
+  length of the model for a card, 639150592 bytes, and not on a
+  measurement; the run is to be made again with its output kept
+  (`docs/TODO.md`). A card that says no memory (0) and the variant
+  of Metal are taken as before. Rejected: refusing the variant for
+  such a card, since a smaller model that a person names may fit it.
+  Waits for review.
 - **The variants of the processor, of Vulkan and of Metal are in
   the installer; the one of CUDA is fetched.** Its executables have
   the libraries of CUDA in them and are hundreds of megabytes each.

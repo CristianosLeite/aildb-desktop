@@ -12,7 +12,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use aildb_installer::detect::{Device, Found};
+use aildb_installer::detect::{Card, Device, Found};
 use aildb_installer::fetch::Remote;
 use aildb_installer::install::Said;
 use aildb_installer::model::{self, Offered};
@@ -157,7 +157,10 @@ fn the_steps_clicked_through() {
             description: "NVIDIA GeForce RTX 3050 Laptop GPU".to_string(),
             memory: 4 << 30,
         }])),
-        nvidia: vec!["NVIDIA GeForce RTX 3050 Laptop GPU".to_string()],
+        nvidia: vec![Card {
+            name: "NVIDIA GeForce RTX 3050 Laptop GPU".to_string(),
+            memory: 4 << 30,
+        }],
     };
     drop(w.update(Message::Found(Ok(found))));
     assert_eq!(w.variant, "cuda");

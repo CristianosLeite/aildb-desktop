@@ -110,3 +110,11 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   prefix that the text says. The prefix that Qwen3-Embedding asks
   before a query has a line feed in it, which the input drew as
   two lines cut by its border, in the window of 0.1.2.
+- [x] A card of less than 4 GiB is not taken (2026-12-15): the
+  installer takes the variant of CUDA or of Vulkan without a choice
+  only for a card of 4294967296 bytes of memory or more, which
+  `nvidia-smi` and `aildb devices` say; a card of less is offered
+  with a line that says so, can be chosen or named with
+  `--variant`, and the processor is taken with its model. A person
+  reported that the variant of Vulkan ran no model on a notebook
+  with a GeForce MX110 (`docs/install.md`).
