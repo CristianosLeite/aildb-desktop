@@ -119,4 +119,5 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   reported that the variant of Vulkan ran no model on a notebook
   with a GeForce MX110 (`docs/install.md`). A line of `nvidia-smi`
   that is no name and memory, as a warning of the driver, is of no
-  card.
+  card, and the line of a small card says its memory and not what
+  is taken.

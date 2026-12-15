@@ -252,7 +252,7 @@ fn the_variant_that_is_taken() {
 fn a_card_of_little_memory_is_offered_and_not_taken() {
     let all = ["cpu", "vulkan", "cuda"];
     let some = |v: &str| Some(v.to_string());
-    const SAID: &str = "less than 4 GiB of memory, so the processor is taken";
+    const SAID: &str = "less than 4 GiB of memory";
     // a card of NVIDIA of 2 GiB: both variants for it work, and the
     // processor is taken
     let small = [("A small card", 2 << 30)];
@@ -301,11 +301,29 @@ fn a_card_of_little_memory_is_offered_and_not_taken() {
     .remove(0)
     .said;
     assert_eq!(said, "A small card, A card");
-    // a small card of NVIDIA and a large one of another maker
+    // a small card of NVIDIA and a large one of another maker: the
+    // line of CUDA says the memory of its card and not what is
+    // taken, which is Vulkan and has its mark
     assert_eq!(
         taken(&all, Some(&[PROCESSOR, CARD]), &small),
         (some("vulkan"), "cuda vulkan cpu".to_string())
     );
+    let said: Vec<(String, bool, String)> = found(&all, Some(&[PROCESSOR, CARD]), &small)
+        .choices()
+        .into_iter()
+        .map(|c| (c.variant, c.recommended, c.said))
+        .collect();
+    let line =
+        |variant: &str, taken: bool, said: &str| (variant.to_string(), taken, said.to_string());
+    assert_eq!(
+        said,
+        [
+            line("cuda", false, "A small card: less than 4 GiB of memory"),
+            line("vulkan", true, "A card"),
+            line("cpu", false, "It works on every machine"),
+        ]
+    );
+    assert!(said.iter().all(|(_, _, said)| !said.contains("is taken")));
     // a card that does not say its memory is taken as before
     assert_eq!(
         taken(&all, None, &[("A card", 0)]),

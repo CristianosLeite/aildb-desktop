@@ -56,8 +56,10 @@ pub struct Card {
 }
 
 /// What a line says of the cards that are too small, after their
-/// names.
-const SMALL: &str = "less than 4 GiB of memory, so the processor is taken";
+/// names: their memory alone. Which variant is taken is said by its
+/// mark, and is not always the processor: a small card of NVIDIA
+/// can be beside a large one that Vulkan lists.
+const SMALL: &str = "less than 4 GiB of memory";
 
 /// A command run to its end, with what it printed. A file that was
 /// just written can still be open for writing in a process that

@@ -177,9 +177,11 @@ for a card of 4 GiB of memory or more (4294967296 bytes), as the
 driver of NVIDIA says it for `cuda` and as `aildb devices` says it
 for `vulkan`. A card of less is as one that is a part of the
 processor: its variants work, are offered and can be chosen in the
-window or named with `--variant`, the line of each says that the
-card has less than 4 GiB, and the processor is taken, with the model
-of the processor. The model that is fetched for a card is a file of
+window or named with `--variant`, and the processor is taken, with
+the model of the processor. The line of such a variant says that the
+card has less than 4 GiB of memory and not what is taken, which the
+mark of a variant says: beside a card of NVIDIA of 2 GiB, a card of
+4 GiB that Vulkan lists has `vulkan` taken. The model that is fetched for a card is a file of
 639150592 bytes, and a person reported on 2026-12-15 that the
 variant of Vulkan did not run a model on a notebook with a GeForce
 MX110; what its `aildb` printed was not kept, so no figure of that
