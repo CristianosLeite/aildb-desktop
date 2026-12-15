@@ -526,3 +526,119 @@ fn the_removal_is_of_the_installation_it_was_started_for() {
     assert!(usual.join("installed.json").is_file());
     assert!(usual.join("aildb").is_file());
 }
+
+#[test]
+fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
+    // as the package for Apple Silicon is: the variant for a card and
+    // none of the processor. Its aildb starts and lists no card here
+    let top = tempfile::tempdir().unwrap();
+    let home = top.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let env = Env::of(&[("HOME", &home)]);
+    let served = |of: Offered, body: &[u8]| {
+        let (url, requests, _) = serve(body.to_vec(), Answer::File);
+        let remote = Remote {
+            url,
+            sha256: sha256(body),
+            bytes: body.len() as u64,
+        };
+        (Offered { remote, ..of }, requests)
+    };
+    let (of_card, card_requests) = served(model::qwen3(), b"the model for a card");
+    let (of_processor, processor_requests) = served(model::nomic(), MODEL);
+    let kept = |dir: &Path, name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        fs::write(&path, bytes).unwrap();
+        Payload::File(path)
+    };
+    let settings = |at: &Path| -> serde_json::Value {
+        serde_json::from_slice(&fs::read(at).unwrap()).unwrap()
+    };
+    let at = home.join(".config/aildb/gui.json");
+    let setup = Setup {
+        settings: Some(at.clone()),
+        env: env.clone(),
+        payloads: vec![(
+            "vulkan".to_string(),
+            kept(top.path(), "card.tar.gz", &payload_of(&aildb(&[PROCESSOR]))),
+        )],
+        cuda: None,
+        model: of_processor,
+        card_model: of_card,
+        uninstaller: None,
+        dir: Some(home.join("aildb")),
+    };
+    let mut w = Wizard::new(setup, false);
+    // the one variant it has, which is the one it installs whatever
+    // the look at the machine said of it
+    w.variant = "vulkan".to_string();
+    drop(w.update(Message::Model(Chosen::Fetch)));
+    assert_eq!(w.offered_model().name, "Qwen3-Embedding-0.6B");
+    // the step of the options says the other model, and nothing of an
+    // executable of the processor, which this installer has not
+    let note = w.model_note();
+    assert!(
+        note.contains(
+            "If that variant does not compute on a card here, nomic-embed-text v1.5 is fetched in the place of this model"
+        ),
+        "{note}"
+    );
+    assert!(
+        !note.contains("the one of the processor is installed"),
+        "{note}"
+    );
+
+    // and that is what the installation does
+    let mut a = w.asked().unwrap();
+    a.agreed = aildb_installer::licences::Agreed::ALL;
+    a.wanted = system::Wanted {
+        path: false,
+        shortcut: false,
+        replace: false,
+    };
+    let done = aildb_installer::install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+    assert!(done.notes[0].starts_with("the variant vulkan does not compute on a card here: "));
+    assert_eq!(
+        done.notes[1],
+        "the model Qwen3-Embedding-0.6B is the one for a card, and nomic-embed-text v1.5 was chosen in its place"
+    );
+    assert_eq!(card_requests.lock().unwrap().len(), 0);
+    assert_eq!(processor_requests.lock().unwrap().len(), 1);
+    let named = settings(&at);
+    assert_eq!(named["model"]["name"], "nomic-embed-text v1.5");
+    assert_eq!(named["model"]["card"], false);
+    assert_eq!(named["model"]["query_prefix"], model::QUERY_PREFIX);
+
+    // with the one of the processor in the installer, the note says
+    // that the executable is another too
+    let both = Setup {
+        payloads: vec![
+            (
+                "cpu".to_string(),
+                kept(top.path(), "cpu.tar.gz", &payload_of(&aildb(&[PROCESSOR]))),
+            ),
+            (
+                "vulkan".to_string(),
+                kept(top.path(), "card.tar.gz", &payload_of(&aildb(&[PROCESSOR]))),
+            ),
+        ],
+        ..w.setup.clone()
+    };
+    let mut w = Wizard::new(both, false);
+    w.variant = "vulkan".to_string();
+    assert!(
+        w.model_note().contains(
+            "the one of the processor is installed, and nomic-embed-text v1.5 is fetched in the place of this model"
+        ),
+        "{}",
+        w.model_note()
+    );
+    w.variant = "cpu".to_string();
+    assert!(
+        !w.model_note().contains("in the place of"),
+        "{}",
+        w.model_note()
+    );
+}

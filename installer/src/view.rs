@@ -159,6 +159,46 @@ fn licence_text<'a>(licence: &Licence, height: impl Into<Length>) -> El<'a> {
 }
 
 impl Wizard {
+    /// What the step of the options says of the model that is
+    /// fetched: which it is and why, its size, its source and its
+    /// licence, and the model that is fetched in its place where the
+    /// variant turns out not to compute on a card. That one is named
+    /// wherever it can be chosen, which is with every variant for a
+    /// card, and the executable is said to be another only where the
+    /// installer has the one of the processor.
+    pub fn model_note(&self) -> String {
+        let offered = self.offered_model();
+        let licence = licences::of_model(offered.card);
+        let why = if offered.card {
+            "It is the model for the variant that computes on a graphics card."
+        } else {
+            "It is the model for the variant that computes on the processor."
+        };
+        let other = &self.setup.model;
+        let in_its_place = if offered.card {
+            let executable = if self.payload(PROCESSOR).is_some() {
+                "the one of the processor is installed, and "
+            } else {
+                ""
+            };
+            format!(
+                " If that variant does not compute on a card here, {executable}{} is \
+                 fetched in the place of this model: {}, from {}, under the same licence.",
+                other.name,
+                megabytes(other.remote.bytes),
+                licences::of_model(false).source
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "{why} {}, from {}. It is distributed under the Apache License 2.0, \
+             whose text is the one of aildb in the step of the licences.{in_its_place}",
+            megabytes(offered.remote.bytes),
+            licence.source
+        )
+    }
+
     pub fn view(&self) -> El<'_> {
         let body: El = match self.step {
             Step::Welcome => self.view_welcome(),
@@ -677,36 +717,10 @@ impl Wizard {
         .spacing(10);
         match self.model {
             Chosen::Fetch => {
-                let licence = licences::of_model(offered.card);
-                let why = if offered.card {
-                    "It is the model for the variant that computes on a graphics card."
-                } else {
-                    "It is the model for the variant that computes on the processor."
-                };
-                // the other model that this choice may fetch, which
-                // is agreed to with it
-                let other = &self.setup.model;
-                let in_its_place = if offered.card && self.payload(PROCESSOR).is_some() {
-                    format!(
-                        " If that variant does not compute on a card here, the one of the \
-                         processor is installed, and {} is fetched in the place of this model: \
-                         {}, from {}, under the same licence.",
-                        other.name,
-                        megabytes(other.remote.bytes),
-                        licences::of_model(false).source
-                    )
-                } else {
-                    String::new()
-                };
                 model = model.push(
-                    text(format!(
-                        "{why} {}, from {}. It is distributed under the Apache License 2.0, \
-                         whose text is the one of aildb in the step of the licences.{in_its_place}",
-                        megabytes(offered.remote.bytes),
-                        licence.source
-                    ))
-                    .size(12)
-                    .style(theme::secondary_text),
+                    text(self.model_note())
+                        .size(12)
+                        .style(theme::secondary_text),
                 );
                 model = model.push(
                     container(check(

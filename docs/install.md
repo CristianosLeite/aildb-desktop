@@ -215,7 +215,7 @@ the model follows it: by `docs/evaluation.md` of aildb, for
 questions in Portuguese in other words than a text has,
 Qwen3-Embedding found 7 of 24 at the first place and 19 within ten
 where nomic-embed-text found 3 and 12, and a question took it
-153.8 ms on the processor where nomic-embed-text took 16.9 ms, so
+151.7 ms on the processor where nomic-embed-text took 17.1 ms, so
 it is offered where a card computes. That choice, and a file of 8
 bits where one of 4 was not compared, wait for review.
 
@@ -223,17 +223,28 @@ The model is the one of the variant that stays, and not of the one
 that was asked for. Where a variant for a card does not compute on
 one here, whether the variant of the processor is installed in its
 place or it stays and computes on the processor, the model for a
-card is not fetched: nomic-embed-text is, in its place, and a line
-says so. The step of the options names both models where it offers
-the one for a card, and the agreement to its licence is to that of
-both, which is the same. An installation that was given no model
+card is not fetched: nomic-embed-text is, in its place. A line says
+which model was chosen in the place of the other before it is
+fetched, and the line of a model that could not be installed follows
+it where it could not: no line says that a model is there before it
+is. The step of the options names both models wherever it offers the
+one for a card, also in an installer that has no variant of the
+processor, as the one for a Mac with Apple Silicon, where the
+variant stays and only the model is another; that the executable is
+another too is said only where the installer has that variant. The
+agreement to the licence is to that of both models, which is the
+same. An installation that was given no model
 for the processor, as the library can be asked, fetches none then,
 and the window asks for one. A file that `--model` names is the
 model whatever the variant. `installer/tests/detect_fallback.rs`
 has a variant that does not start with both models on servers of
 the test: the manifest, the file that was fetched, the prefixes and
 the settings are of the processor, and the other server is not
-asked.
+asked; then a file of someone else where the model goes, a server
+without the file and a model that is there already.
+`installer/tests/wizard.rs` has an installer of one variant for a
+card whose `aildb` lists none: the text of the step and the settings
+after the installation name the same model.
 
 A file is written as `<name>.part` and takes its name once it is whole
 and its SHA-256 is that one. A fetch that was interrupted goes on
