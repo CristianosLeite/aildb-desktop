@@ -21,9 +21,6 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 
 ## Distribution
 
-- [ ] The release of 0.1.2: the merge, the tag `v0.1.2` and the
-  installers of the workflow. The engine is named by
-  `tag = "v0.3.2"` in the two `Cargo.toml` since 2026-12-15.
 - [ ] The installer used by a person on Windows and on macOS: the
   workflow `release` installs each variant there without a window,
   runs what it installed and removes it
