@@ -11,6 +11,46 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   to the fetch of Qwen3-Embedding from its address and a first
   index with it: `tests/` fetch from a server of their own.
 
+## File previews for v0.2.0
+
+Show what matched a search in the format of the source. Use the same
+preview in Search and Browser so a record can be inspected in either
+view without opening another program.
+
+- [ ] Choose the preview by the kind of content and its location in
+  the record. Ask the aildb library for the attachment or structured
+  cells of the selected result. This depends on the image and document
+  support planned for aildb v0.4.0. Keep the existing previews for
+  prose, code and PDF passages.
+- [ ] Show a thumbnail for a PNG or JPEG result and the image in the
+  preview panel. Try the image widget of iced, fitting the picture
+  to the panel without changing its proportions. Allow zooming,
+  panning and a return to the fitted view.
+- [ ] Draw the matching rows of an Excel workbook (`.xlsx`) as a
+  scrollable grid. Show the sheet name and cell range, keep column
+  headings visible and highlight the range that produced the result.
+- [ ] Show a Word passage (`.docx`) under its section heading. Reuse
+  the grid for a table, keeping the rows and columns in document
+  order and marking the matching rows.
+- [ ] Load previews off the UI thread and discard late results when
+  the selection changes. If the original was not stored or cannot
+  be read, show the available text and location and explain why
+  the preview is unavailable.
+- [ ] Exercise both views with `iced_test` and include them in
+  `make shots`. Check a wide table, a large image, a missing attachment
+  and a switch between results. Verify that stored previews still
+  work after moving the index away from the source files.
+
+## File previews after v0.2.0
+
+- [ ] Add a local player for video and audio when aildb returns the
+  start and end times of a match. Open at the start of the matching
+  scene or passage, mark the interval on the timeline and let the
+  reader play, pause, seek and replay that interval.
+- [ ] Show the matching video frame or audio transcript on the result
+  card when available. Let the reader jump between matches in the
+  same file and stop playback when another file is selected.
+
 ## The window
 
 - [ ] The window used by a person, on Linux, on Windows and on macOS:
