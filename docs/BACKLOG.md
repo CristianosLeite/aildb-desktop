@@ -110,3 +110,19 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   prefix that the text says. The prefix that Qwen3-Embedding asks
   before a query has a line feed in it, which the input drew as
   two lines cut by its border, in the window of 0.1.2.
+- [x] A card of less than 4 GiB is not taken (2026-12-15): the
+  installer takes the variant of CUDA or of Vulkan without a choice
+  only for a card of 4294967296 bytes of memory or more, which
+  `nvidia-smi` and `aildb devices` say; a card of less is offered
+  with a line that says so, can be chosen or named with
+  `--variant`, and the processor is taken with its model. A person
+  reported that the variant of Vulkan ran no model on a notebook
+  with a GeForce MX110 (`docs/install.md`). A line of `nvidia-smi`
+  that is no name and memory, as a warning of the driver, is of no
+  card, and the line of a small card says its memory and not what
+  is taken.
+- [x] A device that the engine has not (2026-12-15): a device of
+  `gui.json` that the engine of the executable does not take, as
+  `Vulkan0` after an installation of the variant of the processor,
+  is let go before a search and a run of the index, with a line
+  that says why; one that it takes stays (`docs/desktop.md`).

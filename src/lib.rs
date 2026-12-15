@@ -79,6 +79,9 @@ pub struct Turn {
     pub set: Vec<(&'static str, String)>,
     /// Whether the records below the least score are shown too.
     pub below_shown: bool,
+    /// Why the search was not on the device that was chosen, if it
+    /// was not: `App::device_gone` as this search found it.
+    pub note: Option<String>,
     pub outcome: TurnOutcome,
 }
 
@@ -88,6 +91,7 @@ impl Turn {
             query: asked.query.clone(),
             set: asked.set(),
             below_shown: false,
+            note: None,
             outcome,
         }
     }
@@ -251,6 +255,10 @@ pub struct App {
     pub origin: Origin,
     /// The devices of the engine, once the Index view asked for them.
     pub devices: Vec<work::Device>,
+    /// Why the device of the settings was let go, if it was: the
+    /// engine of this executable does not compute on it. It is said
+    /// until a device is chosen.
+    pub device_gone: Option<String>,
     pub progress: Option<Progress>,
     /// What ends the run of the index that is under way.
     pub stop: Option<work::Stop>,
@@ -337,6 +345,7 @@ impl App {
             indexing,
             origin,
             devices: Vec::new(),
+            device_gone: None,
             progress: None,
             stop: None,
             run: 0,
@@ -391,6 +400,24 @@ impl App {
         if self.devices.is_empty() {
             self.devices = work::devices();
         }
+        self.fit_device();
+    }
+
+    /// The device of the settings let go where the engine of this
+    /// executable does not compute on it, as after an installation
+    /// of another variant, which keeps the settings: the engine then
+    /// chooses, as it does where none was chosen, and `device_gone`
+    /// says why. It is asked before the engine is given the device,
+    /// by a search and by a run of the index, and when the Index view
+    /// shows it; a device that the engine takes stays.
+    fn fit_device(&mut self) {
+        let Some(why) = self.settings.device.as_deref().and_then(work::unavailable) else {
+            return;
+        };
+        self.settings.device = None;
+        self.engines.forget();
+        self.device_gone = Some(why);
+        self.save();
     }
 
     /// The feed where it was, and the keys given to the composer.
@@ -756,8 +783,18 @@ impl App {
                     self.status = Status::Idle;
                     return to_top;
                 }
+                // of a directory alone: the file of an index is
+                // searched with its vectors, and no device is asked
+                let fitted = target.is_dir() && self.settings.device.is_some();
+                if fitted {
+                    self.fit_device();
+                }
                 self.status = Status::Working("searching".into());
-                self.turns.push(Turn::of(&asked, TurnOutcome::Searching));
+                let mut turn = Turn::of(&asked, TurnOutcome::Searching);
+                if fitted && self.settings.device.is_none() {
+                    turn.note = self.device_gone.clone();
+                }
+                self.turns.push(turn);
                 self.follow = top;
                 let engines = self.engines.clone();
                 let device = self.settings.device.clone();
@@ -892,6 +929,7 @@ impl App {
             Message::Groups(on) => self.indexing.groups = on,
             Message::Integers(on) => self.indexing.integers = on,
             Message::Device(device) => {
+                self.device_gone = None;
                 if self.settings.device != device.name {
                     self.settings.device = device.name;
                     // the model that is loaded is on the device of
@@ -910,6 +948,7 @@ impl App {
                 if self.busy() {
                     return Task::none();
                 }
+                self.fit_device();
                 self.status = Status::Working(format!("indexing {}", dir.display()));
                 self.progress = None;
                 self.summary = None;

@@ -373,3 +373,40 @@ fn a_prefix_is_one_line_in_its_input() {
     assert_eq!(work::prefix("a\\q"), "a\\q");
     assert_eq!(work::prefix("a\\nb\\tc\\rd\\\\e"), "a\nb\tc\rd\\e");
 }
+
+#[test]
+fn a_device_that_the_engine_has_not() {
+    let listed = |name: &str, kind: &'static str| aildb::embed::Device {
+        name: name.to_string(),
+        kind,
+        backend: String::new(),
+        description: String::new(),
+        memory: 0,
+        memory_free: 0,
+    };
+    // the build for the processor, which an installation left where
+    // the one of Vulkan was
+    let processor = [listed("CPU", "cpu")];
+    let why = work::absent("Vulkan0", &processor).unwrap();
+    assert!(
+        why.starts_with("Vulkan0, the device that was chosen, is not one")
+            && why.contains("it has CPU."),
+        "{why}"
+    );
+    let why = work::absent("Vulkan0", &[]).unwrap();
+    assert!(why.contains("it has the processor alone."), "{why}");
+    // what the engine takes stays: a name in either case, the
+    // processor also where it is not listed, a kind
+    let card = [listed("CPU", "cpu"), listed("Vulkan0", "gpu")];
+    for taken in ["Vulkan0", "vulkan0", "cpu", "CPU", "gpu"] {
+        assert_eq!(work::absent(taken, &card), None, "{taken}");
+    }
+    assert_eq!(work::absent("cpu", &[]), None);
+    assert!(work::absent("igpu", &card).is_some());
+    assert!(work::absent("unknown", &[listed("X", "unknown")]).is_some());
+    // and of the engine of this executable, whatever it computes on
+    assert_eq!(work::unavailable("cpu"), None);
+    for d in work::devices().iter().filter_map(|d| d.name.as_deref()) {
+        assert_eq!(work::unavailable(d), None, "{d}");
+    }
+}

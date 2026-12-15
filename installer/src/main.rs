@@ -146,7 +146,8 @@ fn run(args: Args) -> Result<()> {
     if args.detect {
         let found = detect::look(&env, &offered, Payload::of("vulkan").as_ref())?;
         for card in &found.nvidia {
-            let _ = writeln!(out, "nvidia: {card}");
+            // the memory in MiB, as the driver says it
+            let _ = writeln!(out, "nvidia: {}, {} MiB", card.name, card.memory >> 20);
         }
         for choice in found.choices() {
             let _ = writeln!(

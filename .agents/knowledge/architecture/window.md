@@ -109,6 +109,25 @@ the executable of aildb, and holds here. It waits for review.
   loads, refreshes and embeds, so the window stood still for a long
   refresh. It is let go only if no search has it; a search compares
   the device of the model it finds with its own and loads another.
+- **A device that the engine has not is let go** (2026-12-15). The
+  installer keeps `device` of `gui.json` when it installs another
+  variant, and since that day it takes the processor for a card of
+  less than 4 GiB: a `Vulkan0` that was chosen then met an engine
+  that has the processor alone, and every search and run failed
+  with `this aildb has no device Vulkan0` until Index was opened and
+  another chosen. The window asks `work::unavailable` before a
+  search of a directory, before a run and when Index is shown; it
+  has the rule of the engine (a name in either case, `cpu`, a kind),
+  so what the engine takes stays, also a name written by hand. A
+  device that is let go is written out of the file, and a line says
+  so under the question and in Index until one is chosen. An engine
+  that does not list its devices lets nothing go. Rejected: the
+  installer taking `device` out of the file, since it knows the
+  variant and not what the engine lists on the machine, and a
+  window of an older installer would still meet the name; and a
+  fall to the processor, since the choice of the engine is what a
+  window without a choice has. That the choice is written out, and
+  not kept for a card that comes back, waits for review.
 - **One test that draws the window in a file** (2026-12-15). A second
   test with a simulator in `tests/window.rs` ran beside the first,
   and the process ended with signal 11 in runs of two threads on

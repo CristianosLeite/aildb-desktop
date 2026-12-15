@@ -1333,10 +1333,12 @@ impl App {
             TurnOutcome::Results(found) => self.view_found(turn_idx, turn, found),
         };
 
-        column![user_row, response]
-            .spacing(12)
-            .width(Length::Fill)
-            .into()
+        let mut all = column![user_row].spacing(12).width(Length::Fill);
+        // the device that this search was not on, whatever it found
+        if let Some(note) = &turn.note {
+            all = all.push(device_gone(note));
+        }
+        all.push(response).into()
     }
 
     /// What a search found: how many, of which model and how a score
@@ -1596,6 +1598,7 @@ impl App {
                     ]
                     .spacing(12),
                 )
+                .push(self.device_gone.as_deref().map(device_gone))
                 .push(
                     column![
                         text("Computed on").size(12).style(theme::secondary_text),
@@ -2114,4 +2117,20 @@ impl App {
         .style(theme::subtle_scrollable)
         .into()
     }
+}
+
+/// Why the device that was chosen is not the one that computes.
+fn device_gone(why: &str) -> El<'_> {
+    container(
+        row![
+            icon(Icon::Alert, 13.0, Tone::Danger),
+            text(why).size(12).width(Length::Fill),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center),
+    )
+    .padding([6, 10])
+    .width(Length::Fill)
+    .style(|t| theme::status_banner(t, BannerKind::Neutral))
+    .into()
 }
