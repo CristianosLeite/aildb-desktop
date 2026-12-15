@@ -121,3 +121,8 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   that is no name and memory, as a warning of the driver, is of no
   card, and the line of a small card says its memory and not what
   is taken.
+- [x] A device that the engine has not (2026-12-15): a device of
+  `gui.json` that the engine of the executable does not take, as
+  `Vulkan0` after an installation of the variant of the processor,
+  is let go before a search and a run of the index, with a line
+  that says why; one that it takes stays (`docs/desktop.md`).

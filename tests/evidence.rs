@@ -719,3 +719,116 @@ fn a_prefix_of_two_lines_is_one_line_in_its_input() {
     send(&mut app, [Message::DocumentPrefix("a\\tb\\\\c\\".into())]);
     assert_eq!(app.indexing.model().document_prefix, "a\tb\\c\\");
 }
+
+/// A device that no engine lists: the tenth card of Vulkan.
+const GONE: &str = "Vulkan9";
+
+#[test]
+fn a_device_that_the_engine_has_not_is_let_go_before_a_search() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    let dir = indexed(top.path());
+    // the settings of an installation for a card, kept by one for
+    // the processor
+    let file = top.path().join("gui.json");
+    let settings = Settings {
+        device: Some(GONE.to_string()),
+        ..Settings::default()
+    };
+    settings.save(&file).unwrap();
+    let mut app = App::new(Some(file.clone()));
+    open(&mut app, &dir);
+    // the Index view was never opened: nothing asked for the devices
+    assert_eq!(app.settings.tab, Tab::Search);
+    assert!(app.devices.is_empty());
+    assert_eq!(app.settings.device.as_deref(), Some(GONE));
+    assert_eq!(app.device_gone, None);
+
+    // the search is on the device the engine chooses, and says why
+    send(&mut app, [Message::Query("zebra".into()), Message::Search]);
+    assert!(app.busy());
+    assert_eq!(app.settings.device, None);
+    assert_eq!(Settings::load(&file).device, None);
+    let why = app.device_gone.clone().unwrap();
+    assert!(
+        why.starts_with("Vulkan9, the device that was chosen"),
+        "{why}"
+    );
+    assert_eq!(app.turns.last().unwrap().note.as_ref(), Some(&why));
+    let found = work::search_directory(
+        app.engines(),
+        &dir,
+        &app.asked,
+        app.settings.device.as_deref(),
+    );
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    assert_eq!(app.turns.last().unwrap().rows()[0].title(), "animals.txt");
+    // what it found does not take the reason away
+    assert_eq!(app.turns.last().unwrap().note.as_ref(), Some(&why));
+
+    // the next search is of a device that is there: its turn has no
+    // note, and the Index view still says why until one is chosen
+    send(&mut app, [Message::Query("hammer".into())]);
+    search(&mut app);
+    assert_eq!(app.turns.last().unwrap().note, None);
+    send(&mut app, [Message::Tab(Tab::Index)]);
+    assert_eq!(app.device_gone.as_ref(), Some(&why));
+    assert_eq!(app.device().unwrap().name, None);
+    let processor = app.devices[1].clone();
+    send(&mut app, [Message::Device(processor)]);
+    assert_eq!(app.device_gone, None);
+
+    // a device that the engine takes stays through a search
+    assert_eq!(app.settings.device.as_deref(), Some("cpu"));
+    send(
+        &mut app,
+        [Message::Tab(Tab::Search), Message::Query("zebra".into())],
+    );
+    send(&mut app, [Message::Search]);
+    assert_eq!(app.settings.device.as_deref(), Some("cpu"));
+    assert_eq!(Settings::load(&file).device.as_deref(), Some("cpu"));
+    assert_eq!(
+        (
+            app.device_gone.clone(),
+            app.turns.last().unwrap().note.clone()
+        ),
+        (None, None)
+    );
+}
+
+#[test]
+fn a_device_that_the_engine_has_not_is_let_go_before_a_run() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
+    let dir = top.path().join("new");
+    put(&dir, "a.txt", b"one\n");
+    let file = top.path().join("gui.json");
+    let settings = Settings {
+        device: Some(GONE.to_string()),
+        ..Settings::default()
+    };
+    settings.save(&file).unwrap();
+    let mut app = App::new(Some(file.clone()));
+    // a directory without an index opens on Index, whose list has no
+    // such device: the choice of the engine is what it shows
+    open(&mut app, &dir);
+    assert_eq!(app.settings.tab, Tab::Index);
+    assert_eq!(app.device().unwrap().name, None);
+    assert!(app.device_gone.as_ref().unwrap().starts_with(GONE));
+    assert_eq!(Settings::load(&file).device, None);
+
+    // and a run that is started with it kept, as by a file that was
+    // written since, is not given it
+    app.settings.device = Some(GONE.to_string());
+    app.device_gone = None;
+    send(
+        &mut app,
+        [Message::Model("fake:8".into()), Message::RunIndex],
+    );
+    assert!(app.busy());
+    assert_eq!(app.settings.device, None);
+    assert!(app.device_gone.as_ref().unwrap().starts_with(GONE));
+    assert_eq!(Settings::load(&file).device, None);
+}

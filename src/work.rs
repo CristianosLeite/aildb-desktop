@@ -889,6 +889,37 @@ pub fn index(
     run().map_err(said)
 }
 
+/// Why the engine of this executable does not compute on a device
+/// that was chosen, by its name: it is none of those the engine
+/// lists, as the card of an installation that another variant took
+/// the place of. Nothing for a device that the engine takes, by the
+/// rule of the engine itself: a name of its list in either case,
+/// `cpu`, or a kind for the first device of it. Nothing either where
+/// the engine does not list its devices: it then says so itself.
+pub fn unavailable(device: &str) -> Option<String> {
+    absent(device, &embed::devices().ok()?)
+}
+
+/// `unavailable` among the devices that an engine lists.
+pub fn absent(device: &str, listed: &[embed::Device]) -> Option<String> {
+    let taken = device == "cpu"
+        || listed.iter().any(|d| {
+            d.name.eq_ignore_ascii_case(device) || (d.kind != "unknown" && d.kind == device)
+        });
+    if taken {
+        return None;
+    }
+    let names: Vec<&str> = listed.iter().map(|d| d.name.as_str()).collect();
+    Some(format!(
+        "{device}, the device that was chosen, is not one that this program computes on: it \
+         has {}. The engine chooses the device until another is chosen in Index.",
+        match names.is_empty() {
+            true => "the processor alone".to_string(),
+            false => names.join(", "),
+        }
+    ))
+}
+
 /// A device the engine of this executable computes on, as the Index
 /// view offers it.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -73,7 +73,15 @@ directory that the window indexed last, as its index has them once
 the run ended: what is written into the inputs while a run goes, or
 for a run that is stopped before it publishes, is of no index and
 is not kept. `device` is the name of the device that was chosen in
-Index. The inputs of the Index view of a
+Index. An installation of another variant keeps it, and the engine
+of that variant can be without the device: one for the processor has
+no `Vulkan0`. Before a search of a directory and before a run of the
+index, and when Index is shown, a device that the engine of the
+executable does not take is let go and the file written without it:
+the engine chooses, as where none was chosen, and a line says which
+device is gone and which the program has, under the question of that
+search and in Index until a device is chosen. A device that the
+engine takes stays. The inputs of the Index view of a
 directory that has no index yet begin with `model`, while its file
 is there, and otherwise with `last`; a line above them says which of
 the two it is and why. A directory that has an index shows what the
@@ -224,11 +232,15 @@ whose cause is not known.
 `tests/settings.rs` tests `gui.json` and which model a new index is
 offered, and `tests/command.rs` starts the executable with an
 argument. `tests/work.rs` has what the window says of a record, of a
-run and of a number, and the joined lines of a preview.
+run and of a number, the joined lines of a preview, and which
+devices an engine takes and why it has not another.
 `tests/evidence.rs` has the questions that come back with their
 source, a least score and what is below it, a refresh that another
 writer leaves no room for, a directory without an index, the status
-of each tool and the feed that follows a new turn from its end alone.
+of each tool, the feed that follows a new turn from its end alone,
+and a device of the settings that the engine has not, before a
+search with Index never shown and before a run, beside one that it
+takes and that stays.
 All but the two of `gui.json` and of the command use the engine of
 the tests.
 
