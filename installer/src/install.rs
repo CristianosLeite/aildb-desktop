@@ -39,6 +39,10 @@ pub struct Asked {
     pub fallback: Option<Payload>,
     /// The model that the window gives a new index.
     pub model: Option<Model>,
+    /// The model that is fetched in the place of `model` where that
+    /// one is offered for a card and the variant turns out not to
+    /// compute on one here. Without it such a model is not fetched.
+    pub processor_model: Option<Model>,
     /// The settings of the window, where the model is written.
     pub settings: Option<PathBuf>,
     /// Set, it ends the fetch of the model.
@@ -88,7 +92,12 @@ pub const PROCESSOR: &str = "cpu";
 /// is the one that a failure leaves.
 ///
 /// The model comes last, and an installation without it is whole: a
-/// model that cannot be fetched is a note.
+/// model that cannot be fetched is a note. A model that is fetched
+/// for a card is the one of the variant that was asked for, and not
+/// of an installation that computes on the processor: there the
+/// model of the processor is fetched in its place, or none where the
+/// installer was given none, and a note says which. A file that was
+/// chosen is the model whatever the variant.
 pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let fetches = matches!(asked.model, Some(Model::Fetch(_)));
     let missing = asked.agreed.missing(&asked.variant, fetches);
@@ -106,6 +115,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     let places = system::places(env, asked.dir.as_deref())?;
     let lock = system::lock(&places.files)?;
     let mut done = write(env, asked, &places, lock.made(), said)?;
+    let mut model = asked.model.as_ref();
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
         if let Err(detect::Unfit { starts, why }) = detect::check(&done.places.files) {
@@ -142,6 +152,26 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                     asked.variant
                 ),
             );
+            if let Some(Model::Fetch(of_card)) = model
+                && of_card.card
+            {
+                model = asked.processor_model.as_ref();
+                done.notes.push(match model {
+                    Some(Model::Fetch(other)) => format!(
+                        "the model {} is the one for a card, and {} was fetched in its place",
+                        of_card.name, other.name
+                    ),
+                    Some(Model::File(file)) => format!(
+                        "the model {} is the one for a card, and {} is the model in its place",
+                        of_card.name,
+                        file.display()
+                    ),
+                    None => format!(
+                        "the model {} is the one for a card and was not fetched: one is chosen in the window",
+                        of_card.name
+                    ),
+                });
+            }
         }
     }
     // whole: its manifest is the one of the directory now, and what
@@ -171,7 +201,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
         done.manifest
             .save(&done.places.files.join(Manifest::NAME))?;
     }
-    if let Some(model) = &asked.model {
+    if let Some(model) = model {
         if let Err(e) = the_model(asked, model, &mut done, said) {
             done.notes.push(format!(
                 "the model was not installed, and one is chosen in the window: {e}"

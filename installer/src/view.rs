@@ -10,6 +10,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Font, Length, Padding};
 
+use crate::install::PROCESSOR;
 use crate::licences::{self, Licence};
 use crate::wizard::{Chosen, Message, Step, Wizard};
 
@@ -682,10 +683,25 @@ impl Wizard {
                 } else {
                     "It is the model for the variant that computes on the processor."
                 };
+                // the other model that this choice may fetch, which
+                // is agreed to with it
+                let other = &self.setup.model;
+                let in_its_place = if offered.card && self.payload(PROCESSOR).is_some() {
+                    format!(
+                        " If that variant does not compute on a card here, the one of the \
+                         processor is installed, and {} is fetched in the place of this model: \
+                         {}, from {}, under the same licence.",
+                        other.name,
+                        megabytes(other.remote.bytes),
+                        licences::of_model(false).source
+                    )
+                } else {
+                    String::new()
+                };
                 model = model.push(
                     text(format!(
                         "{why} {}, from {}. It is distributed under the Apache License 2.0, \
-                         whose text is the one of aildb in the step of the licences.",
+                         whose text is the one of aildb in the step of the licences.{in_its_place}",
                         megabytes(offered.remote.bytes),
                         licence.source
                     ))

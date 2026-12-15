@@ -106,6 +106,18 @@ follows was chosen on 2026-12-13 and waits for review.
   it is the one for a card, which the window says. Rejected: one
   model for every machine, and asking the engine for the metadata,
   which loads the model. Waits for review.
+- **The model is that of the variant that stays** (2026-12-15). A
+  variant for a card that does not compute on one here was replaced
+  by the one of the processor, or stayed on the processor, and the
+  model that was fetched was still the one for a card: 639 MB where
+  84 would do, and several times slower for every directory. The
+  installation is given the model of the processor beside the one
+  that was chosen (`Asked::processor_model`) and fetches it in the
+  place of a model that is offered for a card; without it none is
+  fetched. The step of the options names both, so the agreement to
+  the licence is to that of both. A file that was named stays.
+  Rejected: to ask again after the files are written, which the
+  command line cannot. Waits for review.
 - **The MCP server by the commands of the clients.** `aildb mcp`
   serves one directory or file and does not start without one, so
   the installer adds a server only for a directory that is named.

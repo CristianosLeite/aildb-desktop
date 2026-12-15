@@ -22,3 +22,4 @@ in `docs/TODO.md`.
 - [ ] 2026-12-15 — A line of prose goes on in the next when it has 48 characters or more; a least score splits the results, and no default is set ([page](../architecture/window.md))
 - [ ] 2026-12-15 — The questions of a source are kept while the window is open, and not written to a disk ([page](../architecture/window.md))
 - [ ] 2026-12-15 — The model follows the variant: Qwen3-Embedding-0.6B of 8 bits for a card, nomic-embed-text for the processor; the prefixes of a named file by what the file says it is ([page](../architecture/installer.md))
+- [ ] 2026-12-15 — Where a variant for a card does not compute on one, the model of the processor is fetched in the place of the one for a card, under the agreement that the step of the options asks for both ([page](../architecture/installer.md))

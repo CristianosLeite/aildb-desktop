@@ -240,6 +240,7 @@ fn run(args: Args) -> Result<()> {
             (false, Some(file)) => Some(Model::File(file)),
             (false, None) => Some(Model::Fetch(offered)),
         },
+        processor_model: Some(Model::Fetch(model::nomic())),
         settings: system::settings(&env),
         stop: Default::default(),
         agreed: Agreed::ALL,

@@ -60,6 +60,7 @@ impl Home {
             uninstaller: Some(installer),
             fallback: None,
             model: None,
+            processor_model: None,
             settings: None,
             stop: Default::default(),
             agreed: aildb_installer::licences::Agreed::ALL,

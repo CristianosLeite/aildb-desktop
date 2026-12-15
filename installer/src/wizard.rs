@@ -220,7 +220,7 @@ impl Wizard {
         all
     }
 
-    fn payload(&self, variant: &str) -> Option<&Payload> {
+    pub(crate) fn payload(&self, variant: &str) -> Option<&Payload> {
         self.setup
             .payloads
             .iter()
@@ -348,6 +348,8 @@ impl Wizard {
                 Chosen::File => Some(Model::File(PathBuf::from(self.model_file.trim()))),
                 Chosen::Nothing => None,
             },
+            processor_model: matches!(self.model, Chosen::Fetch)
+                .then(|| Model::Fetch(self.setup.model.clone())),
             settings: self.setup.settings.clone(),
             stop: self.stop.clone(),
             agreed: self.agreed,

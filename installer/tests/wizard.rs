@@ -12,7 +12,7 @@ use aildb_desktop::settings::Settings;
 use aildb_desktop::work::Indexing;
 use aildb_installer::fetch::Remote;
 use aildb_installer::install::Said;
-use aildb_installer::model::{self, Offered};
+use aildb_installer::model::{self, Model, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
 use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
@@ -157,6 +157,11 @@ fn the_steps_of_an_installation() {
     // of one is not the agreement to that of the other
     assert_eq!(w.offered_model().file, model::CARD_FILE);
     send(&mut w, [Message::AgreeModel(true)]);
+    // the installation is given the model of the processor beside it,
+    // for a variant that turns out not to compute on a card
+    let asked = w.asked().unwrap();
+    assert!(matches!(&asked.model, Some(Model::Fetch(m)) if m.file == model::CARD_FILE));
+    assert!(matches!(&asked.processor_model, Some(Model::Fetch(m)) if m.file == model::FILE));
     send(&mut w, [Message::Variant("cpu".to_string())]);
     assert_eq!(w.variant, "cpu");
     assert_eq!(w.offered_model().file, model::FILE);

@@ -38,6 +38,7 @@ fn asked(top: &Path, model: Model) -> (Env, Asked, PathBuf) {
         uninstaller: None,
         fallback: None,
         model: Some(model),
+        processor_model: None,
         settings: Some(home.join(".config/aildb/gui.json")),
         stop: Default::default(),
         agreed: aildb_installer::licences::Agreed::ALL,

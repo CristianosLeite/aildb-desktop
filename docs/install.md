@@ -219,6 +219,22 @@ where nomic-embed-text found 3 and 12, and a question took it
 it is offered where a card computes. That choice, and a file of 8
 bits where one of 4 was not compared, wait for review.
 
+The model is the one of the variant that stays, and not of the one
+that was asked for. Where a variant for a card does not compute on
+one here, whether the variant of the processor is installed in its
+place or it stays and computes on the processor, the model for a
+card is not fetched: nomic-embed-text is, in its place, and a line
+says so. The step of the options names both models where it offers
+the one for a card, and the agreement to its licence is to that of
+both, which is the same. An installation that was given no model
+for the processor, as the library can be asked, fetches none then,
+and the window asks for one. A file that `--model` names is the
+model whatever the variant. `installer/tests/detect_fallback.rs`
+has a variant that does not start with both models on servers of
+the test: the manifest, the file that was fetched, the prefixes and
+the settings are of the processor, and the other server is not
+asked.
+
 A file is written as `<name>.part` and takes its name once it is whole
 and its SHA-256 is that one. A fetch that was interrupted goes on
 from the bytes that are there, by a request for the rest; a server
