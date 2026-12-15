@@ -304,7 +304,7 @@ impl Found {
                 "The number of a result is the product of its vector and the question's: higher is nearer."
             }
             _ => {
-                "The number of a result is its cosine similarity to the question: higher is nearer, 1 at the most."
+                "The number of a result is its cosine similarity to the question: higher is nearer, and 1 is the most in theory, which the rounding of the sums can pass by a last digit."
             }
         };
         format!("{how} It compares results of one model and one collection, and is no probability.")

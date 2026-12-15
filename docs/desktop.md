@@ -99,7 +99,9 @@ what was set for it, and clickable result cards with rank, score, the
 file, its lines or its page and its language, and a text snippet.
 Under the last turn a line names the model and says how a score is
 read: a similarity, which compares the results of one model and one
-collection, and no probability. The feed goes to a new turn when it
+collection, and no probability; for the cosine, 1 is the most in
+theory, and a score can pass it by a last digit, since its sums are
+rounded. The feed goes to a new turn when it
 was at its end and keeps its place when an older turn was being read;
 it keeps it too when another tool is opened and when the sidebar is
 collapsed. With a least score, a turn none of whose results reaches
