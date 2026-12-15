@@ -723,6 +723,8 @@ fn a_prefix_of_two_lines_is_one_line_in_its_input() {
 /// A device that no engine lists: the tenth card of Vulkan.
 const GONE: &str = "Vulkan9";
 
+// with the engine of llama.cpp, which lists its devices
+#[cfg(feature = "llama")]
 #[test]
 fn a_device_that_the_engine_has_not_is_let_go_before_a_search() {
     let _alone = alone();
@@ -797,6 +799,8 @@ fn a_device_that_the_engine_has_not_is_let_go_before_a_search() {
     );
 }
 
+// with the engine of llama.cpp, which lists its devices
+#[cfg(feature = "llama")]
 #[test]
 fn a_device_that_the_engine_has_not_is_let_go_before_a_run() {
     let _alone = alone();
@@ -830,4 +834,35 @@ fn a_device_that_the_engine_has_not_is_let_go_before_a_run() {
     assert_eq!(app.settings.device, None);
     assert!(app.device_gone.as_ref().unwrap().starts_with(GONE));
     assert_eq!(Settings::load(&file).device, None);
+}
+
+// without the engine of llama.cpp, which no executable that is
+// distributed is: nothing lists the devices
+#[cfg(not(feature = "llama"))]
+#[test]
+fn a_device_stays_where_the_engine_lists_none() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    let dir = indexed(top.path());
+    let file = top.path().join("gui.json");
+    let settings = Settings {
+        device: Some(GONE.to_string()),
+        ..Settings::default()
+    };
+    settings.save(&file).unwrap();
+    let mut app = App::new(Some(file.clone()));
+    open(&mut app, &dir);
+    assert_eq!(work::unavailable(GONE), None);
+    // a search, the Index view and a run leave the choice as it is:
+    // the engine says itself what it has not
+    send(&mut app, [Message::Query("zebra".into()), Message::Search]);
+    assert_eq!(app.turns.last().unwrap().note, None);
+    let found = work::search_directory(app.engines(), &dir, &app.asked, Some(GONE));
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    send(&mut app, [Message::Tab(Tab::Index), Message::RunIndex]);
+    assert!(app.busy());
+    assert_eq!(app.settings.device.as_deref(), Some(GONE));
+    assert_eq!(Settings::load(&file).device.as_deref(), Some(GONE));
+    assert_eq!(app.device_gone, None);
 }

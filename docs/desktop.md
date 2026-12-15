@@ -240,7 +240,11 @@ writer leaves no room for, a directory without an index, the status
 of each tool, the feed that follows a new turn from its end alone,
 and a device of the settings that the engine has not, before a
 search with Index never shown and before a run, beside one that it
-takes and that stays.
+takes and that stays; these two are of a build with `llama`, whose
+engine lists its devices, and a build without it has in their place
+that the device stays where nothing is listed
+(`cargo test --no-default-features --features fake-embedder`, which
+`make test` does not run).
 All but the two of `gui.json` and of the command use the engine of
 the tests.
 
