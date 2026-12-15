@@ -537,8 +537,54 @@ pub fn search_file(path: &Path, asked: &Asked) -> Result<Found, String> {
     run().map_err(said)
 }
 
+/// A prefix as the text of an input of one line: a line feed is
+/// written `\n`, a carriage return `\r`, a tab `\t` and a backslash
+/// `\\`. The prefix that Qwen3-Embedding asks before a query has a
+/// line feed in it, and an input of one line draws the two lines of
+/// it one under the other, cut by its border.
+pub fn one_line(prefix: &str) -> String {
+    let mut text = String::with_capacity(prefix.len());
+    for c in prefix.chars() {
+        match c {
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            '\\' => text.push_str("\\\\"),
+            c => text.push(c),
+        }
+    }
+    text
+}
+
+/// The prefix that the text of an input says, the reverse of
+/// `one_line`. A backslash before any other character, or at the end,
+/// is itself: the text is read while it is typed, and none of it is
+/// refused.
+pub fn prefix(text: &str) -> String {
+    let mut prefix = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let escaped = match (c, chars.peek()) {
+            ('\\', Some('n')) => Some('\n'),
+            ('\\', Some('r')) => Some('\r'),
+            ('\\', Some('t')) => Some('\t'),
+            ('\\', Some('\\')) => Some('\\'),
+            _ => None,
+        };
+        match escaped {
+            Some(e) => {
+                prefix.push(e);
+                chars.next();
+            }
+            None => prefix.push(c),
+        }
+    }
+    prefix
+}
+
 /// What the window asks of `aildb index`, as it has it in its inputs:
-/// an input that is empty leaves what the index has.
+/// an input that is empty leaves what the index has. A prefix is the
+/// text of its input, as `one_line` writes it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Indexing {
     pub model: String,
@@ -624,8 +670,8 @@ impl Indexing {
         if let Some(c) = config {
             let inputs = Indexing {
                 model: c.model,
-                document_prefix: c.document_prefix,
-                query_prefix: c.query_prefix,
+                document_prefix: one_line(&c.document_prefix),
+                query_prefix: one_line(&c.query_prefix),
                 lines: c.limits.lines.to_string(),
                 bytes: c.limits.bytes.to_string(),
                 store: c.store,
@@ -654,8 +700,8 @@ impl Indexing {
         let of = |text: fn(&Model) -> String| model.map(text).unwrap_or_default();
         let inputs = Indexing {
             model: of(|m| m.file.to_string_lossy().into_owned()),
-            document_prefix: of(|m| m.document_prefix.clone()),
-            query_prefix: of(|m| m.query_prefix.clone()),
+            document_prefix: of(|m| one_line(&m.document_prefix)),
+            query_prefix: of(|m| one_line(&m.query_prefix)),
             store: true,
             groups: true,
             ..Default::default()
@@ -668,8 +714,8 @@ impl Indexing {
     pub fn model(&self) -> Model {
         Model {
             file: PathBuf::from(self.model.trim()),
-            document_prefix: self.document_prefix.clone(),
-            query_prefix: self.query_prefix.clone(),
+            document_prefix: prefix(&self.document_prefix),
+            query_prefix: prefix(&self.query_prefix),
             ..Model::default()
         }
     }
@@ -684,8 +730,8 @@ impl Indexing {
         };
         Ok(index::Options {
             model: Some(self.model.trim().to_string()).filter(|m| !m.is_empty()),
-            document_prefix: Some(self.document_prefix.clone()),
-            query_prefix: Some(self.query_prefix.clone()),
+            document_prefix: Some(prefix(&self.document_prefix)),
+            query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,
             bytes: number(&self.bytes, "bytes")?,
             store: Some(self.store),

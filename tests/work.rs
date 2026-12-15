@@ -336,3 +336,40 @@ fn the_devices_that_are_offered() {
         );
     }
 }
+
+#[test]
+fn a_prefix_is_one_line_in_its_input() {
+    // what Qwen3-Embedding asks before a query has a line feed
+    let asked = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:";
+    let text = work::one_line(asked);
+    assert_eq!(
+        text,
+        "Instruct: Given a web search query, retrieve relevant passages that answer the query\\nQuery:"
+    );
+    assert!(!text.chars().any(char::is_control));
+    assert_eq!(work::prefix(&text), asked);
+    // a prefix without one is written as it is
+    assert_eq!(work::one_line("search_query: "), "search_query: ");
+    assert_eq!(work::prefix("search_query: "), "search_query: ");
+    // every prefix comes back from its text, a backslash before an
+    // `n` too
+    for p in [
+        "",
+        "a\\nb",
+        "a\\\\nb",
+        "\\",
+        "tab\there\r\n",
+        "c:\\new\n",
+        "\\\\",
+    ] {
+        let text = work::one_line(p);
+        assert!(!text.chars().any(char::is_control), "{text:?}");
+        assert_eq!(work::prefix(&text), p, "{text:?}");
+    }
+    // and a text is read as far as it is typed: a backslash that
+    // nothing follows yet, or that no letter of these follows, is
+    // itself
+    assert_eq!(work::prefix("a\\"), "a\\");
+    assert_eq!(work::prefix("a\\q"), "a\\q");
+    assert_eq!(work::prefix("a\\nb\\tc\\rd\\\\e"), "a\nb\tc\rd\\e");
+}

@@ -104,3 +104,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   (`general.architecture`, `general.name`), not of its name. The
   Index view of a directory without an index says which model it
   offers and why (`docs/install.md`).
+- [x] A prefix on one line (2026-12-15): the inputs of Index have a
+  prefix as one line, a line feed written `\n`, a carriage return
+  `\r`, a tab `\t` and a backslash `\\`, and the index is given the
+  prefix that the text says. The prefix that Qwen3-Embedding asks
+  before a query has a line feed in it, which the input drew as
+  two lines cut by its border, in the window of 0.1.2.

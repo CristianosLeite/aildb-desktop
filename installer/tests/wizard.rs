@@ -238,11 +238,17 @@ fn the_steps_of_an_installation() {
     );
     let (inputs, origin) = Indexing::of(m.top.path(), settings.model.as_ref(), None);
     assert_eq!(inputs.model, named.file.to_str().unwrap());
+    // an input has a prefix on one line, its line feed written
     assert_eq!(
         (
             inputs.document_prefix.as_str(),
             inputs.query_prefix.as_str()
         ),
+        ("", model::CARD_QUERY_PREFIX.replace('\n', "\\n").as_str())
+    );
+    let asked = inputs.model();
+    assert_eq!(
+        (asked.document_prefix.as_str(), asked.query_prefix.as_str()),
         ("", model::CARD_QUERY_PREFIX)
     );
     let line = origin.line().unwrap();
