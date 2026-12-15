@@ -1,6 +1,6 @@
 ---
 title: The installer
-last-verified: 2026-12-13
+last-verified: 2026-12-15
 sources: docs/install.md, installer/, tools/dist.sh, Containerfile, .github/workflows/release.yml
 status: current
 ---
@@ -92,6 +92,20 @@ follows was chosen on 2026-12-13 and waits for review.
   what is installed is what was looked at; the fetch goes on from
   where it was cut. It is a default and not a part of aildb: `gui.json`
   names it and a person names another.
+- **The model follows the variant** (2026-12-15).
+  Qwen3-Embedding-0.6B of 8 bits is fetched with a variant for a
+  card and nomic-embed-text with that of the processor, each pinned
+  in the same way: the first finds more of what is asked in other
+  words and is several times slower on a processor
+  (`docs/evaluation.md` of aildb). The variant says whether a card
+  computes, since one is chosen for a card that `aildb devices`
+  listed. The prefixes of a file that a person names are chosen by
+  `general.architecture` and `general.name` of the file, which a
+  reader of some forty lines takes from its first keys, and not by
+  its name. `gui.json` is given the name of the model and whether
+  it is the one for a card, which the window says. Rejected: one
+  model for every machine, and asking the engine for the metadata,
+  which loads the model. Waits for review.
 - **The MCP server by the commands of the clients.** `aildb mcp`
   serves one directory or file and does not start without one, so
   the installer adds a server only for a directory that is named.

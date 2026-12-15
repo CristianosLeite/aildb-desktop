@@ -124,7 +124,8 @@ fn window(env: Env, remove: bool, dir: Option<PathBuf>) -> Result<()> {
             .filter_map(|v| Some((v.to_string(), Payload::of(v)?)))
             .collect(),
         cuda: payload::cuda(),
-        model: model::remote(),
+        model: model::nomic(),
+        card_model: model::qwen3(),
         uninstaller: std::env::current_exe().ok(),
         dir,
     };
@@ -222,6 +223,7 @@ fn run(args: Args) -> Result<()> {
             }
         }
     };
+    let offered = model::offered(&variant);
     let asked = Asked {
         variant,
         payload,
@@ -236,7 +238,7 @@ fn run(args: Args) -> Result<()> {
         model: match (args.no_model, args.model) {
             (true, _) => None,
             (false, Some(file)) => Some(Model::File(file)),
-            (false, None) => Some(Model::Fetch(model::remote())),
+            (false, None) => Some(Model::Fetch(offered)),
         },
         settings: system::settings(&env),
         stop: Default::default(),

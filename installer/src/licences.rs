@@ -135,7 +135,7 @@ and whoever takes this variant agrees to it as it is there.";
     }
 }
 
-/// The model that the installer fetches.
+/// The model that the installer fetches for the processor.
 pub fn model() -> Licence {
     Licence {
         of: "The model nomic-embed-text v1.5, by Nomic AI".to_string(),
@@ -143,6 +143,21 @@ pub fn model() -> Licence {
         source: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF".to_string(),
         texts: vec![("LICENSE", APACHE)],
     }
+}
+
+/// The model that the installer fetches for a graphics card.
+pub fn card_model() -> Licence {
+    Licence {
+        of: "The model Qwen3-Embedding-0.6B, by Alibaba Cloud".to_string(),
+        licence: "Apache-2.0".to_string(),
+        source: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF".to_string(),
+        texts: vec![("LICENSE", APACHE)],
+    }
+}
+
+/// The licence of a model that is offered.
+pub fn of_model(card: bool) -> Licence {
+    if card { card_model() } else { model() }
 }
 
 /// What a person agreed to.
@@ -193,7 +208,7 @@ impl Agreed {
 /// its file THIRD-PARTY.
 pub fn all() -> String {
     let mut all = String::new();
-    for licence in own().into_iter().chain([cuda(), model()]) {
+    for licence in own().into_iter().chain([cuda(), model(), card_model()]) {
         all.push_str(&format!(
             "{}\n{}\n{}\n\n",
             licence.of, licence.licence, licence.source

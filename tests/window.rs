@@ -98,6 +98,7 @@ fn the_views_clicked_through() {
     let done = work::index(
         &dir,
         &app.indexing.clone(),
+        None,
         &work::Stop::default(),
         &mut |_| {},
     );
@@ -129,7 +130,7 @@ fn the_views_clicked_through() {
         ui.click(selector::id("send-query")).unwrap();
     });
     assert!(matches!(sent[..], [Message::Search]));
-    let found = work::search_directory(app.engines(), &dir, &app.asked);
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
     let session = app.session;
     drop(app.update(Message::Found(session, found)));
     assert_eq!(app.results[0].name, "notes/fruit.md:1-3");
@@ -139,7 +140,7 @@ fn the_views_clicked_through() {
     shot(&app, "search-results");
 
     // clicking another result card updates the preview pane
-    let second_name = app.results[1].name.clone();
+    let second_name = app.results[1].title().to_string();
     act(&mut app, |ui| {
         ui.click(second_name.as_str()).unwrap();
     });
@@ -154,7 +155,7 @@ fn the_views_clicked_through() {
         ui.click(selector::id("send-query")).unwrap();
     });
     assert!(matches!(sent[..], [Message::Search]));
-    let found = work::search_directory(app.engines(), &dir, &app.asked);
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
     let session = app.session;
     drop(app.update(Message::Found(session, found)));
     assert_eq!(app.turns.len(), 2);

@@ -9,10 +9,10 @@ use aildb::build::{Input, build as build_index};
 use aildb::embed;
 use aildb::error::Error;
 use aildb::format::Measure;
-use aildb::format::record::ValueRef;
+use aildb::format::record::{RecordRef, ValueRef};
 use aildb::index::{self, Progress, Texts};
 use aildb::search::filter::Filter;
-use aildb::search::{Query, search};
+use aildb::search::{Query, at_least, search};
 use aildb::store::Index;
 
 use crate::settings::Model;
@@ -23,9 +23,12 @@ fn said(e: Error) -> String {
     format!("{e} (status {})", e.status())
 }
 
-/// The model of the directory that was searched last, kept loaded.
+/// The model of the directory that was searched last, kept loaded,
+/// with the device it was loaded for.
+type Held = (PathBuf, Option<String>, Texts);
+
 #[derive(Clone, Default)]
-pub struct Engines(Arc<Mutex<Option<(PathBuf, Texts)>>>);
+pub struct Engines(Arc<Mutex<Option<Held>>>);
 
 impl Engines {
     /// The model let go, so that the next search loads one.
@@ -46,6 +49,141 @@ pub struct Row {
     pub text: Option<String>,
 }
 
+/// The characters of a line from which it is taken for one that was
+/// wrapped, and the line after it for its continuation.
+pub const WRAPPED: usize = 48;
+
+impl Row {
+    fn field(&self, name: &str) -> Option<&str> {
+        self.fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// The file of a record of the index of a directory, as its
+    /// directory names it.
+    pub fn path(&self) -> Option<&str> {
+        self.field("start").and(self.field("end"))?;
+        self.field("path")
+    }
+
+    /// What a reader takes the record for: the file of a record of
+    /// the index of a directory, and the name of any other.
+    pub fn title(&self) -> &str {
+        self.path().unwrap_or(&self.name)
+    }
+
+    /// Where in its file a record of the index of a directory is:
+    /// its lines, or for a PDF file its page.
+    pub fn place(&self) -> Option<String> {
+        self.path()?;
+        let (start, end) = (self.field("start")?, self.field("end")?);
+        Some(
+            match (self.field("language") == Some("pdf"), start == end) {
+                (true, _) => format!("page {start}"),
+                (false, true) => format!("line {start}"),
+                (false, false) => format!("lines {start}\u{2013}{end}"),
+            },
+        )
+    }
+
+    /// What is written under the title, in the order of reading and
+    /// without what the title has: the place and the language of a
+    /// record of the index of a directory, and for any other record
+    /// its fields.
+    pub fn tags(&self) -> Vec<String> {
+        match self.place() {
+            Some(place) => {
+                let mut tags = vec![place];
+                tags.extend(self.field("language").map(str::to_string));
+                let known = ["path", "start", "end", "language"];
+                tags.extend(
+                    self.fields
+                        .iter()
+                        .filter(|(k, _)| !known.contains(&k.as_str()))
+                        .map(|(k, v)| format!("{k}: {v}")),
+                );
+                tags
+            }
+            None => self
+                .fields
+                .iter()
+                .filter(|(_, v)| *v != self.name)
+                .map(|(k, v)| format!("{k}: {v}"))
+                .collect(),
+        }
+    }
+
+    /// The text of the record as it is copied: a line that says where
+    /// it is from, and the text.
+    pub fn excerpt(&self) -> String {
+        let from = match self.place() {
+            Some(place) => format!("{}, {place}", self.title()),
+            None => self.name.clone(),
+        };
+        match &self.text {
+            Some(text) => format!("{from}\n\n{}\n", text.trim_end()),
+            None => format!("{from}\n"),
+        }
+    }
+
+    /// The text of the record as the preview shows it, and whether it
+    /// is prose. The lines of prose are those of its file, which a
+    /// person or a program wrapped at some width: the lines of a
+    /// paragraph are joined, so that the preview wraps them at its
+    /// own: a line goes on in the next if it is long, `WRAPPED`
+    /// characters or more. A line that begins as a list, a heading, a table, a
+    /// quotation or indented text does, stays a line, as every line
+    /// between two fences does. Any other text is shown as it is,
+    /// with no line of it wrapped.
+    pub fn shown(&self) -> Option<(String, bool)> {
+        let text = self.text.as_deref()?;
+        let prose = matches!(self.field("language"), Some("markdown" | "text" | "pdf"))
+            && self.path().is_some();
+        if !prose {
+            return Some((text.to_string(), false));
+        }
+        let stands_alone = |line: &str| {
+            let t = line.trim_start();
+            line.starts_with("    ")
+                || line.starts_with('\t')
+                || t.starts_with(['#', '|', '>', '-', '*', '+', '=', '<'])
+                || t.split_once(['.', ')'])
+                    .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut fenced = false;
+        // whether the line before this one can take this one after it
+        let mut open = false;
+        for line in text.lines() {
+            let fence =
+                line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
+            let alone = fenced || fence || line.trim().is_empty() || stands_alone(line);
+            if open && !alone {
+                out.push(' ');
+                out.push_str(line.trim());
+            } else {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(line.trim_end());
+            }
+            if fence {
+                fenced = !fenced;
+            }
+            // a line of a list takes the lines that go on with it
+            // and only a line that is long was wrapped: a short one
+            // ends where its writer ended it
+            open = !(fenced || fence || line.trim().is_empty())
+                && !line.trim_start().starts_with(['#', '|'])
+                && !line.ends_with("  ")
+                && line.chars().count() >= WRAPPED;
+        }
+        Some((out, true))
+    }
+}
+
 /// What a search is asked for, as the window has it in its inputs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asked {
@@ -58,9 +196,145 @@ pub struct Asked {
     pub recall: String,
     /// For a directory: no refresh before the search.
     pub stale: bool,
+    /// The least score of a record that is shown, or nothing.
+    pub least: String,
 }
 
-fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Vec<Row>, Error> {
+impl Asked {
+    /// What is asked beside the words, each by a short name: what the
+    /// window shows of a search and beside the composer.
+    pub fn set(&self) -> Vec<(&'static str, String)> {
+        let mut set = Vec::new();
+        let mut text = |name, shown: String, value: &str| {
+            if !value.trim().is_empty() {
+                set.push((name, shown));
+            }
+        };
+        text(
+            "Filter",
+            format!("filter: {}", self.filters.trim()),
+            &self.filters,
+        );
+        text("Results", format!("top {}", self.limit.trim()), &self.limit);
+        text(
+            "Recall",
+            format!("recall {}", self.recall.trim()),
+            &self.recall,
+        );
+        text(
+            "Least score",
+            format!("at least {}", self.least.trim()),
+            &self.least,
+        );
+        if self.stale {
+            set.push(("No refresh", "no refresh".to_string()));
+        }
+        set
+    }
+
+    /// Every option as it is when nothing was asked; the words stay.
+    pub fn clear(&mut self) {
+        *self = Asked {
+            query: std::mem::take(&mut self.query),
+            ..Asked::default()
+        };
+    }
+}
+
+/// What the refresh before a search of a directory did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Refresh {
+    /// The index is as the directory was when the search began, or
+    /// the search was of a file, which has no refresh.
+    #[default]
+    Done,
+    /// None was asked for.
+    LeftOut,
+    /// Another program was writing the index: the search is of what
+    /// it published last.
+    Busy,
+}
+
+/// What a search found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// The records that are shown, the nearest first.
+    pub rows: Vec<Row>,
+    /// The records that came after them and are below the least score
+    /// that was asked for.
+    pub below: Vec<Row>,
+    pub refresh: Refresh,
+    /// The model file of the index of a directory, as its index names
+    /// it; empty for the file of an index, whose vectors are given.
+    pub model: String,
+    /// The measure of the index, by which a score is read.
+    pub measure: String,
+    /// The PDF files of which the index has not every page, each
+    /// with the numbers of the pages that were not read.
+    pub partial: Vec<(String, Vec<u64>)>,
+}
+
+impl Found {
+    /// The pages of the file of a record that the index has not.
+    pub fn unread(&self, row: &Row) -> Option<&[u64]> {
+        let path = row.path()?;
+        self.partial
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, pages)| pages.as_slice())
+    }
+
+    /// How a score of this index is read, in a line.
+    pub fn score_line(&self) -> String {
+        let how = match self.measure.as_str() {
+            "l2" => "The number of a result is its distance from the question: lower is nearer.",
+            "dot" => {
+                "The number of a result is the product of its vector and the question's: higher is nearer."
+            }
+            _ => {
+                "The number of a result is its cosine similarity to the question: higher is nearer, 1 at the most."
+            }
+        };
+        format!("{how} It compares results of one model and one collection, and is no probability.")
+    }
+}
+
+/// The pages of a file as a person reads them: `page 2`, `pages 2
+/// and 4`, `pages 2, 4 and 7`.
+pub fn pages(numbers: &[u64]) -> String {
+    let all: Vec<String> = numbers.iter().map(u64::to_string).collect();
+    match all.as_slice() {
+        [] => "no page".to_string(),
+        [one] => format!("page {one}"),
+        [first @ .., last] => format!("pages {} and {last}", first.join(", ")),
+    }
+}
+
+fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32) -> Row {
+    let fields = record
+        .fields
+        .iter()
+        .map(|(k, v)| {
+            let v = match *v {
+                ValueRef::Text(t) => t.to_string(),
+                ValueRef::Integer(n) => n.to_string(),
+                ValueRef::Real(x) => x.to_string(),
+            };
+            (k.to_string(), v)
+        })
+        .collect();
+    Row {
+        rank,
+        score,
+        name: record.name.to_string(),
+        fields,
+        text: data
+            .and_then(|d| std::str::from_utf8(d).ok())
+            .map(str::to_string),
+    }
+}
+
+fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
     let limit = match asked.limit.trim() {
         "" => 10,
         n => n
@@ -91,78 +365,121 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Vec<Row>, Error>
             recall,
         },
     )?;
+    // the records of the least score are the first of those found,
+    // which are in the order of their scores
+    let kept = match asked.least.trim() {
+        "" => hits.len(),
+        l => {
+            let least = l
+                .parse::<f32>()
+                .map_err(|_| Error::Usage(format!("{l:?} is no score")))?;
+            at_least(index, hits.clone(), least)?.len()
+        }
+    };
     let mut out = Vec::with_capacity(hits.len());
     for (rank, hit) in hits.iter().enumerate() {
         let s = &index.segments()[hit.segment];
         let record = index.records(s)?.get(hit.record as usize)?;
-        let fields = record
-            .fields
-            .iter()
-            .map(|(k, v)| {
-                let v = match *v {
-                    ValueRef::Text(t) => t.to_string(),
-                    ValueRef::Integer(n) => n.to_string(),
-                    ValueRef::Real(x) => x.to_string(),
-                };
-                (k.to_string(), v)
-            })
-            .collect();
-        let text = match index.data(s)? {
-            Some(d) => std::str::from_utf8(d.get(hit.record as usize)?)
-                .ok()
-                .map(str::to_string),
+        let data = match index.data(s)? {
+            Some(d) => Some(d.get(hit.record as usize)?),
             None => None,
         };
-        out.push(Row {
-            rank: rank + 1,
-            score: hit.score,
-            name: record.name.to_string(),
-            fields,
-            text,
-        });
+        out.push(row(&record, data, rank + 1, hit.score));
     }
-    Ok(out)
+    let below = out.split_off(kept);
+    Ok(Found {
+        rows: out,
+        below,
+        measure: index.header().measure.name().to_string(),
+        ..Found::default()
+    })
 }
 
-/// A search of an indexed directory for words. The index is refreshed
+/// Whether a directory has the file of an index.
+pub fn indexed(dir: &Path) -> bool {
+    index::index_path(dir).is_file()
+}
+
+/// The options of the engine for a device that was chosen, or for
+/// the one llama.cpp chooses.
+fn engine_on(device: Option<&str>) -> embed::Options {
+    embed::Options {
+        device: device.map(str::to_string),
+        ..embed::Options::default()
+    }
+}
+
+/// A search of an indexed directory for words, with the engine on
+/// `device`, or on the one llama.cpp chooses. The index is refreshed
 /// first unless `asked.stale`; the model stays loaded in `engines`.
-pub fn search_directory(engines: &Engines, dir: &Path, asked: &Asked) -> Result<Vec<Row>, String> {
-    let run = || -> Result<Vec<Row>, Error> {
+/// A refresh that finds another program writing the index is left
+/// out, and what is found says so: it is of the index as that program
+/// published it last.
+pub fn search_directory(
+    engines: &Engines,
+    dir: &Path,
+    asked: &Asked,
+    device: Option<&str>,
+) -> Result<Found, String> {
+    let run = || -> Result<Found, Error> {
         if asked.query.trim().is_empty() {
             return Err(Error::Usage("a search needs words".into()));
         }
-        let options = embed::Options::default();
+        let options = engine_on(device);
         let mut held = engines
             .0
             .lock()
             .map_err(|_| Error::Embedding("a search before this one failed badly".into()))?;
-        if !held.as_ref().is_some_and(|(d, _)| d == dir) {
+        if !held
+            .as_ref()
+            .is_some_and(|(d, on, _)| d == dir && on.as_deref() == device)
+        {
             *held = None;
-            *held = Some((dir.to_path_buf(), Texts::open(dir, &options)?));
+            *held = Some((
+                dir.to_path_buf(),
+                device.map(str::to_string),
+                Texts::open(dir, &options)?,
+            ));
         }
-        let Some((_, texts)) = held.as_mut() else {
+        let Some((_, _, texts)) = held.as_mut() else {
             return Err(Error::Embedding("the model is not loaded".into()));
         };
-        if asked.stale {
+        let refresh = if asked.stale {
             texts.reload(dir, &options)?;
+            Refresh::LeftOut
         } else {
             match texts.refresh(dir, &options) {
-                Ok(_) | Err(Error::Busy(_)) => {}
+                Ok(_) => Refresh::Done,
+                Err(Error::Busy(_)) => {
+                    // the index may be of another model by now
+                    texts.reload(dir, &options)?;
+                    Refresh::Busy
+                }
                 Err(e) => return Err(e),
             }
-        }
+        };
         let vector = texts.query(&asked.query)?;
+        let model = texts.config.model.clone();
         drop(held);
         let index = Index::open(&index::index_path(dir))?;
-        rows(&index, &vector, asked)
+        let partial = index::partial(&index.root().sections)?
+            .into_iter()
+            .map(|p| (p.path, p.pages))
+            .collect();
+        Ok(Found {
+            refresh,
+            model,
+            partial,
+            ..rows(&index, &vector, asked)?
+        })
     };
     run().map_err(said)
 }
 
 /// A search of the file of an index for a vector, numbers with commas
 /// between them.
-pub fn search_file(path: &Path, asked: &Asked) -> Result<Vec<Row>, String> {
-    let run = || -> Result<Vec<Row>, Error> {
+pub fn search_file(path: &Path, asked: &Asked) -> Result<Found, String> {
+    let run = || -> Result<Found, Error> {
         let vector = asked
             .query
             .split(',')
@@ -192,18 +509,78 @@ pub struct Indexing {
     pub integers: bool,
 }
 
+/// Where the model and the prefixes of the inputs of a directory are
+/// from, which the Index view says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// The index of the directory has them.
+    #[default]
+    Index,
+    /// The directory has no index: they are those the installer
+    /// wrote, for the model by this name, which it chose for a
+    /// graphics card, for the processor alone, or which it was given.
+    Installed { name: String, card: Option<bool> },
+    /// The directory has no index: they are those of the directory
+    /// that was indexed last.
+    Last,
+    /// The directory has no index, and no model is known.
+    Nothing,
+}
+
+impl Origin {
+    /// What the Index view says of the model it offers, or nothing
+    /// for a directory that has an index.
+    pub fn line(&self) -> Option<String> {
+        match self {
+            Origin::Index => None,
+            Origin::Installed { name, card } => {
+                let name = match name.is_empty() {
+                    true => "the model".to_string(),
+                    false => name.clone(),
+                };
+                Some(match card {
+                    Some(true) => format!(
+                        "This directory has no index yet. The model is {name}, which the installer \
+                         fetched because this installation computes on a graphics card."
+                    ),
+                    Some(false) => format!(
+                        "This directory has no index yet. The model is {name}, which the installer \
+                         fetched because this installation computes on the processor alone."
+                    ),
+                    None => format!(
+                        "This directory has no index yet. The model is {name}, the file that was \
+                         named to the installer."
+                    ),
+                })
+            }
+            Origin::Last => Some(
+                "This directory has no index yet. The model and the prefixes are those of the \
+                 directory that was indexed last."
+                    .to_string(),
+            ),
+            Origin::Nothing => Some(
+                "This directory has no index yet. Name a model file of GGUF, and the prefixes \
+                 its authors ask for, to make one."
+                    .to_string(),
+            ),
+        }
+    }
+}
+
 impl Indexing {
-    /// The inputs of a directory: what its index has, or what a new
-    /// index gets, which is the model of the settings if its file is
-    /// there.
-    pub fn of(dir: &Path, model: Option<&Model>) -> Indexing {
+    /// The inputs of a directory, and where its model is from: what
+    /// its index has, or what a new index gets, which is the model
+    /// that the installer wrote into the settings if its file is
+    /// there, and otherwise the one of the directory that was indexed
+    /// last, if its file is.
+    pub fn of(dir: &Path, installed: Option<&Model>, last: Option<&Model>) -> (Indexing, Origin) {
         let path = index::index_path(dir);
         let config = Index::open(&path)
             .ok()
             .and_then(|i| index::state(&i.root().sections, &path).ok())
             .map(|(c, _)| c);
-        match config {
-            Some(c) => Indexing {
+        if let Some(c) = config {
+            let inputs = Indexing {
                 model: c.model,
                 document_prefix: c.document_prefix,
                 query_prefix: c.query_prefix,
@@ -212,23 +589,50 @@ impl Indexing {
                 store: c.store,
                 groups: c.groups,
                 integers: c.integers,
-            },
-            None => {
-                let model = model.filter(|m| m.file.is_file());
-                let of = |text: fn(&Model) -> String| model.map(text).unwrap_or_default();
-                Indexing {
-                    model: of(|m| m.file.to_string_lossy().into_owned()),
-                    document_prefix: of(|m| m.document_prefix.clone()),
-                    query_prefix: of(|m| m.query_prefix.clone()),
-                    store: true,
-                    groups: true,
-                    ..Default::default()
-                }
-            }
+            };
+            return (inputs, Origin::Index);
+        }
+        // the engine of the tests is named, and has no file
+        let there = |m: &&Model| {
+            m.file.is_file()
+                || (cfg!(feature = "fake-embedder")
+                    && m.file.to_string_lossy().starts_with("fake:"))
+        };
+        let (model, origin) = match (installed.filter(there), last.filter(there)) {
+            (Some(m), _) => (
+                Some(m),
+                Origin::Installed {
+                    name: m.name.clone(),
+                    card: m.card,
+                },
+            ),
+            (None, Some(m)) => (Some(m), Origin::Last),
+            (None, None) => (None, Origin::Nothing),
+        };
+        let of = |text: fn(&Model) -> String| model.map(text).unwrap_or_default();
+        let inputs = Indexing {
+            model: of(|m| m.file.to_string_lossy().into_owned()),
+            document_prefix: of(|m| m.document_prefix.clone()),
+            query_prefix: of(|m| m.query_prefix.clone()),
+            store: true,
+            groups: true,
+            ..Default::default()
+        };
+        (inputs, origin)
+    }
+
+    /// The model and the prefixes of these inputs, as the settings
+    /// keep those of the directory that was indexed last.
+    pub fn model(&self) -> Model {
+        Model {
+            file: PathBuf::from(self.model.trim()),
+            document_prefix: self.document_prefix.clone(),
+            query_prefix: self.query_prefix.clone(),
+            ..Model::default()
         }
     }
 
-    fn options(&self) -> Result<index::Options, Error> {
+    fn options(&self, device: Option<&str>) -> Result<index::Options, Error> {
         let number = |text: &str, what: &str| match text.trim() {
             "" => Ok(None),
             n => n
@@ -245,7 +649,7 @@ impl Indexing {
             store: Some(self.store),
             groups: Some(self.groups),
             integers: Some(self.integers),
-            engine: embed::Options::default(),
+            engine: engine_on(device),
             stop: None,
         })
     }
@@ -255,39 +659,193 @@ impl Indexing {
 /// ends before its next part.
 pub type Stop = std::sync::Arc<std::sync::atomic::AtomicBool>;
 
-/// The name of the pair that says whether a run was stopped.
-pub const STOPPED: &str = "stopped";
+/// A number of things with their name, which has an `s` for any
+/// number but one: `1 file`, `3 files`.
+pub fn counted(n: u64, what: &str) -> String {
+    match n {
+        1 => format!("1 {what}"),
+        n => format!("{n} {what}s"),
+    }
+}
 
-/// The index of a directory made or refreshed; what the run did, a
-/// name and a number each. A run that `stop` ended leaves the index
-/// as it published it last.
+/// A number of bytes as a person reads it: `512 bytes`, `1.4 MB`.
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        b if b < 1000 => counted(b, "byte"),
+        b if b < 1_000_000 => format!("{:.1} kB", b as f64 / 1e3),
+        b if b < 1_000_000_000 => format!("{:.1} MB", b as f64 / 1e6),
+        b => format!("{:.1} GB", b as f64 / 1e9),
+    }
+}
+
+/// The day and the minute of a time in seconds since 1970, in UTC:
+/// `2026-12-14 at 21:05 UTC`. The window has no library of the
+/// calendar and does not ask the system for its zone.
+pub fn day(seconds: u64) -> String {
+    let (days, rest) = (seconds / 86400, seconds % 86400);
+    // the days since 1970-03-01 of a year that begins in March, in
+    // eras of 400 years
+    let z = days as i64 + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} at {:02}:{:02} UTC",
+        rest / 3600,
+        rest % 3600 / 60
+    )
+}
+
+/// What a run of the index did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ran {
+    /// What the engine says of the run.
+    pub summary: index::Summary,
+    /// When the run ended, in seconds since 1970.
+    pub ended: u64,
+}
+
+impl Ran {
+    /// What the run did, as sentences for a person: when it ended,
+    /// what the index has, what had changed, and the pages of the PDF
+    /// files that the index has not.
+    pub fn sentences(&self) -> Vec<String> {
+        let s = &self.summary;
+        let when = day(self.ended);
+        let mut said = vec![match s.stopped {
+            true => format!(
+                "The run was stopped on {when}: the index is what it had published by then."
+            ),
+            false => format!("The index is as the directory was on {when}."),
+        }];
+        said.push(format!(
+            "It has {} of {}, in {}.",
+            counted(s.records, "passage"),
+            counted(s.files, "file"),
+            size(s.bytes)
+        ));
+        said.push(match (s.added, s.changed, s.removed) {
+            (0, 0, 0) if !s.rebuilt => "No file had changed since the run before.".to_string(),
+            (new, 0, 0) if s.unchanged == 0 => format!(
+                "{} {} new.",
+                counted(new, "file"),
+                if new == 1 { "was" } else { "were" }
+            ),
+            _ => format!(
+                "{} {} new, {} had changed and {} {} gone; {} {} as the index had {}.",
+                counted(s.added, "file"),
+                if s.added == 1 { "was" } else { "were" },
+                s.changed,
+                s.removed,
+                if s.removed == 1 { "was" } else { "were" },
+                s.unchanged,
+                if s.unchanged == 1 { "was" } else { "were" },
+                if s.unchanged == 1 { "it" } else { "them" },
+            ),
+        });
+        if s.embedded > 0 {
+            said.push(format!(
+                "The model embedded {}.",
+                counted(s.embedded, "passage")
+            ));
+        }
+        if s.rebuilt {
+            said.push(
+                "The index was made anew, since the model or an option was another.".to_string(),
+            );
+        }
+        if s.passed_over > 0 {
+            said.push(format!(
+                "{} gave no passage: a link, a file that is no text, or one with nothing but \
+                 blank lines.",
+                counted(s.passed_over, "name")
+            ));
+        }
+        for p in &s.partial {
+            said.push(format!(
+                "Of {} the index has not {}, which could not be read; its other pages are \
+                 searched.",
+                p.path,
+                pages(&p.pages)
+            ));
+        }
+        said
+    }
+}
+
+/// The index of a directory made or refreshed, with the engine on
+/// `device`, or on the one llama.cpp chooses; what the run did. A
+/// run that `stop` ended leaves the index as it published it last.
 pub fn index(
     dir: &Path,
     asked: &Indexing,
+    device: Option<&str>,
     stop: &Stop,
     progress: &mut dyn FnMut(Progress),
-) -> Result<Vec<(String, String)>, String> {
-    let mut run = || -> Result<Vec<(String, String)>, Error> {
-        let mut options = asked.options()?;
+) -> Result<Ran, String> {
+    let mut run = || -> Result<Ran, Error> {
+        let mut options = asked.options(device)?;
         options.stop = Some(stop.clone());
-        let s = index::run(dir, &options, progress)?;
-        let pairs: [(&str, String); 12] = [
-            (STOPPED, s.stopped.to_string()),
-            ("files", s.files.to_string()),
-            ("records", s.records.to_string()),
-            ("added", s.added.to_string()),
-            ("changed", s.changed.to_string()),
-            ("removed", s.removed.to_string()),
-            ("unchanged", s.unchanged.to_string()),
-            ("embedded", s.embedded.to_string()),
-            ("passed over", s.passed_over.to_string()),
-            ("made anew", s.rebuilt.to_string()),
-            ("compacted", s.compacted.to_string()),
-            ("bytes", s.bytes.to_string()),
-        ];
-        Ok(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+        let summary = index::run(dir, &options, progress)?;
+        let ended = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        Ok(Ran { summary, ended })
     };
     run().map_err(said)
+}
+
+/// A device the engine of this executable computes on, as the Index
+/// view offers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// What the engine is given: nothing for the choice of
+    /// llama.cpp, and otherwise the name of the device.
+    pub name: Option<String>,
+    /// What the list shows.
+    pub label: String,
+}
+
+impl std::fmt::Display for Device {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// The devices the Index view offers: the choice of llama.cpp, the
+/// processor, and each device that `aildb devices` lists. An engine
+/// that lists none, as the one of the tests, leaves the first two.
+pub fn devices() -> Vec<Device> {
+    let mut all = vec![
+        Device {
+            name: None,
+            label: "Chosen by the engine".to_string(),
+        },
+        Device {
+            name: Some("cpu".to_string()),
+            label: "The processor".to_string(),
+        },
+    ];
+    for d in embed::devices().unwrap_or_default() {
+        if d.kind == "cpu" {
+            continue;
+        }
+        let memory = match d.memory {
+            0 => String::new(),
+            m => format!(", {} of memory", size(m)),
+        };
+        all.push(Device {
+            label: format!("{}: {} ({}{memory})", d.name, d.description, d.backend),
+            name: Some(d.name),
+        });
+    }
+    all
 }
 
 /// The file of a target: the index of a directory, or the file.
@@ -329,7 +887,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
         let first = first.min(total.saturating_sub(1)) / BROWSED * BROWSED;
         let mut report = Vec::new();
         if check {
-            report = checked(&index)?;
+            report = checked(&index, path)?;
         }
         let mut records = Vec::new();
         let mut before = 0;
@@ -348,27 +906,12 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
                         break 'all;
                     }
                     let record = all.get(i)?;
-                    records.push(Row {
-                        rank: first + records.len() + 1,
-                        score: 0.0,
-                        name: record.name.to_string(),
-                        fields: record
-                            .fields
-                            .iter()
-                            .map(|(k, v)| {
-                                let v = match *v {
-                                    ValueRef::Text(t) => t.to_string(),
-                                    ValueRef::Integer(n) => n.to_string(),
-                                    ValueRef::Real(x) => x.to_string(),
-                                };
-                                (k.to_string(), v)
-                            })
-                            .collect(),
-                        text: match &data {
-                            Some(d) => std::str::from_utf8(d.get(i)?).ok().map(str::to_string),
-                            None => None,
-                        },
-                    });
+                    let bytes = match &data {
+                        Some(d) => Some(d.get(i)?),
+                        None => None,
+                    };
+                    let rank = first + records.len() + 1;
+                    records.push(row(&record, bytes, rank, 0.0));
                 }
                 before += n;
             }
@@ -383,30 +926,78 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
     run().map_err(said)
 }
 
-/// What `aildb check` says of a file, a name and a value each.
-fn checked(index: &Index) -> Result<Vec<(String, String)>, Error> {
-    {
-        let r = index.verify()?;
-        let mut report: Vec<(String, String)> = [
-            ("dimension", r.dimension.to_string()),
-            ("measure", r.measure.to_string()),
-            ("records", r.records.to_string()),
-            ("taken out", r.removed.to_string()),
-            ("segments", r.segments.to_string()),
-            ("groups", r.groups.to_string()),
-            ("segments with int8", r.integers.to_string()),
-            ("sequence", r.sequence.to_string()),
-            ("bytes", r.bytes.to_string()),
-            ("bytes after the root", r.tail.to_string()),
-        ]
+/// What `aildb check` says of a file, a name and a value each, in
+/// words for a reader who does not know the format; for the index of
+/// a directory, its model and its prefixes first.
+fn checked(index: &Index, path: &Path) -> Result<Vec<(String, String)>, Error> {
+    let r = index.verify()?;
+    let config = index::state(&index.root().sections, path)
+        .ok()
+        .map(|(c, _)| c);
+    let mut report: Vec<(&str, String)> = Vec::new();
+    let quoted = |prefix: &str| match prefix.is_empty() {
+        true => "none".to_string(),
+        false => format!("{prefix:?}"),
+    };
+    if let Some(c) = &config {
+        report.push(("Model", c.model.clone()));
+        report.push(("Before a document", quoted(&c.document_prefix)));
+        report.push(("Before a question", quoted(&c.query_prefix)));
+        report.push((
+            "A passage",
+            format!(
+                "{} lines or {} bytes at the most",
+                c.limits.lines, c.limits.bytes
+            ),
+        ));
+    }
+    report.push((
+        "Numbers of a vector",
+        format!("{} (the dimension)", r.dimension),
+    ));
+    report.push((
+        "Scores",
+        match r.measure {
+            "l2" => "distance: lower is nearer",
+            "dot" => "product: higher is nearer",
+            _ => "cosine similarity: higher is nearer",
+        }
+        .to_string(),
+    ));
+    report.push(("Records", r.records.to_string()));
+    report.push(("Records taken out", r.removed.to_string()));
+    report.push(("Parts written apart", format!("{} (segments)", r.segments)));
+    report.push((
+        "Groups for a faster search",
+        match (r.groups, &config) {
+            (0, Some(c)) if c.groups => format!(
+                "none: a part is cut into groups from {} records on, and no part of this \
+                 index has so many",
+                index::GROUPED
+            ),
+            (0, _) => "none".to_string(),
+            (n, _) => n.to_string(),
+        },
+    ));
+    report.push((
+        "Parts with 8-bit vectors",
+        format!("{} of {}", r.integers, r.segments),
+    ));
+    report.push(("Times it was published", r.sequence.to_string()));
+    report.push(("Size", format!("{} ({} bytes)", size(r.bytes), r.bytes)));
+    if r.tail > 0 {
+        report.push((
+            "Bytes after the index",
+            format!(
+                "{} (an interrupted write; the next one takes them away)",
+                r.tail
+            ),
+        ));
+    }
+    Ok(report
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
-        .collect();
-        for (name, bytes) in &r.sections {
-            report.push((format!("section {name}"), format!("{bytes} bytes")));
-        }
-        Ok(report)
-    }
+        .collect())
 }
 
 /// What the window asks of `aildb build`.
@@ -489,6 +1080,59 @@ pub fn engine() -> PathBuf {
     }
 }
 
+/// Whether a file named `name` is in a directory of `path`, the
+/// value of the variable `PATH`: where a client looks for a command.
+pub fn on_path(name: &str, path: &std::ffi::OsStr) -> bool {
+    std::env::split_paths(path).any(|dir| !dir.as_os_str().is_empty() && dir.join(name).is_file())
+}
+
+/// Whether a client finds the command that `export` names: a path,
+/// which `engine` gives when the executable is beside this one, or
+/// the name `aildb` in a directory of `PATH`.
+pub fn engine_found(engine: &Path) -> bool {
+    engine.is_absolute()
+        || on_path(
+            &format!("aildb{}", std::env::consts::EXE_SUFFIX),
+            &std::env::var_os("PATH").unwrap_or_default(),
+        )
+}
+
+/// The command of the system that opens a file with the program a
+/// person chose for its kind. None of them takes a line of the file:
+/// the file is opened, and the window says the line.
+pub fn opener(file: &Path) -> std::process::Command {
+    let program = if cfg!(windows) {
+        // not `cmd /C start`, which reads a path as a command line
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut command = std::process::Command::new(program);
+    command.arg(file);
+    command
+}
+
+/// The file of a record of the index of a directory, opened by the
+/// system. It is started and not waited for.
+pub fn open_file(dir: &Path, row: &Row) -> Result<(), String> {
+    let Some(path) = row.path() else {
+        return Err("this record names no file".to_string());
+    };
+    let file = dir.join(path);
+    if !file.is_file() {
+        return Err(format!("{} is not there any more", file.display()));
+    }
+    opener(&file)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("cannot open {}: {e}", file.display()))
+}
+
 /// A path as one argument of a command line that is typed: as it is
 /// where no character of it means something to a shell, and in
 /// single quotes otherwise, in which a shell of POSIX and PowerShell
@@ -545,9 +1189,12 @@ pub fn export(target: &Path, executable: &Path) -> Vec<(&'static str, String)> {
         (
             "JSON (mcpServers)",
             format!(
-                "{{\"mcpServers\":{{\"aildb\":{{\"command\":{},\"args\":[\"mcp\",\"{flag}\",{}]}}}}}}",
-                quoted(&exe),
-                quoted(&path)
+                "{:#}",
+                serde_json::json!({
+                    "mcpServers": {
+                        "aildb": {"command": exe, "args": ["mcp", flag, path]}
+                    }
+                })
             ),
         ),
     ]

@@ -172,9 +172,12 @@ fn asked(top: &Path, variant: &str, model: bool, agreed: Agreed) -> (Env, Asked)
         fallback: None,
         // a server that is not there: nothing is to reach it
         model: model.then(|| {
-            Model::Fetch(aildb_installer::fetch::Remote {
-                url: "http://127.0.0.1:1/model".to_string(),
-                ..model::remote()
+            Model::Fetch(model::Offered {
+                remote: aildb_installer::fetch::Remote {
+                    url: "http://127.0.0.1:1/model".to_string(),
+                    ..model::remote()
+                },
+                ..model::nomic()
             })
         }),
         settings: Some(home.join("gui.json")),

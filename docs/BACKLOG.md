@@ -53,3 +53,49 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `v0.3.1`, and its release has the five installers and the two
   payloads of CUDA that the workflow `release` built for that
   merge, each with its SHA-256.
+- [x] What the validation of 0.1.1 found in the window (2026-12-15),
+  with the engine of aildb 0.3.2:
+  - A search of a directory whose index another writer has is made
+    on the index as it was published last, and its turn says so.
+  - The device that computes is chosen in Index, of those the engine
+    finds, and kept in `gui.json`.
+  - A turn names the model and says how a score is read; the preview
+    copies a text under its file and its lines or page, and opens
+    the file with the program of the system.
+  - The pages of a PDF file that were not read are in the sentences
+    of a run and on a result of that file.
+  - `--version` and the sidebar say the version of the window, that
+    of the engine and the revision of each; `docs/desktop.md` has
+    the steps of a package tried by hand.
+  - The feed goes to a new turn from its end alone, and keeps its
+    place through another tool and a collapsed sidebar.
+  - A least score in the options: a turn that nothing reaches says
+    so, and shows the ranked results when it is asked to.
+  - The label at the top right counts "1 record", and is shown in
+    the view of its tool alone; a failure is gone when Index opens.
+  - The questions of a source stay with it and come back with it.
+  - What is set in the options is shown beside the composer, with
+    one action that clears it, and the button is named for it. The
+    composer stays at the bottom and has the focus.
+  - A result has its lines or page and its language, without what
+    its title has; a run of Index is said in sentences with its day.
+  - Browser names the model and the prefixes, its figures in plain
+    words, and why an index has no groups.
+  - The JSON of the MCP view is indented, and the view says when no
+    `aildb` is beside the executable or in `PATH`.
+  - The preview joins the lines that a file wrapped and scrolls
+    code.
+  - A directory without an index opens on Index, which offers the
+    model of the installer or of the directory indexed last and
+    says which; a question asked of it is answered by the window,
+    with a button to Index.
+- [x] The model by the device (2026-12-15): the installer fetches
+  Qwen3-Embedding-0.6B of 8 bits with a variant for a card and
+  nomic-embed-text v1.5 with that of the processor, each at a
+  revision and by its SHA-256, shows the licence of the one it
+  fetches, and names it to the window with its prefixes, its name
+  and whether it is for a card. The prefixes of a file that is
+  named are those of the model the file says it is
+  (`general.architecture`, `general.name`), not of its name. The
+  Index view of a directory without an index says which model it
+  offers and why (`docs/install.md`).

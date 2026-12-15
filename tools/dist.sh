@@ -88,6 +88,9 @@ dist=build/dist
 rm -rf "$dist/src" "$dist/out" "$dist/pack"
 mkdir -p "$dist/src/aildb-desktop" "$dist/src/payloads" "$dist/out" "$dist/pack"
 git archive "$revision" | tar -x -C "$dist/src/aildb-desktop"
+# the sources have no git by now: the program says this revision of
+# itself (build.rs)
+echo "$revision" > "$dist/src/aildb-desktop/REVISION"
 echo "$revision" > "$dist/src.revision"
 src=$top/$dist/src/aildb-desktop
 # one directory for every build of the machine, whatever a

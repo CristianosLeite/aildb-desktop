@@ -12,7 +12,7 @@ use aildb_desktop::settings::Settings;
 use aildb_desktop::work::Indexing;
 use aildb_installer::fetch::Remote;
 use aildb_installer::install::Said;
-use aildb_installer::model;
+use aildb_installer::model::{self, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
 use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
@@ -46,6 +46,11 @@ impl Machine {
     /// of Vulkan, on a machine whose Vulkan lists a card.
     fn setup(&self, cuda: Option<Remote>) -> Setup {
         let (url, _, _) = serve(MODEL.to_vec(), Answer::File);
+        let remote = Remote {
+            url,
+            sha256: sha256(MODEL),
+            bytes: MODEL.len() as u64,
+        };
         let path = format!(
             "{}:{}",
             self.home().join(".local/bin").display(),
@@ -66,10 +71,13 @@ impl Machine {
                 ),
             ],
             cuda,
-            model: Remote {
-                url,
-                sha256: sha256(MODEL),
-                bytes: MODEL.len() as u64,
+            model: Offered {
+                remote: remote.clone(),
+                ..model::nomic()
+            },
+            card_model: Offered {
+                remote,
+                ..model::qwen3()
             },
             uninstaller: None,
             dir: None,
@@ -145,8 +153,14 @@ fn the_steps_of_an_installation() {
     // a variant the installer has not is not taken
     send(&mut w, [Message::Variant("cuda".to_string())]);
     assert_eq!(w.variant, "vulkan");
+    // the model that is offered follows the variant, and the licence
+    // of one is not the agreement to that of the other
+    assert_eq!(w.offered_model().file, model::CARD_FILE);
+    send(&mut w, [Message::AgreeModel(true)]);
     send(&mut w, [Message::Variant("cpu".to_string())]);
     assert_eq!(w.variant, "cpu");
+    assert_eq!(w.offered_model().file, model::FILE);
+    assert!(!w.agreed.model);
     send(
         &mut w,
         [Message::Variant("vulkan".to_string()), Message::Next],
@@ -198,26 +212,38 @@ fn the_steps_of_an_installation() {
         fs::read(home.join(".local/bin/aildb.before-aildb-installer")).unwrap(),
         b"another aildb"
     );
+    // the variant is for a card, and the model is the one for it
     assert_eq!(
-        fs::read(dir.join("models").join(model::FILE)).unwrap(),
+        fs::read(dir.join("models").join(model::CARD_FILE)).unwrap(),
         MODEL
     );
+    assert!(!dir.join("models").join(model::FILE).exists());
 
     // the window of aildb reads what was written for it: the model
-    // is what a new index begins with
+    // is what a new index begins with, and the window says which it
+    // is and why
     let at = w.setup.settings.clone().unwrap();
     assert_eq!(at, home.join(".config/aildb/gui.json"));
     let settings = Settings::load(&at);
     let named = settings.model.clone().unwrap();
-    assert_eq!(named.file, dir.join("models").join(model::FILE));
-    let inputs = Indexing::of(m.top.path(), settings.model.as_ref());
+    assert_eq!(named.file, dir.join("models").join(model::CARD_FILE));
+    assert_eq!(
+        (named.name.as_str(), named.card),
+        ("Qwen3-Embedding-0.6B", Some(true))
+    );
+    let (inputs, origin) = Indexing::of(m.top.path(), settings.model.as_ref(), None);
     assert_eq!(inputs.model, named.file.to_str().unwrap());
     assert_eq!(
         (
             inputs.document_prefix.as_str(),
             inputs.query_prefix.as_str()
         ),
-        ("search_document: ", "search_query: ")
+        ("", model::CARD_QUERY_PREFIX)
+    );
+    let line = origin.line().unwrap();
+    assert!(
+        line.contains("Qwen3-Embedding-0.6B") && line.contains("graphics card"),
+        "{line}"
     );
 
     // a second run finds it, and takes it away

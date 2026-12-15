@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use aildb_desktop::settings::{Settings, Tab};
 use aildb_desktop::work::{self, Asked, Building};
-use aildb_desktop::{App, Message, Status};
+use aildb_desktop::{App, Message, Status, TurnOutcome};
 
 fn put(dir: &Path, path: &str, bytes: &[u8]) {
     let at = dir.join(path);
@@ -39,7 +39,7 @@ fn search(app: &mut App) {
     assert!(app.busy());
     let target = app.target().unwrap().to_path_buf();
     let found = match target.is_dir() {
-        true => work::search_directory(app.engines(), &target, &app.asked),
+        true => work::search_directory(app.engines(), &target, &app.asked, None),
         false => work::search_file(&target, &app.asked),
     };
     let session = app.session;
@@ -76,14 +76,35 @@ fn a_directory_indexed_searched_and_browsed() {
     assert!(app.indexing.store && app.indexing.groups && !app.indexing.integers);
     assert_eq!(app.indexing.model, "");
 
-    // a search before there is an index says why it failed
-    send(&mut app, [Message::Query("zebra".into())]);
-    search(&mut app);
-    assert!(
-        matches!(&app.status, Status::Failed(e) if e.contains("has no index")),
-        "{:?}",
-        app.status
+    // a directory that has no index is opened in the Index view,
+    // which says that it has none and that no model is known
+    assert_eq!(app.settings.tab, Tab::Index);
+    assert_eq!(app.origin, work::Origin::Nothing);
+    assert!(app.origin.line().unwrap().contains("has no index yet"));
+
+    // a question before there is an index is answered by the window:
+    // nothing is searched, and no failure of the engine is shown
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("zebra".into()),
+            Message::Search,
+        ],
     );
+    assert!(!app.busy());
+    assert_eq!(app.status, Status::Idle);
+    assert_eq!(app.turns.len(), 1);
+    assert_eq!(app.turns[0].query, "zebra");
+    assert_eq!(app.turns[0].outcome, TurnOutcome::NoIndex);
+    assert_eq!(app.asked.query, "");
+    // the engine itself says it as a failure
+    assert!(
+        work::search_directory(app.engines(), &dir, &Asked::default(), None)
+            .unwrap_err()
+            .contains("status 2")
+    );
+    send(&mut app, [Message::NewSession]);
 
     // the index: the inputs, the button, the progress and the end
     send(
@@ -102,6 +123,7 @@ fn a_directory_indexed_searched_and_browsed() {
     let done = work::index(
         &dir,
         &app.indexing.clone(),
+        None,
         &work::Stop::default(),
         &mut |p| seen.push(p),
     );
@@ -116,11 +138,23 @@ fn a_directory_indexed_searched_and_browsed() {
     send(&mut app, [Message::Indexed(run, done)]);
     assert!(app.progress.is_none());
     assert!(matches!(app.status, Status::Done(_)), "{:?}", app.status);
+    // what the run did, as the engine says it and in sentences
+    let ran = app.summary.clone().unwrap();
+    assert_eq!((ran.summary.records, ran.summary.files), (2, 2));
+    let said = ran.sentences();
     assert!(
-        app.summary
-            .contains(&("records".to_string(), "2".to_string()))
+        said[0].starts_with("The index is as the directory was on 20"),
+        "{said:?}"
     );
-    // the inputs are those of the index now
+    assert!(said[1].starts_with("It has 2 passages of 2 files, in "));
+    assert!(said.contains(&"The model embedded 2 passages.".to_string()));
+    // the inputs are those of the index now, and the settings keep
+    // its model for a directory that has no index yet
+    assert_eq!(app.origin, work::Origin::Index);
+    assert_eq!(app.origin.line(), None);
+    let last = Settings::load(&settings).last.unwrap();
+    assert_eq!(last.file, Path::new("fake:32"));
+    assert_eq!(last.query_prefix, "q: ");
     assert_eq!(app.indexing.model, "fake:32");
     assert_eq!(app.indexing.lines, "10");
     assert_eq!(app.indexing.bytes, "1500");
@@ -137,7 +171,19 @@ fn a_directory_indexed_searched_and_browsed() {
     );
     search(&mut app);
     assert_eq!(app.results.len(), 2);
+    assert_eq!(app.status, Status::Done("2 records".into()));
     assert_eq!(app.results[0].name, "animals.txt:1-1");
+    // a result is written by its file and its place, and what was
+    // found names its model and says how a score is read
+    assert_eq!(app.results[0].title(), "animals.txt");
+    assert_eq!(app.results[0].tags(), ["line 1", "text"]);
+    let TurnOutcome::Results(found) = &app.turns[0].outcome else {
+        panic!("{:?}", app.turns[0].outcome)
+    };
+    assert_eq!(found.model, "fake:32");
+    assert_eq!(found.refresh, work::Refresh::Done);
+    assert!(found.score_line().contains("cosine similarity"));
+    assert_eq!(app.turns[0].set, [("Results", "top 5".to_string())]);
     assert_eq!(
         app.results[0].text.as_deref(),
         Some("zebra giraffe elephant\n")
@@ -148,6 +194,7 @@ fn a_directory_indexed_searched_and_browsed() {
     send(&mut app, [Message::Filters("language=rust".into())]);
     search(&mut app);
     assert_eq!(app.results.len(), 1);
+    assert_eq!(app.status, Status::Done("1 record".into()));
     assert_eq!(app.results[0].name, "src/tools.rs:1-1");
     // a file written since is found, and not with the index as it is
     put(&dir, "sea.txt", b"submarine periscope\n");
@@ -163,7 +210,7 @@ fn a_directory_indexed_searched_and_browsed() {
     assert_ne!(app.results[0].name, "sea.txt:1-1");
     send(&mut app, [Message::Stale(false)]);
     search(&mut app);
-    // a search leaves the refresh out, without a word, when the lock
+    // a search leaves the refresh out, and says so, when the lock
     // of the index is held (`work::search_directory`). Nothing else
     // writes this index, but the other tests of this file start
     // processes, and one that is started while a lock is open holds
@@ -193,15 +240,24 @@ fn a_directory_indexed_searched_and_browsed() {
     let browsed = work::browse(&work::file_of(&dir));
     let opened = app.opened;
     send(&mut app, [Message::Browsed(opened, browsed)]);
+    // the report is in words for a reader, with the model first,
+    // and says why an index that was asked for groups has none
+    let report = |name: &str| {
+        let pair = app.browsed.report.iter().find(|(k, _)| k == name);
+        pair.unwrap_or_else(|| panic!("{name}: {:?}", app.browsed.report))
+            .1
+            .clone()
+    };
+    assert_eq!(app.browsed.report[0], ("Model".into(), "fake:32".into()));
+    assert_eq!(report("Before a document"), "none");
+    assert_eq!(report("Before a question"), "\"q: \"");
+    assert_eq!(report("Numbers of a vector"), "32 (the dimension)");
+    assert_eq!(report("Scores"), "cosine similarity: higher is nearer");
+    assert_eq!(report("Records"), "3");
     assert!(
-        app.browsed
-            .report
-            .contains(&("dimension".to_string(), "32".to_string()))
-    );
-    assert!(
-        app.browsed
-            .report
-            .contains(&("records".to_string(), "3".to_string()))
+        report("Groups for a faster search").starts_with("none: a part is cut into groups from"),
+        "{}",
+        report("Groups for a faster search")
     );
     assert_eq!(app.browsed.records.len(), 3);
     send(&mut app, [Message::SelectRecord(2)]);
@@ -214,7 +270,14 @@ fn a_directory_indexed_searched_and_browsed() {
     assert!(exports[0].1.starts_with("claude mcp add aildb -- "));
     assert!(exports[0].1.contains(" mcp -d "));
     assert!(exports[0].1.contains(dir.to_str().unwrap()));
-    assert!(serde_json::from_str::<serde_json::Value>(&exports[2].1).is_ok());
+    // the JSON is written over several lines, and is still JSON
+    let json = serde_json::from_str::<serde_json::Value>(&exports[2].1).unwrap();
+    assert_eq!(json["mcpServers"]["aildb"]["args"][1], "-d");
+    assert!(
+        exports[2].1.contains("\n    \"aildb\": {\n"),
+        "{}",
+        exports[2].1
+    );
     // the server is the command aildb, not this executable: the one
     // beside it, or the name alone, as here, where none is
     assert_eq!(work::engine(), Path::new("aildb"));
@@ -364,7 +427,7 @@ fn a_search_that_ends_after_its_session_is_not_shown() {
     assert!(app.busy());
     let (session, asked) = (app.session, app.asked.clone());
     let found = work::search_file(&first, &asked);
-    assert_eq!(found.as_ref().unwrap().len(), 1);
+    assert_eq!(found.as_ref().unwrap().rows.len(), 1);
 
     // another target is opened while the search runs
     send(

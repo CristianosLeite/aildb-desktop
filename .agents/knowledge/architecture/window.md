@@ -1,7 +1,7 @@
 ---
 title: The window
-last-verified: 2026-12-13
-sources: docs/desktop.md, src/, tests/flow.rs, tests/window.rs
+last-verified: 2026-12-15
+sources: docs/desktop.md, src/, tests/flow.rs, tests/window.rs, tests/evidence.rs, tests/work.rs
 status: current
 ---
 
@@ -64,3 +64,36 @@ the executable of aildb, and holds here. It waits for review.
   `iced_test` can click them by ID. Rejected: adding `iced`'s `svg`
   feature (pulls `resvg`/`usvg` and extra crates) and emoji/unicode
   glyph buttons (inconsistent metrics across platforms and fonts).
+- **What a search found is said with what it is worth** (2026-12-15).
+  A turn names the model and says that a score is a similarity of
+  one model and one collection, since `docs/evaluation.md` of aildb
+  found no least score that tells a question without an answer from
+  one with it. A least score is therefore asked for in the options
+  and has no default; the engine's `search::at_least` splits the
+  results, and those below stay one click away. All waits for
+  review.
+- **The model of a new index** (2026-12-15) is the one the installer
+  named, while its file is there, and otherwise that of the
+  directory the window indexed last, which `gui.json` keeps as
+  `last`; a line says which it is. Rejected: the last one first,
+  which would keep a model that an installation has just replaced.
+  Waits for review.
+- **The questions of a source are kept in the memory of the window**
+  (2026-12-15), by its path, with the place of the feed; they are
+  written to no file, so a window that is opened again begins with
+  none. Waits for review.
+- **Each child of the window keeps its place in the tree**
+  (2026-12-15): iced keeps the state of a widget by its position,
+  so the sidebar that is collapsed leaves two empty children where
+  it was, and the composer is one child of the search view whether
+  it has turns or none. Without it the feed lost its place and the
+  composer its focus.
+- **A day is said in UTC, and a file is opened without its line**
+  (2026-12-15). The window has no crate for the zone of the system,
+  and the programs that open a file by its kind (`xdg-open`, `open`,
+  `explorer.exe`) take no line. Both wait for review.
+- **A line of prose goes on in the next when it is long**
+  (2026-12-15), 48 characters or more, in a text of Markdown, of
+  plain text or of a PDF file: a short line is one its writer
+  ended. Code is shown as it is and scrolled. The number waits for
+  review.

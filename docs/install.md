@@ -30,8 +30,9 @@ gives no message.
    the place of the fetch.
 4. **Options.** The directory of the files, whether the commands
    are found by their names, whether a shortcut is made, and the
-   model: the one that is fetched, with its licence to agree to, a
-   file on the disk, or none. A program that has the name of a
+   model: the one that is fetched, which is the one for the variant
+   that was chosen, with its licence to agree to, a file on the
+   disk, or none. A program that has the name of a
    command already is said there, with the choice to give it
    another name.
 5. **Install.** The part that is running, and for a fetch a bar and
@@ -68,6 +69,7 @@ server, while one that the installation needs is missing.
 | The crates compiled into the executables | each its own, in `THIRD-PARTY` | always |
 | The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
 | The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
+| The model Qwen3-Embedding-0.6B | Apache License 2.0 | when it is fetched |
 
 The first three are one agreement, the second step of the window;
 the other two are asked where the variant and the model are chosen.
@@ -197,27 +199,48 @@ file is named by `--payload FILE --variant cuda`.
 ## The model
 
 aildb computes embeddings with a model file of GGUF, and the window
-asks for one before it indexes. The installer fetches
-nomic-embed-text v1.5 as a file of 4 bits,
-`nomic-embed-text-v1.5.Q4_K_M.gguf`, 84106624 bytes, from the
-repository of its authors at the revision
-`0188c9bf409793f810680a5a431e7b899c46104c`, into the directory
-`models` of the installation. The file is taken only if its SHA-256
-is `d4e388894e09cf3816e8b0896d81d265b55e7a9fff9ab03fe8bf4ef5e11295ac`.
+asks for one before it indexes. The installer fetches one of two,
+by the variant that is installed, into the directory `models` of the
+installation, from the repository of its authors at a revision, and
+takes the file only if its SHA-256 is the one below:
 
-It is written as `<name>.part` and takes its name once it is whole
+| Variant | Model | File | Bytes | Revision | SHA-256 |
+|---|---|---|---|---|---|
+| `cpu` | nomic-embed-text v1.5, 4 bits | `nomic-embed-text-v1.5.Q4_K_M.gguf` | 84106624 | `0188c9bf409793f810680a5a431e7b899c46104c` | `d4e388894e09cf3816e8b0896d81d265b55e7a9fff9ab03fe8bf4ef5e11295ac` |
+| `vulkan`, `cuda`, `metal` | Qwen3-Embedding-0.6B, 8 bits | `Qwen3-Embedding-0.6B-Q8_0.gguf` | 639150592 | `370f27d7550e0def9b39c1f16d3fbaa13aa67728` | `06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439` |
+
+A variant for a card is installed for a card that its
+`aildb devices` listed, or because it was named. Since 2026-12-15
+the model follows it: by `docs/evaluation.md` of aildb, for
+questions in Portuguese in other words than a text has,
+Qwen3-Embedding found 7 of 24 at the first place and 19 within ten
+where nomic-embed-text found 3 and 12, and a question took it
+153.8 ms on the processor where nomic-embed-text took 16.9 ms, so
+it is offered where a card computes. That choice, and a file of 8
+bits where one of 4 was not compared, wait for review.
+
+A file is written as `<name>.part` and takes its name once it is whole
 and its SHA-256 is that one. A fetch that was interrupted goes on
 from the bytes that are there, by a request for the rest; a server
 that answers with the whole file has it written anew. A file that
 is there with that SHA-256 is not fetched.
 
 The model is then named in the settings of the window, `gui.json`,
-with the prefixes it asks for, `search_document: ` and
-`search_query: `, so that the index of a directory that has none
-begins with them (`docs/desktop.md`). `--model FILE` names a file
-that is on the disk in its place: it stays where it is, and its
-prefixes are written only if its name begins with
-`nomic-embed-text`. `--no-model` leaves the settings as they are.
+with the prefixes it asks for, its name and whether it is the one
+for a card, so that the index of a directory that has none begins
+with them and the window says which model it is and why
+(`docs/desktop.md`). nomic-embed-text has `search_document: ` and
+`search_query: `; Qwen3-Embedding has nothing before a document and
+before a query the line `Instruct: Given a web search query,
+retrieve relevant passages that answer the query` and, on a line of
+its own, `Query:`. `--model FILE` names a file that is on the disk
+in its place: it stays where it is, and its prefixes are those of
+the model that the file says it is, whatever its name: a file whose
+`general.architecture` is `nomic-bert` has those of
+nomic-embed-text, one of `qwen3` whose `general.name` has
+`embedding` those of Qwen3-Embedding, and any other has none, which
+the Index view shows to be written. `--no-model` leaves the
+settings as they are.
 
 An installation is whole without the model. If it cannot be
 fetched, the installer says so in a line and what it did stays; the
@@ -581,7 +604,8 @@ the removal with what it was; `detect.rs` has scripts in the place of
 of the test, whole, after a connection that was cut, after a fetch
 that was stopped, and a file with another SHA-256; `model.rs`
 installs with a model that is fetched, kept by an installation over
-it, not there, and on the disk; `licences.rs` shows that every crate
+it, not there, and on the disk, reads what a GGUF file says it is,
+and has the model that each variant is offered; `licences.rs` shows that every crate
 of the executables is named and is in `Cargo.lock`, that llama.cpp
 is among the texts, that nothing is written before each agreement
 an installation needs, and that the command refuses without

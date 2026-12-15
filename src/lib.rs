@@ -2,8 +2,9 @@
 //! a directory is indexed and searched and the file of an index is
 //! built, checked and searched. `App` is its state and `update` what a
 //! message does to it; the work itself is in `work`, on a thread of
-//! its own, and comes back as a message. Nothing here starts another
-//! process: the window calls the library of aildb.
+//! its own, and comes back as a message. The window calls the library
+//! of aildb and starts no command of it; the one program it starts is
+//! the one of the system that opens a file (`work::opener`).
 
 pub mod icons;
 pub mod settings;
@@ -11,15 +12,44 @@ pub mod theme;
 mod view;
 pub mod work;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use iced::Task;
 use iced::futures::StreamExt;
+use iced::widget::operation;
+use iced::widget::scrollable::AbsoluteOffset;
 
 use aildb::error::{Error, Result};
 use aildb::index::Progress;
 use settings::{Settings, Tab};
-use work::{Asked, Browsed, Building, Engines, Indexing, Row};
+use work::{Asked, Browsed, Building, Engines, Found, Indexing, Origin, Ran, Row};
+
+/// The version of this program, the revision of its sources, and the
+/// revision of the engine that is built into it, as `build.rs` read
+/// them; the version of the engine is `aildb::VERSION`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const REVISION: &str = env!("AILDB_DESKTOP_REVISION");
+pub const ENGINE_REVISION: &str = env!("AILDB_ENGINE_REVISION");
+
+/// What `aildb-desktop --version` prints and the window shows: this
+/// program and the engine in it, each with its version and the
+/// revision of its sources.
+pub fn versions() -> [String; 2] {
+    [
+        format!("aildb-desktop {VERSION} ({REVISION})"),
+        format!("engine aildb {} ({ENGINE_REVISION})", aildb::VERSION),
+    ]
+}
+
+/// The names by which the window finds two of its widgets.
+pub const FEED: &str = "feed";
+pub const COMPOSER: &str = "composer-input";
+
+/// The space between two turns of the feed and the space after the
+/// last, by which the place of a new turn is known.
+pub(crate) const FEED_GAP: f32 = 22.0;
+pub(crate) const FEED_END: f32 = 20.0;
 
 /// What the status indicator says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -35,7 +65,9 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnOutcome {
     Searching,
-    Results(Vec<Row>),
+    Results(Found),
+    /// The directory has no index: nothing was searched.
+    NoIndex,
     Error(String),
 }
 
@@ -43,11 +75,56 @@ pub enum TurnOutcome {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Turn {
     pub query: String,
-    pub filters: String,
-    pub limit: String,
-    pub recall: String,
-    pub stale: bool,
+    /// What was asked beside the words, as `Asked::set` names it.
+    pub set: Vec<(&'static str, String)>,
+    /// Whether the records below the least score are shown too.
+    pub below_shown: bool,
     pub outcome: TurnOutcome,
+}
+
+impl Turn {
+    fn of(asked: &Asked, outcome: TurnOutcome) -> Turn {
+        Turn {
+            query: asked.query.clone(),
+            set: asked.set(),
+            below_shown: false,
+            outcome,
+        }
+    }
+
+    /// The records of the turn that are shown.
+    pub fn rows(&self) -> Vec<Row> {
+        match &self.outcome {
+            TurnOutcome::Results(found) => {
+                let mut rows = found.rows.clone();
+                if self.below_shown {
+                    rows.extend(found.below.iter().cloned());
+                }
+                rows
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// Where the feed is: how far it is scrolled, how high its window is
+/// and how high what it shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub offset: f32,
+    pub height: f32,
+    pub content: f32,
+}
+
+/// The questions asked of a source that is not the one in use, kept
+/// until it is opened again.
+#[derive(Clone, Debug, Default)]
+struct Session {
+    turns: Vec<Turn>,
+    active_turn: Option<usize>,
+    selected: Option<usize>,
+    preview_open: bool,
+    place: Option<Place>,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +133,8 @@ pub enum Message {
     Light(bool),
     ToggleSidebar,
     ToggleOptions,
+    /// Every option of a search as it is when nothing was asked.
+    ClearOptions,
     TogglePathEntry,
     NewSession,
     // the targets
@@ -72,14 +151,23 @@ pub enum Message {
     Limit(String),
     Filters(String),
     Recall(String),
+    Least(String),
     Stale(bool),
     Search,
     /// A search ended: the session it was started in, and what it
     /// found.
-    Found(u64, std::result::Result<Vec<Row>, String>),
+    Found(u64, std::result::Result<Found, String>),
+    /// The records of a turn that are below the least score, shown.
+    ShowBelow(usize),
+    /// The feed was scrolled, or is of another height.
+    Scrolled(Place),
     Select(usize),
     SelectResult(usize, usize),
     ClosePreview,
+    /// The record of the preview, copied with where it is from.
+    CopyExcerpt,
+    /// The file of the record of the preview, opened by the system.
+    OpenFile,
     // the index of a directory
     Model(String),
     PickModel,
@@ -91,12 +179,13 @@ pub enum Message {
     Store(bool),
     Groups(bool),
     Integers(bool),
+    Device(work::Device),
     RunIndex,
     StopIndex,
     /// How far a run of the index is, and how it ended: the run, by
     /// its number, and what it said.
     Progress(u64, Progress),
-    Indexed(u64, std::result::Result<Vec<(String, String)>, String>),
+    Indexed(u64, std::result::Result<Ran, String>),
     // the browser
     Browse,
     /// The page after the one that is shown, or the one before it.
@@ -136,6 +225,9 @@ pub struct App {
     pub entry: String,
     pub asked: Asked,
     pub turns: Vec<Turn>,
+    /// The turns of the sources that are not in use, each by its
+    /// path: a source that is opened again has its own back.
+    kept: HashMap<PathBuf, Session>,
     /// Counted up when the turns are cleared, for a new session or
     /// another target: a search belongs to the one it began in.
     pub session: u64,
@@ -145,7 +237,20 @@ pub struct App {
     pub preview_open: bool,
     pub results: Vec<Row>,
     pub selected: Option<usize>,
+    /// Whether the record of the preview was copied.
+    pub excerpt_copied: bool,
+    /// Where the feed is, as it said last; nothing while all of it
+    /// is seen.
+    pub place: Option<Place>,
+    /// Where the feed is scrolled to when the search under way ends:
+    /// the top of its turn, if the feed was at its end when the
+    /// search began.
+    follow: Option<f32>,
     pub indexing: Indexing,
+    /// Where the model of `indexing` is from.
+    pub origin: Origin,
+    /// The devices of the engine, once the Index view asked for them.
+    pub devices: Vec<work::Device>,
     pub progress: Option<Progress>,
     /// What ends the run of the index that is under way.
     pub stop: Option<work::Stop>,
@@ -153,7 +258,7 @@ pub struct App {
     /// What a run says belongs to the target it was started for:
     /// see `close_run`.
     pub run: u64,
-    pub summary: Vec<(String, String)>,
+    pub summary: Option<Ran>,
     pub browsed: Browsed,
     /// Counted up when the browser is emptied for another target:
     /// what it reads belongs to the target it was started for.
@@ -164,6 +269,9 @@ pub struct App {
     pub building: Building,
     pub copied: Option<usize>,
     pub status: Status,
+    /// The tool the status is of: what ended is said in its view
+    /// alone, and what is under way in every view.
+    pub status_of: Tab,
 }
 
 /// `work` done on a thread of its own; its result is the message. The
@@ -197,10 +305,15 @@ impl App {
             .unwrap_or_default();
         // Always launch directly into the text interaction screen.
         settings.tab = Tab::Search;
-        let indexing = match settings.selected.as_deref() {
-            Some(p) if p.is_dir() => Indexing::of(p, settings.model.as_ref()),
-            _ => Indexing::of(Path::new(""), settings.model.as_ref()),
-        };
+        let (indexing, origin) = Indexing::of(
+            settings
+                .selected
+                .as_deref()
+                .filter(|p| p.is_dir())
+                .unwrap_or(Path::new("")),
+            settings.model.as_ref(),
+            settings.last.as_ref(),
+        );
         App {
             settings,
             settings_path,
@@ -211,17 +324,23 @@ impl App {
             entry: String::new(),
             asked: Asked::default(),
             turns: Vec::new(),
+            kept: HashMap::new(),
             session: 0,
             searching: false,
             active_turn: None,
             preview_open: false,
             results: Vec::new(),
             selected: None,
+            excerpt_copied: false,
+            place: None,
+            follow: None,
             indexing,
+            origin,
+            devices: Vec::new(),
             progress: None,
             stop: None,
             run: 0,
-            summary: Vec::new(),
+            summary: None,
             browsed: Browsed::default(),
             opened: 0,
             browsing: false,
@@ -229,6 +348,66 @@ impl App {
             building: Building::default(),
             copied: None,
             status: Status::Idle,
+            status_of: Tab::Search,
+        }
+    }
+
+    /// The status as the view in use shows it: what is under way, and
+    /// what ended in this view.
+    pub fn shown_status(&self) -> &Status {
+        const IDLE: &Status = &Status::Idle;
+        match &self.status {
+            Status::Working(_) => &self.status,
+            _ if self.status_of == self.settings.tab => &self.status,
+            _ => IDLE,
+        }
+    }
+
+    /// The device the engine computes on, as the list of the Index
+    /// view has it.
+    pub fn device(&self) -> Option<&work::Device> {
+        self.devices.iter().find(|d| d.name == self.settings.device)
+    }
+
+    /// Whether the directory in use has no index.
+    pub fn unindexed(&self) -> bool {
+        self.target()
+            .is_some_and(|t| t.is_dir() && !work::indexed(t))
+    }
+
+    /// Where the feed goes when the search under way ends, for a
+    /// test: the top of the turn of that search, or nothing for a
+    /// feed that is left where it is.
+    pub fn following(&self) -> Option<f32> {
+        self.follow
+    }
+
+    /// The sources whose questions are kept while another is in use.
+    pub fn kept_sources(&self) -> usize {
+        self.kept.len()
+    }
+
+    fn load_devices(&mut self) {
+        if self.devices.is_empty() {
+            self.devices = work::devices();
+        }
+    }
+
+    /// The feed where it was, and the keys given to the composer.
+    fn back_to_search(&self) -> Task<Message> {
+        let focus = operation::focus(COMPOSER);
+        match self.place {
+            Some(p) => Task::batch([
+                operation::scroll_to(
+                    FEED,
+                    AbsoluteOffset {
+                        x: 0.0,
+                        y: p.offset,
+                    },
+                ),
+                focus,
+            ]),
+            None => focus,
         }
     }
 
@@ -250,23 +429,20 @@ impl App {
     /// The record currently open in the search preview panel.
     pub fn selected_row(&self) -> Option<&Row> {
         let row = self.selected?;
-        if let Some(turn_idx) = self.active_turn
-            && let Some(Turn {
-                outcome: TurnOutcome::Results(rows),
-                ..
-            }) = self.turns.get(turn_idx)
-        {
-            return rows.get(row);
-        }
         self.results.get(row)
+    }
+
+    /// What was found in the turn whose record is in the preview.
+    pub fn selected_found(&self) -> Option<&Found> {
+        match &self.turns.get(self.active_turn?)?.outcome {
+            TurnOutcome::Results(found) => Some(found),
+            _ => None,
+        }
     }
 
     /// Whether any search option differs from its default.
     pub fn has_custom_options(&self) -> bool {
-        !self.asked.limit.trim().is_empty()
-            || !self.asked.filters.trim().is_empty()
-            || !self.asked.recall.trim().is_empty()
-            || self.asked.stale
+        !self.asked.set().is_empty()
     }
 
     fn save(&mut self) {
@@ -291,6 +467,53 @@ impl App {
         self.preview_open = false;
         self.results.clear();
         self.selected = None;
+        self.excerpt_copied = false;
+        self.place = None;
+        self.follow = None;
+    }
+
+    /// The turns of the source in use put away, for when it is opened
+    /// again. A search that is still under way is not among them:
+    /// what it finds is not shown.
+    fn keep_session(&mut self) {
+        let Some(target) = self.target().map(Path::to_path_buf) else {
+            return;
+        };
+        let mut turns = std::mem::take(&mut self.turns);
+        turns.retain(|t| t.outcome != TurnOutcome::Searching);
+        if turns.is_empty() {
+            self.kept.remove(&target);
+            return;
+        }
+        let active_turn = self.active_turn.filter(|i| *i < turns.len());
+        self.kept.insert(
+            target,
+            Session {
+                turns,
+                active_turn,
+                selected: active_turn.and(self.selected),
+                preview_open: active_turn.is_some() && self.preview_open,
+                place: self.place,
+            },
+        );
+    }
+
+    /// The turns that were put away for the source in use, back.
+    fn restore_session(&mut self) {
+        let selected = self.settings.selected.as_deref();
+        let Some(kept) = selected.and_then(|t| self.kept.remove(t)) else {
+            return;
+        };
+        self.turns = kept.turns;
+        self.active_turn = kept.active_turn;
+        self.selected = kept.selected;
+        self.preview_open = kept.preview_open;
+        self.place = kept.place;
+        self.results = self
+            .active_turn
+            .and_then(|i| self.turns.get(i))
+            .map(Turn::rows)
+            .unwrap_or_default();
     }
 
     /// The browser emptied for another target. What is still being
@@ -316,20 +539,46 @@ impl App {
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
             self.status = Status::Idle;
         }
-        self.summary.clear();
+        self.summary = None;
         self.progress = None;
     }
 
-    fn open(&mut self, path: &Path) {
+    /// The inputs of the Index view for the target in use.
+    fn read_indexing(&mut self) {
+        let dir = self.target().map(Path::to_path_buf).unwrap_or_default();
+        (self.indexing, self.origin) = Indexing::of(
+            &dir,
+            self.settings.model.as_ref(),
+            self.settings.last.as_ref(),
+        );
+    }
+
+    /// `path` as the target in use. The questions asked of the one
+    /// before are kept for when it is opened again, and those of this
+    /// one are back. A directory that has no index is opened in the
+    /// Index view, since nothing of it can be searched yet.
+    fn open(&mut self, path: &Path) -> Task<Message> {
+        self.keep_session();
         self.settings.open(path);
-        self.indexing = Indexing::of(path, self.settings.model.as_ref());
+        self.read_indexing();
         self.clear_search_session();
+        self.restore_session();
         self.close_run();
         self.close_browser();
         self.copied = None;
         self.path_input_open = false;
         self.status = Status::Idle;
+        if self.unindexed() {
+            self.settings.tab = Tab::Index;
+            self.load_devices();
+        } else if self.settings.tab == Tab::Index && !path.is_dir() {
+            self.settings.tab = Tab::Search;
+        }
         self.save();
+        match self.settings.tab {
+            Tab::Search => self.back_to_search(),
+            _ => Task::none(),
+        }
     }
 
     fn browse(&mut self) -> Task<Message> {
@@ -346,13 +595,37 @@ impl App {
         )
     }
 
+    /// What a message does to the window. A status that the message
+    /// set is of the tool the message is of, whichever view is open
+    /// when it comes.
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let of = match &message {
+            Message::Search | Message::Found(..) => Some(Tab::Search),
+            Message::RunIndex | Message::StopIndex | Message::Indexed(..) => Some(Tab::Index),
+            Message::Browse | Message::BrowsePage(_) | Message::Browsed(..) => Some(Tab::Browser),
+            Message::RunBuild | Message::Built(_) => Some(Tab::Build),
+            _ => None,
+        };
+        let before = self.status.clone();
+        let task = self.step(message);
+        if self.status != before {
+            self.status_of = of.unwrap_or(self.settings.tab);
+        }
+        task
+    }
+
+    fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Tab(tab) => {
                 self.settings.tab = tab;
                 self.save();
-                if tab == Tab::Browser && self.browsed.report.is_empty() && !self.busy() {
-                    return self.browse();
+                match tab {
+                    Tab::Browser if self.browsed.report.is_empty() && !self.busy() => {
+                        return self.browse();
+                    }
+                    Tab::Index => self.load_devices(),
+                    Tab::Search => return self.back_to_search(),
+                    _ => {}
                 }
             }
             Message::Light(light) => {
@@ -365,6 +638,10 @@ impl App {
             Message::ToggleOptions => {
                 self.options_open = !self.options_open;
             }
+            Message::ClearOptions => {
+                self.asked.clear();
+                return operation::focus(COMPOSER);
+            }
             Message::TogglePathEntry => {
                 self.path_input_open = !self.path_input_open;
             }
@@ -376,6 +653,7 @@ impl App {
                     self.status = Status::Idle;
                 }
                 self.save();
+                return operation::focus(COMPOSER);
             }
             Message::Entry(text) => self.entry = text,
             Message::AddEntry => {
@@ -388,7 +666,7 @@ impl App {
                     return Task::none();
                 }
                 self.entry.clear();
-                self.open(&path);
+                return self.open(&path);
             }
             Message::PickDirectory => {
                 return Task::perform(rfd::AsyncFileDialog::new().pick_folder(), |h| {
@@ -402,10 +680,14 @@ impl App {
             }
             Message::Picked(path) => {
                 if let Some(path) = path {
-                    self.open(&path);
+                    return self.open(&path);
                 }
             }
-            Message::Open(path) => self.open(&path),
+            Message::Open(path) => {
+                if self.target() != Some(path.as_path()) {
+                    return self.open(&path);
+                }
+            }
             Message::Pin(path) => {
                 self.settings.pin(&path);
                 self.save();
@@ -413,10 +695,12 @@ impl App {
             Message::Remove(path) => {
                 let was_active = self.target() == Some(path.as_path());
                 self.settings.remove(&path);
+                self.kept.remove(&path);
                 if was_active {
                     self.clear_search_session();
                     self.close_run();
                     self.close_browser();
+                    self.read_indexing();
                     if !self.busy() {
                         self.status = Status::Idle;
                     }
@@ -427,6 +711,7 @@ impl App {
             Message::Limit(text) => self.asked.limit = text,
             Message::Filters(text) => self.asked.filters = text,
             Message::Recall(text) => self.asked.recall = text,
+            Message::Least(text) => self.asked.least = text,
             Message::Stale(stale) => self.asked.stale = stale,
             Message::Search => {
                 let Some(target) = self.target().map(Path::to_path_buf) else {
@@ -435,8 +720,7 @@ impl App {
                     let candidate = PathBuf::from(self.asked.query.trim());
                     if !candidate.as_os_str().is_empty() && candidate.exists() {
                         self.asked.query.clear();
-                        self.open(&candidate);
-                        return Task::none();
+                        return self.open(&candidate);
                     }
                     self.status = Status::Failed("no directory or file is open".into());
                     return Task::none();
@@ -449,54 +733,76 @@ impl App {
                 {
                     self.asked.query = prev.query.clone();
                 }
-                self.status = Status::Working("searching".into());
                 let asked = self.asked.clone();
-                self.turns.push(Turn {
-                    query: asked.query.clone(),
-                    filters: asked.filters.clone(),
-                    limit: asked.limit.clone(),
-                    recall: asked.recall.clone(),
-                    stale: asked.stale,
-                    outcome: TurnOutcome::Searching,
-                });
+                // the turn that is added now begins where the feed
+                // ends: the feed goes there if it is at its end, and
+                // stays where it is for a person who reads above
+                let top = match self.place {
+                    None => Some(0.0),
+                    Some(p) if p.offset + p.height >= p.content - 2.0 * FEED_GAP => {
+                        Some(p.content - FEED_END + FEED_GAP / 2.0)
+                    }
+                    Some(_) => None,
+                };
+                let to_top = match top {
+                    Some(y) => operation::scroll_to(FEED, AbsoluteOffset { x: 0.0, y }),
+                    None => Task::none(),
+                };
+                if target.is_dir() && !work::indexed(&target) {
+                    // nothing of it can be searched, and the engine
+                    // is not asked: the window says so itself
+                    self.turns.push(Turn::of(&asked, TurnOutcome::NoIndex));
+                    self.asked.query.clear();
+                    self.status = Status::Idle;
+                    return to_top;
+                }
+                self.status = Status::Working("searching".into());
+                self.turns.push(Turn::of(&asked, TurnOutcome::Searching));
+                self.follow = top;
                 let engines = self.engines.clone();
+                let device = self.settings.device.clone();
                 let session = self.session;
                 self.searching = true;
-                return job(
-                    move || match target.is_dir() {
-                        true => work::search_directory(&engines, &target, &asked),
-                        false => work::search_file(&target, &asked),
-                    },
-                    move |found| Message::Found(session, found),
-                );
+                return Task::batch([
+                    to_top,
+                    job(
+                        move || match target.is_dir() {
+                            true => {
+                                work::search_directory(&engines, &target, &asked, device.as_deref())
+                            }
+                            false => work::search_file(&target, &asked),
+                        },
+                        move |found| Message::Found(session, found),
+                    ),
+                ]);
             }
             // of a target that was closed or a session that was
             // cleared since
             Message::Found(session, _) if session != self.session => {}
             Message::Found(_, found) => {
                 self.searching = false;
+                let follow = self.follow.take();
                 match found {
-                    Ok(rows) => {
-                        self.status = Status::Done(format!("{} records", rows.len()));
+                    Ok(found) => {
+                        self.status = Status::Done(match found.rows.len() {
+                            0 => "no record".to_string(),
+                            n => work::counted(n as u64, "record"),
+                        });
+                        let rows = found.rows.clone();
                         let turn_idx = if let Some(last) = self.turns.last_mut()
                             && matches!(last.outcome, TurnOutcome::Searching)
                         {
-                            last.outcome = TurnOutcome::Results(rows.clone());
+                            last.outcome = TurnOutcome::Results(found);
                             self.turns.len() - 1
                         } else {
-                            self.turns.push(Turn {
-                                query: self.asked.query.clone(),
-                                filters: self.asked.filters.clone(),
-                                limit: self.asked.limit.clone(),
-                                recall: self.asked.recall.clone(),
-                                stale: self.asked.stale,
-                                outcome: TurnOutcome::Results(rows.clone()),
-                            });
+                            self.turns
+                                .push(Turn::of(&self.asked, TurnOutcome::Results(found)));
                             self.turns.len() - 1
                         };
                         self.active_turn = Some(turn_idx);
                         self.selected = (!rows.is_empty()).then_some(0);
                         self.preview_open = !rows.is_empty();
+                        self.excerpt_copied = false;
                         self.results = rows;
                         self.asked.query.clear();
                     }
@@ -512,8 +818,23 @@ impl App {
                         self.preview_open = false;
                     }
                 }
+                // the feed at the top of the turn that ended, which
+                // is higher now than it was while it was searched
+                if let Some(y) = follow {
+                    return operation::scroll_to(FEED, AbsoluteOffset { x: 0.0, y });
+                }
             }
+            Message::ShowBelow(turn_idx) => {
+                if let Some(turn) = self.turns.get_mut(turn_idx) {
+                    turn.below_shown = true;
+                    if self.active_turn == Some(turn_idx) {
+                        self.results = turn.rows();
+                    }
+                }
+            }
+            Message::Scrolled(place) => self.place = Some(place),
             Message::Select(i) => {
+                self.excerpt_copied = false;
                 if i < self.results.len() {
                     self.selected = Some(i);
                     self.preview_open = true;
@@ -522,20 +843,31 @@ impl App {
                 }
             }
             Message::SelectResult(turn_idx, row_idx) => {
-                if let Some(Turn {
-                    outcome: TurnOutcome::Results(rows),
-                    ..
-                }) = self.turns.get(turn_idx)
-                    && row_idx < rows.len()
-                {
+                let rows = self.turns.get(turn_idx).map(Turn::rows).unwrap_or_default();
+                if row_idx < rows.len() {
                     self.active_turn = Some(turn_idx);
-                    self.results = rows.clone();
+                    self.results = rows;
                     self.selected = Some(row_idx);
                     self.preview_open = true;
+                    self.excerpt_copied = false;
                 }
             }
             Message::ClosePreview => {
                 self.preview_open = false;
+            }
+            Message::CopyExcerpt => {
+                if let Some(row) = self.selected_row() {
+                    let text = row.excerpt();
+                    self.excerpt_copied = true;
+                    return iced::clipboard::write(text);
+                }
+            }
+            Message::OpenFile => {
+                if let (Some(dir), Some(row)) = (self.target(), self.selected_row())
+                    && let Err(e) = work::open_file(dir, row)
+                {
+                    self.status = Status::Failed(e);
+                }
             }
             Message::Model(text) => self.indexing.model = text,
             Message::PickModel => {
@@ -559,6 +891,15 @@ impl App {
             Message::Store(on) => self.indexing.store = on,
             Message::Groups(on) => self.indexing.groups = on,
             Message::Integers(on) => self.indexing.integers = on,
+            Message::Device(device) => {
+                if self.settings.device != device.name {
+                    self.settings.device = device.name;
+                    // the model that is loaded is on the device of
+                    // before
+                    self.engines.forget();
+                    self.save();
+                }
+            }
             Message::RunIndex => {
                 let Some(dir) = self.target().filter(|t| t.is_dir()).map(Path::to_path_buf) else {
                     self.status = Status::Failed("an index is of a directory".into());
@@ -569,8 +910,9 @@ impl App {
                 }
                 self.status = Status::Working(format!("indexing {}", dir.display()));
                 self.progress = None;
-                self.summary.clear();
+                self.summary = None;
                 let asked = self.indexing.clone();
+                let device = self.settings.device.clone();
                 let stop = work::Stop::default();
                 self.stop = Some(stop.clone());
                 self.run += 1;
@@ -581,7 +923,7 @@ impl App {
                     let (tx, rx) = iced::futures::channel::mpsc::unbounded();
                     std::thread::spawn(move || {
                         let during = tx.clone();
-                        let done = work::index(&dir, &asked, &stop, &mut |p| {
+                        let done = work::index(&dir, &asked, device.as_deref(), &stop, &mut |p| {
                             let _ = during.unbounded_send(Message::Progress(run, p));
                         });
                         let _ = tx.unbounded_send(Message::Indexed(run, done));
@@ -604,21 +946,22 @@ impl App {
                 self.progress = None;
                 self.stop = None;
                 match done {
-                    Ok(summary) => {
-                        let stopped = summary
-                            .iter()
-                            .any(|(k, v)| k == work::STOPPED && v == "true");
+                    Ok(ran) => {
                         self.status = Status::Done(
-                            match stopped {
+                            match ran.summary.stopped {
                                 true => "the run was stopped: the index is what it published",
                                 false => "the index is as the directory is",
                             }
                             .into(),
                         );
-                        self.summary = summary;
-                        if let Some(dir) = self.target().map(Path::to_path_buf) {
-                            self.indexing = Indexing::of(&dir, self.settings.model.as_ref());
+                        self.summary = Some(ran);
+                        // a directory that has no index yet is
+                        // offered what this one was indexed with
+                        if work::indexed(self.target().unwrap_or(Path::new(""))) {
+                            self.settings.last = Some(self.indexing.model());
+                            self.save();
                         }
+                        self.read_indexing();
                         self.browsed = Browsed::default();
                     }
                     Err(e) => self.status = Status::Failed(e),
@@ -739,8 +1082,9 @@ impl App {
             Message::Built(done) => match done {
                 Ok((out, said)) => {
                     // the file that was built is the target in use
-                    self.open(&out);
+                    let task = self.open(&out);
                     self.status = Status::Done(said);
+                    return task;
                 }
                 Err(e) => self.status = Status::Failed(e),
             },
@@ -760,6 +1104,12 @@ impl App {
             Some(t) => work::export(t, &work::engine()),
             None => Vec::new(),
         }
+    }
+
+    /// Whether a client that is given those lines finds the command
+    /// they name.
+    pub fn engine_found(&self) -> bool {
+        work::engine_found(&work::engine())
     }
 
     pub fn theme(&self) -> iced::Theme {

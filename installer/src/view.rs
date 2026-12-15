@@ -653,7 +653,8 @@ impl Wizard {
             ));
         }
 
-        let chip = |label: &'static str, chosen: Chosen| -> El<'_> {
+        let offered = self.offered_model();
+        let chip = |label: String, chosen: Chosen| -> El<'_> {
             button(text(label).size(13))
                 .padding([7, 12])
                 .style(theme::chip_button(self.model == chosen))
@@ -666,21 +667,26 @@ impl Wizard {
                 .size(12)
                 .style(theme::secondary_text),
             row![
-                chip("Fetch nomic-embed-text v1.5", Chosen::Fetch),
-                chip("A file on this disk", Chosen::File),
-                chip("No model", Chosen::Nothing),
+                chip(format!("Fetch {}", offered.name), Chosen::Fetch),
+                chip("A file on this disk".to_string(), Chosen::File),
+                chip("No model".to_string(), Chosen::Nothing),
             ]
             .spacing(8),
         ]
         .spacing(10);
         match self.model {
             Chosen::Fetch => {
-                let licence = licences::model();
+                let licence = licences::of_model(offered.card);
+                let why = if offered.card {
+                    "It is the model for the variant that computes on a graphics card."
+                } else {
+                    "It is the model for the variant that computes on the processor."
+                };
                 model = model.push(
                     text(format!(
-                        "{}, from {}. It is distributed under the Apache License 2.0, whose \
-                         text is the one of aildb in the step of the licences.",
-                        megabytes(self.setup.model.bytes),
+                        "{why} {}, from {}. It is distributed under the Apache License 2.0, \
+                         whose text is the one of aildb in the step of the licences.",
+                        megabytes(offered.remote.bytes),
                         licence.source
                     ))
                     .size(12)

@@ -9,7 +9,9 @@ index, a search, a filter and a model are
 drawn by iced with a warm dark and light palette and vector icons
 rendered on iced's canvas.
 
-`aildb-desktop --version` prints the version and `--help` the usage;
+`aildb-desktop --version` prints two lines, the version of the window
+and that of the engine in it, each with the revision of its sources,
+and `--help` the usage;
 anything else is a usage error, with status 2: the executable has no
 command.
 
@@ -27,9 +29,10 @@ A collapsible sidebar sits on the left with a brand header, a
 `New search` action that returns to the fresh text canvas, the list of
 sources, icon-driven navigation for the five tools (`Search`, `Index`,
 `Browser`, `Build`, `MCP`), and a footer toggle between dark and light
-modes. A slim top bar shows the sidebar toggle when collapsed, the
+modes, and under it the two lines of `--version`. A slim top bar shows the sidebar toggle when collapsed, the
 active source breadcrumb, a compact status pill for running, finished,
-or failed work, and a quick `New search` icon button once a session has
+or failed work, which is shown in the view of the tool whose work it
+is of and in no other, and a quick `New search` icon button once a session has
 results.
 
 ## The sources
@@ -42,8 +45,14 @@ input. Each source shows a folder or database icon, opens on click,
 pins to the top via its pin icon, and leaves the list via its close
 icon, which removes nothing from disk.
 
-The source list, the active source, the theme and the model of a
-new index are kept in `gui.json`:
+The questions asked of a source and their results stay with it while
+the window is open: a click on another source shows those of that
+one, and a click back brings them again, at the place they were read.
+A directory that has no index opens on Index.
+
+The source list, the active source, the theme, the model of a new
+index, the model of the directory indexed last and the device are
+kept in `gui.json`:
 
 | System | File |
 |---|---|
@@ -55,36 +64,69 @@ The pinned targets are kept, and the twelve others that were opened
 last. A file that is not what the window wrote is taken for a first
 run. It is written by a file beside it that takes its name.
 
-`model` in it is a file of GGUF with its `document_prefix` and its
-`query_prefix`. The window has no input for it: the installer of
-aildb writes it for the model it fetched (`docs/install.md`). The
-inputs of the Index view begin with it for a directory that has no
-index yet, while the file is there; a directory that has an index
-shows what the index has.
+`model` in it is a file of GGUF (`file`) with its `document_prefix`
+and its `query_prefix`, and where the installer wrote them its `name`
+and whether it was chosen for a graphics card (`card`). The window
+has no input for it: the installer of aildb writes it for the model
+it fetched (`docs/install.md`). `last` is the same three of the
+directory that the window indexed last, and `device` the name of the
+device that was chosen in Index. The inputs of the Index view of a
+directory that has no index yet begin with `model`, while its file
+is there, and otherwise with `last`; a line above them says which of
+the two it is and why. A directory that has an index shows what the
+index has. That the model of the installer comes before the one used
+last waits for review.
 
 ## The views
 
 **Search.** The main text interaction view. For a directory, a query in
 words refreshes the index first, as `aildb search DIRECTORY --text`
 does, unless `No refresh` is on, and the model stays loaded between
-searches of the same directory. For a file, a query is a vector of
-comma-separated numbers. Inside the floating composer, icon buttons
-attach a folder or index file, toggle the collapsible options row
-(result limit, filters, recall, and `No refresh`), and submit the
-query. Each submitted query appends a turn to the conversational feed:
-the prompt bubble above clickable result cards with rank, score,
-metadata, and text snippet. Clicking any card opens or updates the
-collapsible document preview panel at the right, showing the full
-record name, score, fields, and text. Re-submitting with an empty
-composer after changing options re-runs the previous query.
+searches of the same directory. When another writer has the index,
+the search is made on the index as it was published last and the turn
+says so. For a file, a query is a vector of comma-separated numbers.
+The composer is at the bottom of the view, in one place, and has the
+focus when Search is opened. Its icon buttons attach a folder or
+index file, toggle the options row (result limit, filters, recall, a
+least score, and `No refresh`), and submit the query. What is set
+there is shown as chips beside the button while the row is closed,
+with one `Clear`, and the button is named for what is set. Each
+submitted query appends a turn to the feed: the prompt bubble with
+what was set for it, and clickable result cards with rank, score, the
+file, its lines or its page and its language, and a text snippet.
+Under the last turn a line names the model and says how a score is
+read: a similarity, which compares the results of one model and one
+collection, and no probability. The feed goes to a new turn when it
+was at its end and keeps its place when an older turn was being read;
+it keeps it too when another tool is opened and when the sidebar is
+collapsed. With a least score, a turn none of whose results reaches
+it says that nothing was found above it, and `Show them anyway` lists
+the ranked results below. A result of a PDF file some of whose pages
+were not read says which. Clicking a card opens the preview panel at
+the right, with the file, the score, the lines and the text: the
+lines of prose that a file wrapped are joined, a line of 48
+characters or more going on in the next, and code is not wrapped but
+scrolled. `Copy` there copies the text under its file and its lines
+or page, and `Open file` opens the file with the program of the
+system, which is not told the line. Re-submitting with an empty
+composer after changing options re-runs the previous query. A
+question asked of a directory that has no index is answered by a card
+that says so, with a button that opens Index.
 
 **Index.** For a directory: card-grouped settings for the GGUF model
-file (typed or chosen via `Browse`), document and query prefixes, chunk
-line and byte limits, and checkboxes for keeping text, groups, and
-8-bit integers, as `aildb index` takes them. The inputs reflect what
-the existing index holds. **Index directory** runs `aildb index` with a
-live progress bar and file/chunk counters, and lists the run summary in
-a stats grid at the end. **Stop** ends a run before its next part: a
+file (typed or chosen via `Browse`), document and query prefixes, the
+device that computes (`Computed on`: those that the engine of the
+executable finds, as `aildb devices` lists them, or the one llama.cpp
+chooses), chunk line and byte limits, and checkboxes for keeping
+text, groups, and 8-bit integers, as `aildb index` takes them. The
+device is that of the runs and of the questions of every directory.
+The inputs reflect what the existing index holds. **Index directory**
+runs `aildb index` with a live progress bar and file/chunk counters,
+and says at the end what it did in sentences: the day and the hour
+of the run in UTC, the passages and the files of the index and its
+size, the files that were new, changed and gone, what the model
+embedded, and the PDF files some of whose pages were not read, each
+with those pages. **Stop** ends a run before its next part: a
 run publishes after each 1024 chunks or so, and what it published is
 the index, whole; the chunks of the interrupted part are embedded again
 by the next run. A run is of the target it was started for: when
@@ -93,7 +135,11 @@ stopped in the same way, since nothing would show it or stop it from
 then on, and what it says after that is not shown.
 
 **Browser.** Verifies the target index file whole, as `aildb check`
-does, displays the report in a stats grid, and lists records 200 per
+does, displays the report in a stats grid (the model and what is put
+before a document and a question, the lines and bytes of a passage,
+the numbers of a vector, how a score is read, the records, and why an
+index has no groups: a part is cut into them from 1024 records on),
+and lists records 200 per
 page beside a full document preview pane. Chevron icon buttons turn
 pages without re-checking the file, and **Check file** re-runs the
 full check.
@@ -105,7 +151,7 @@ groups. The built file becomes the active target.
 
 **MCP.** Ready-to-copy cards for connecting AI clients to the active
 target via `aildb mcp`: Claude Code, Codex (`~/.codex/config.toml`),
-and JSON (`mcpServers`), each with a `Copy` icon button that confirms
+and JSON (`mcpServers`), indented, each with a `Copy` icon button that confirms
 with a check icon once copied. The line for Claude Code is one for
 a shell: a path that has a space or another character a shell reads
 is in single quotes: for a shell of POSIX, and on Windows for
@@ -115,7 +161,9 @@ reads one. The command prompt of Windows reads no single quotes, and
 the line is not for it. The other two are text of TOML and of JSON.
 The command named is `aildb`: the
 executable of that name beside `aildb-desktop` if present, otherwise
-the name alone. This executable is not a server.
+the name alone; when none is beside it and none is in a directory of
+`PATH`, a line above the cards says that a client will not find the
+command. This executable is not a server.
 
 While a job is running, buttons that start work are disabled.
 
@@ -134,8 +182,11 @@ llama.cpp, from the sources that the crate `llama-cpp-2` carries: a
 build needs CMake, a C++ compiler and libclang, and what a window
 needs on the system. The features `cuda`, `vulkan` and `metal` are
 those of aildb, for a graphics card
-(`cargo build --release --features vulkan`); the window has no input
-for the device, and llama.cpp chooses among those of the executable.
+(`cargo build --release --features vulkan`). `build.rs` gives the
+executable the revision of its sources, from the variable
+`AILDB_DESKTOP_REVISION`, from a file `REVISION` beside `Cargo.toml`,
+which `tools/dist.sh` writes, or from git, and that of the engine
+from `Cargo.lock`.
 
 ## What was checked
 
@@ -151,13 +202,41 @@ index and turns the pages of the browser. `tests/window.rs` draws
 every view without a display at 1200x780 with the simulator of iced,
 finds widgets by text and ID, clicks icon buttons and types into the
 composer; `make shots` writes each view as a PNG file.
-`tests/settings.rs` tests `gui.json`, and `tests/command.rs` starts
-the executable with an argument. The first three use the engine of
+`tests/settings.rs` tests `gui.json` and which model a new index is
+offered, and `tests/command.rs` starts the executable with an
+argument. `tests/work.rs` has what the window says of a record, of a
+run and of a number, and the joined lines of a preview.
+`tests/evidence.rs` has the questions that come back with their
+source, a least score and what is below it, a refresh that another
+writer leaves no room for, a directory without an index, the status
+of each tool and the feed that follows a new turn from its end alone.
+All but the two of `gui.json` and of the command use the engine of
 the tests.
 
-On 2026-12-13 `make test` and `make shots` passed on Linux (x86-64),
-and every generated view screenshot (dark and light themes, welcome,
-conversational search feed with preview, collapsed sidebar, Index,
-Browser, Build, and MCP) was visually inspected. The native dialogs
-of the system were not opened by a test, and nothing was run on
-Windows or macOS.
+On 2026-12-15 `make test` and `make shots` passed on Linux (x86-64),
+and the views that `make shots` wrote were looked at. The native
+dialogs of the system were not opened by a test, `Open file` started
+no program in one, and nothing was run on Windows or macOS.
+
+## A package tried by hand
+
+What is done with the package of a release before it is published,
+on each system it is for:
+
+1. `aildb-desktop --version` says the version of the window, that of
+   the engine and the two revisions, and the window says the same
+   under its sidebar.
+2. A directory that has no index is added: Index opens, with the
+   model of the installer or the one used last, and the line that
+   says which.
+3. **Index directory**, then the sentences of the run; a PDF file
+   with a page that is not read is named with that page.
+4. A question in Search: the model and the line of the score, a
+   result opened, `Copy` and `Open file`.
+5. A least score that nothing reaches, and `Show them anyway`.
+6. Another source and back: the questions of the first are there.
+7. MCP: a line copied and given to a client.
+
+On a display that is served by VNC (Xvfb or Xtigervnc), a window
+manager of X11 runs beside the window: without one the window is
+not given the focus, and the composer takes no key.
