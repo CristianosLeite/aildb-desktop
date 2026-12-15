@@ -156,13 +156,15 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                 && of_card.card
             {
                 model = asked.processor_model.as_ref();
+                // which model it is now, and not that it is there:
+                // it is fetched last, and a note says so if it is not
                 done.notes.push(match model {
                     Some(Model::Fetch(other)) => format!(
-                        "the model {} is the one for a card, and {} was fetched in its place",
+                        "the model {} is the one for a card, and {} was chosen in its place",
                         of_card.name, other.name
                     ),
                     Some(Model::File(file)) => format!(
-                        "the model {} is the one for a card, and {} is the model in its place",
+                        "the model {} is the one for a card, and {} was chosen in its place",
                         of_card.name,
                         file.display()
                     ),

@@ -115,7 +115,11 @@ follows was chosen on 2026-12-13 and waits for review.
   that was chosen (`Asked::processor_model`) and fetches it in the
   place of a model that is offered for a card; without it none is
   fetched. The step of the options names both, so the agreement to
-  the licence is to that of both. A file that was named stays.
+  the licence is to that of both, also in an installer that has no
+  variant of the processor, where the variant stays and the model
+  alone is another. A note says which model was chosen before it is
+  fetched, and none says that it is there. A file that was named
+  stays.
   Rejected: to ask again after the files are written, which the
   command line cannot. Waits for review.
 - **The MCP server by the commands of the clients.** `aildb mcp`
