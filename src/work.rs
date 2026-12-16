@@ -1285,7 +1285,7 @@ impl Ran {
         if s.images_skipped > 0 {
             said.push(format!(
                 "{} left out: the model was given no projector, by which it would embed a \
-                 picture, and the window has no input for one.",
+                 picture. Name one in the field of the projector over this, and run again.",
                 match s.images_skipped {
                     1 => "1 picture was".to_string(),
                     n => format!("{n} pictures were"),

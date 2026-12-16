@@ -89,7 +89,8 @@ index has. The projector of a model of images has an input under
 the model, with the file that the index was made with. A run names
 what the input has: the pictures of the index stay while it is left,
 a run whose input was emptied makes the index anew without them, and
-its sentences say how many pictures were left out and why, and
+its sentences say how many pictures were left out, why, and that
+the input over them is where a projector is named, and
 where the file that is named is gone the run fails and writes
 nothing. A directory that has no index is offered the projector of
 the directory that was indexed last with its model, while that file

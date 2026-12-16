@@ -320,7 +320,10 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     assert_eq!(ran.summary.images_skipped, 1);
     let said = ran.sentences().join(" ");
     assert!(
-        said.contains("1 picture was left out: the model was given no projector"),
+        said.contains(
+            "1 picture was left out: the model was given no projector, by which it would \
+             embed a picture. Name one in the field of the projector over this, and run again."
+        ),
         "{said}"
     );
     // a projector that is gone is said, and nothing is written
