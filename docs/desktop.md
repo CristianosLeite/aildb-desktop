@@ -140,7 +140,13 @@ are read from the copy of the file that the index keeps
 (`work::shown`, by `index::original` of aildb), on a thread of
 their own, so an index that was moved from its directory shows them
 still. A line says that the preview is being read, and what was
-read for a record that is not in view any more is let go. Where the
+read for a record that is not in view any more is let go. What is
+read is of a state of the index, a number that the window counts up
+when a target is opened, a search is done, which refreshes the index
+of a directory, a run of the Index view ends or a file is checked:
+the preview and the small pictures that the window has are let go
+then and read again, and what was read of a state before comes to
+nothing, so a file that was written again is not shown as it was. Where the
 index keeps no copy, as one made with the store off, or the copy
 cannot be read, a line says why, over the text and the place that
 the record has in any case. A picture is drawn in the pane, fitted
@@ -296,7 +302,9 @@ browser. It has a run of the Index view with the inputs as the index gave
 them, after which the picture is found and drawn as before, a run
 with another model, which says the picture that was left out, and
 one whose projector is gone, which leaves the file as it was.
-`tests/window_preview.rs` draws them with the simulator: a picture
+It has a picture written again between two searches of the same
+question, of the same size and of another, with what was read
+before given to the window last. `tests/window_preview.rs` draws them with the simulator: a picture
 of 2600 by 1300 points, which a line says is being read, then made
 2048 by 1024 and fitted, zoomed by its button and fitted again; a
 sheet of 60 columns and 81 rows, of which forty columns are shown

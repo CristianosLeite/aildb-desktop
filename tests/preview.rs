@@ -205,10 +205,10 @@ fn what_was_read_for_another_record_is_let_go() {
     assert_eq!(app.thumbs_asked(), ["photos/sunset.png"]);
     assert!(app.thumb("photos/sunset.png").is_none());
     let small = work::thumbs(&file, &app.thumbs_asked());
-    let opened = app.opened;
-    send(&mut app, [Message::Thumbs(opened + 1, small.clone())]);
+    let seen = app.index_seen();
+    send(&mut app, [Message::Thumbs(seen + 1, small.clone())]);
     assert!(app.thumb("photos/sunset.png").is_none());
-    send(&mut app, [Message::Thumbs(opened, small)]);
+    send(&mut app, [Message::Thumbs(seen, small)]);
     assert!(app.thumb("photos/sunset.png").is_some());
     // the picture of the preview once it was read, fitted, then
     // zoomed; another record has it fitted again
@@ -324,4 +324,83 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     let before = std::fs::read(&file).unwrap();
     assert!(work::index(&dir, &lost, None, &work::Stop::default(), &mut |_| {}).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+#[test]
+fn a_file_written_again_has_its_new_preview() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [Message::Entry(dir.display().to_string()), Message::AddEntry],
+    );
+    // a search, as its thread does it, which refreshes the index
+    let ask = |app: &mut App| {
+        send(
+            app,
+            [Message::Query("sunset beach waves".into()), Message::Search],
+        );
+        let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+        let session = app.session;
+        send(app, [Message::Found(session, found)]);
+    };
+    let read = |app: &App| {
+        (
+            app.previewing().unwrap().clone(),
+            work::shown(&file, app.previewed_row().unwrap()),
+            work::thumbs(&file, &app.thumbs_asked()),
+        )
+    };
+    let colour = |app: &App| match app.shown() {
+        Some(Shown::Picture(p)) => p.rgba[..3].to_vec(),
+        other => panic!("{other:?}"),
+    };
+    ask(&mut app);
+    let (of_first, first_shown, first_small) = read(&app);
+    let seen = app.index_seen();
+    send(
+        &mut app,
+        [
+            Message::Previewed(of_first.clone(), first_shown.clone()),
+            Message::Thumbs(seen, first_small.clone()),
+        ],
+    );
+    assert_eq!(colour(&app), [200, 0, 40]);
+    assert!(app.thumb("photos/sunset.png").is_some());
+
+    // the picture written again, of the same width and height, and
+    // the same question: what the window had of it is let go
+    for (width, height, red) in [(64, 48, 10), (88, 42, 20)] {
+        let other = common::png(width, height, "sunset beach waves", |_, _| [red, 90, 90]);
+        std::fs::write(dir.join("photos/sunset.png"), other).unwrap();
+        let before = app.previewing().unwrap().clone();
+        ask(&mut app);
+        assert_ne!(app.previewing(), Some(&before));
+        assert_eq!(app.shown(), None);
+        assert!(app.picture().is_none());
+        assert!(app.thumb("photos/sunset.png").is_none());
+        assert_eq!(app.thumbs_asked(), ["photos/sunset.png"]);
+        // what was read now, and then what had been read before,
+        // which comes last and changes nothing
+        let (of, shown, small) = read(&app);
+        let now = app.index_seen();
+        send(
+            &mut app,
+            [
+                Message::Previewed(of, shown),
+                Message::Thumbs(now, small),
+                Message::Previewed(of_first.clone(), first_shown.clone()),
+                Message::Previewed(before, first_shown.clone()),
+                Message::Thumbs(seen, first_small.clone()),
+            ],
+        );
+        assert_eq!(colour(&app), [red, 90, 90]);
+        let Some(Shown::Picture(p)) = app.shown() else {
+            panic!("the picture is shown");
+        };
+        assert_eq!((p.width, p.height), (width, height));
+    }
 }

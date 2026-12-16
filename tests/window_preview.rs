@@ -94,8 +94,8 @@ fn ask(app: &mut App, dir: &Path, words: &str) {
     let session = app.session;
     send(app, [Message::Found(session, found)]);
     let small = work::thumbs(&work::file_of(dir), &app.thumbs_asked());
-    let opened = app.opened;
-    send(app, [Message::Thumbs(opened, small)]);
+    let seen = app.index_seen();
+    send(app, [Message::Thumbs(seen, small)]);
 }
 
 /// The preview of the record in view read, as its thread does it.

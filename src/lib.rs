@@ -131,9 +131,10 @@ struct Session {
     place: Option<Place>,
 }
 
-/// The record a preview is read for: the target it is of, by the
-/// number of its opening, the view it is in, and the name of the
-/// record. What was read for another than the one in view is let go.
+/// The record a preview is read for: the state of the index it is
+/// read from, by the number that is counted up whenever the index may
+/// be another, the view it is in, and the name of the record. What
+/// was read for another than the one in view is let go.
 pub type Previewing = (u64, Tab, String);
 
 #[derive(Clone, Debug)]
@@ -209,8 +210,8 @@ pub enum Message {
     /// The picture of the preview zoomed and panned, or fitted to
     /// the pane again.
     Zoom(bool),
-    /// The pictures of the results made small, each by its path, for
-    /// the target of this opening.
+    /// The pictures of the results made small, each by its path, from
+    /// the index as it was at this number of `index_seen`.
     Thumbs(u64, Vec<(String, work::Pixels)>),
     // a build
     BuildOut(String),
@@ -299,10 +300,16 @@ pub struct App {
     pub zoomed: bool,
     /// The pictures of the results that are drawn small on their
     /// cards, by their path, those that were asked for, and the
-    /// opening of the target they are of.
+    /// state of the index they were read from.
     thumbs: std::collections::HashMap<String, iced::widget::image::Handle>,
     thumbs_asked: std::collections::HashSet<String>,
     thumbs_of: u64,
+    /// Counted up whenever the index in view may be another: a target
+    /// opened, a search done, which refreshes the index of a
+    /// directory, a run of the Index view ended, a file checked. What
+    /// was read of the index before is of that number, and is neither
+    /// shown nor kept after it.
+    index_seen: u64,
     pub building: Building,
     pub copied: Option<usize>,
     pub status: Status,
@@ -395,6 +402,7 @@ impl App {
             thumbs: Default::default(),
             thumbs_asked: Default::default(),
             thumbs_of: 0,
+            index_seen: 0,
             building: Building::default(),
             copied: None,
             status: Status::Idle,
@@ -589,6 +597,7 @@ impl App {
     /// does not wait for it.
     fn close_browser(&mut self) {
         self.opened += 1;
+        self.index_seen += 1;
         if self.browsing {
             self.browsing = false;
             self.status = Status::Idle;
@@ -688,6 +697,12 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// The number of the state of the index in view, which what is
+    /// read of it is of.
+    pub fn index_seen(&self) -> u64 {
+        self.index_seen
+    }
+
     /// The picture of the preview, as the renderer takes it.
     pub fn picture(&self) -> Option<&iced::widget::image::Handle> {
         self.picture.as_ref()
@@ -709,10 +724,10 @@ impl App {
     /// The pictures of the results in view that no card has yet,
     /// made small on a thread of their own.
     fn small(&mut self) -> Option<Task<Message>> {
-        if self.thumbs_of != self.opened {
+        if self.thumbs_of != self.index_seen {
             self.thumbs.clear();
             self.thumbs_asked.clear();
-            self.thumbs_of = self.opened;
+            self.thumbs_of = self.index_seen;
         }
         let mut wanted: Vec<String> = self
             .turns
@@ -733,10 +748,10 @@ impl App {
         }
         self.thumbs_asked.extend(wanted.iter().cloned());
         let file = work::file_of(self.target()?);
-        let opened = self.opened;
+        let seen = self.index_seen;
         Some(job(
             move || Ok(work::thumbs(&file, &wanted)),
-            move |made| Message::Thumbs(opened, made.unwrap_or_default()),
+            move |made| Message::Thumbs(seen, made.unwrap_or_default()),
         ))
     }
 
@@ -770,7 +785,7 @@ impl App {
         let wanted = self
             .previewed_row()
             .filter(|r| matches!(r.kind(), Kind::Picture | Kind::Cells | Kind::Table))
-            .map(|r| (self.opened, self.settings.tab, r.name.clone()));
+            .map(|r| (self.index_seen, self.settings.tab, r.name.clone()));
         if wanted == self.previewing {
             return None;
         }
@@ -963,6 +978,7 @@ impl App {
             // cleared since
             Message::Found(session, _) if session != self.session => {}
             Message::Found(_, found) => {
+                self.index_seen += 1;
                 self.searching = false;
                 let follow = self.follow.take();
                 match found {
@@ -1130,6 +1146,7 @@ impl App {
             Message::Progress(run, _) | Message::Indexed(run, _) if run != self.run => {}
             Message::Progress(_, p) => self.progress = Some(p),
             Message::Indexed(_, done) => {
+                self.index_seen += 1;
                 self.progress = None;
                 self.stop = None;
                 match done {
@@ -1186,6 +1203,7 @@ impl App {
             // those of the one that is open
             Message::Browsed(opened, _) if opened != self.opened => {}
             Message::Browsed(_, done) => {
+                self.index_seen += 1;
                 self.browsing = false;
                 match done {
                     Ok(mut b) => {
@@ -1228,8 +1246,8 @@ impl App {
             Message::Zoom(zoomed) => self.zoomed = zoomed,
             // the pictures of a target that is not open any more are
             // let go
-            Message::Thumbs(opened, made) => {
-                if opened == self.opened {
+            Message::Thumbs(seen, made) => {
+                if seen == self.index_seen {
                     for (path, pixels) in made {
                         self.thumbs.insert(path, handle(&pixels));
                     }
