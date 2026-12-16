@@ -129,7 +129,16 @@ characters or more going on in the next, and code is not wrapped but
 scrolled. Which preview a record has is chosen by that place
 (`Row::kind`): its text for a text and a page, a picture, the cells
 of a sheet, a passage of a document, whose paragraphs are wrapped
-and not joined, or the rows of a table. `Copy` there copies the text under its file and its lines
+and not joined, or the rows of a table. A picture, the cells and
+the rows are not in the record, which has their place alone: they
+are read from the copy of the file that the index keeps
+(`work::shown`, by `index::original` of aildb), on a thread of
+their own, so an index that was moved from its directory shows them
+still. A line says that the preview is being read, and what was
+read for a record that is not in view any more is let go. Where the
+index keeps no copy, as one made with the store off, or the copy
+cannot be read, a line says why, over the text and the place that
+the record has in any case. `Copy` there copies the text under its file and its lines
 or page, and `Open file` opens the file with the program of the
 system, which is not told the line. Re-submitting with an empty
 composer after changing options re-runs the previous query. A
@@ -242,7 +251,15 @@ argument. `tests/work.rs` has what the window says of a record, of a
 run and of a number, the joined lines of a preview, the place and
 the kind of preview of a record of each format, and which
 devices an engine takes and why it has not another.
-`tests/evidence.rs` has the questions that come back with their
+`tests/preview.rs` has what a preview reads from the index, with a
+workbook, a document of Word and a picture that `tests/common`
+writes: the headings, the rows of a record and the twenty before
+and after them of a sheet of 61 rows, the rows of a table, the
+bytes of a picture, the same from an index that was moved and whose
+directory is gone, the line of an index that keeps no file, and a
+window that is given what was read for a record after another was
+selected or the preview was closed, in the search and in the
+browser. `tests/evidence.rs` has the questions that come back with their
 source, a least score and what is below it, a refresh that another
 writer leaves no room for, a directory without an index, the status
 of each tool, the feed that follows a new turn from its end alone,

@@ -23,7 +23,7 @@ use iced::widget::scrollable::AbsoluteOffset;
 use aildb::error::{Error, Result};
 use aildb::index::Progress;
 use settings::{Settings, Tab};
-use work::{Asked, Browsed, Building, Engines, Found, Indexing, Origin, Ran, Row};
+use work::{Asked, Browsed, Building, Engines, Found, Indexing, Kind, Origin, Ran, Row, Shown};
 
 /// The version of this program, the revision of its sources, and the
 /// revision of the engine that is built into it, as `build.rs` read
@@ -131,6 +131,11 @@ struct Session {
     place: Option<Place>,
 }
 
+/// The record a preview is read for: the target it is of, by the
+/// number of its opening, the view it is in, and the name of the
+/// record. What was read for another than the one in view is let go.
+pub type Previewing = (u64, Tab, String);
+
 #[derive(Clone, Debug)]
 pub enum Message {
     Tab(Tab),
@@ -198,6 +203,9 @@ pub enum Message {
     /// started for, by its number, and what it found.
     Browsed(u64, std::result::Result<Browsed, String>),
     SelectRecord(usize),
+    /// What the preview of a record shows beside its text, read from
+    /// the index: the record it was read for, and what was read.
+    Previewed(Previewing, Shown),
     // a build
     BuildOut(String),
     BuildRecords(String),
@@ -274,6 +282,11 @@ pub struct App {
     /// Whether a check or a page of this target is being read.
     browsing: bool,
     pub record: Option<usize>,
+    /// The record whose preview is read from the index or was, and
+    /// what was read of it; nothing of the two for a record whose
+    /// text is its preview.
+    previewing: Option<Previewing>,
+    shown: Option<Shown>,
     pub building: Building,
     pub copied: Option<usize>,
     pub status: Status,
@@ -354,6 +367,8 @@ impl App {
             opened: 0,
             browsing: false,
             record: None,
+            previewing: None,
+            shown: None,
             building: Building::default(),
             copied: None,
             status: Status::Idle,
@@ -638,7 +653,56 @@ impl App {
         if self.status != before {
             self.status_of = of.unwrap_or(self.settings.tab);
         }
-        task
+        // whatever the message did, the record in view may be another
+        match self.preview() {
+            Some(read) => Task::batch([task, read]),
+            None => task,
+        }
+    }
+
+    /// The record whose preview is in view: that of the search, or
+    /// that of the browser.
+    pub fn previewed_row(&self) -> Option<&Row> {
+        match self.settings.tab {
+            Tab::Search if self.preview_open => self.selected_row(),
+            Tab::Browser => self.record.and_then(|i| self.browsed.records.get(i)),
+            _ => None,
+        }
+    }
+
+    /// The record whose preview is read from the index, for a test
+    /// that does the work of the task itself.
+    pub fn previewing(&self) -> Option<&Previewing> {
+        self.previewing.as_ref()
+    }
+
+    /// What was read for the preview of the record in view; nothing
+    /// while it is read and for a record whose text is its preview.
+    pub fn shown(&self) -> Option<&Shown> {
+        self.shown.as_ref()
+    }
+
+    /// The preview of the record in view read from the index, on a
+    /// thread of its own, if it is another record than the one that
+    /// was read: a picture, the cells of a sheet or the rows of a
+    /// table, of which the record has the place alone.
+    fn preview(&mut self) -> Option<Task<Message>> {
+        let wanted = self
+            .previewed_row()
+            .filter(|r| matches!(r.kind(), Kind::Picture | Kind::Cells | Kind::Table))
+            .map(|r| (self.opened, self.settings.tab, r.name.clone()));
+        if wanted == self.previewing {
+            return None;
+        }
+        self.previewing = wanted.clone();
+        self.shown = None;
+        let key = wanted?;
+        let file = work::file_of(self.target()?);
+        let row = self.previewed_row()?.clone();
+        Some(job(
+            move || Ok(work::shown(&file, &row)),
+            move |read| Message::Previewed(key, read.unwrap_or_else(Shown::Missing)),
+        ))
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
@@ -1067,6 +1131,13 @@ impl App {
             }
             Message::SelectRecord(i) => {
                 self.record = (i < self.browsed.records.len()).then_some(i);
+            }
+            // what was read for a record that is not in view any more
+            // is let go
+            Message::Previewed(of, shown) => {
+                if Some(&of) == self.previewing.as_ref() {
+                    self.shown = Some(shown);
+                }
             }
             Message::BuildOut(text) => self.building.out = text,
             Message::BuildRecords(text) => self.building.records = text,

@@ -40,10 +40,6 @@ view without opening another program.
 - [ ] Show a Word passage (`.docx`) under its section heading. Reuse
   the grid for a table, keeping the rows and columns in document
   order and marking the matching rows.
-- [ ] Load previews off the UI thread and discard late results when
-  the selection changes. If the original was not stored or cannot
-  be read, show the available text and location and explain why
-  the preview is unavailable.
 - [ ] Exercise both views with `iced_test` and include them in
   `make shots`. Check a wide table, a large image, a missing attachment
   and a switch between results. Verify that stored previews still

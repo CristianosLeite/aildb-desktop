@@ -135,3 +135,12 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   title, the place and the tags of a card are written from it, and
   the previews of prose, code and PDF passages are as they were
   (`docs/desktop.md`).
+- [x] What a preview shows read from the index, apart
+  (2026-12-16): the picture, the cells of a sheet and the rows of a
+  table of a record are read from the copy of its file that the
+  index keeps, on a thread of their own, the rows of the record
+  with twenty before and after them and at most forty columns. What
+  was read for a record that is not in view any more is let go,
+  and where the index keeps no copy or it cannot be read a line
+  says why over the text and the place of the record
+  (`docs/desktop.md`).

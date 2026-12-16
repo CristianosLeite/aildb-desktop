@@ -1,0 +1,238 @@
+//! What the preview of a record shows beside its text: the picture,
+//! the cells of a sheet and the rows of a table, read from the bytes
+//! that the index keeps of a file, also when the index was moved
+//! from its directory; what is said where the index keeps none; and
+//! the window, which reads a preview apart and lets go of what was
+//! read for a record that is not in view any more. With the engine of
+//! the tests.
+#![cfg(feature = "fake-embedder")]
+
+mod common;
+
+use std::path::Path;
+
+use aildb_desktop::settings::Tab;
+use aildb_desktop::work::{self, Asked, Kind, Row, Shown};
+use aildb_desktop::{App, Message};
+
+/// One test of this file at a time: each sets where git stops.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn top() -> tempfile::TempDir {
+    let top = tempfile::tempdir().unwrap();
+    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
+    top
+}
+
+/// The first record that a search of the file of an index finds for
+/// these words, by the vector the engine of the tests gives of them.
+fn first(dir: &Path, words: &str) -> Row {
+    let asked = Asked {
+        query: words.to_string(),
+        ..Asked::default()
+    };
+    let found = work::search_directory(&work::Engines::default(), dir, &asked, None).unwrap();
+    found.rows[0].clone()
+}
+
+fn send(app: &mut App, messages: impl IntoIterator<Item = Message>) {
+    for m in messages {
+        drop(app.update(m));
+        drop(app.view());
+    }
+}
+
+#[test]
+fn what_a_preview_shows_is_read_from_the_index() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+
+    // rows of a sheet: its headings, the rows of the record and those
+    // about them, and the letters of its columns
+    let cells = first(&dir, "A-030 article30 300");
+    assert_eq!(cells.kind(), Kind::Cells);
+    let Shown::Grid(grid) = work::shown(&file, &cells) else {
+        panic!("the cells of a sheet are a grid");
+    };
+    assert_eq!(grid.columns, ["A", "B", "C"]);
+    assert_eq!(
+        grid.head,
+        Some((1, vec!["Code".into(), "Item".into(), "Quantity".into()]))
+    );
+    let (from, to) = grid.marked;
+    assert!((from..=to).contains(&31), "{:?}", grid.marked);
+    assert!(grid.title.starts_with("Stock, A"), "{}", grid.title);
+    let numbers: Vec<u64> = grid.rows.iter().map(|(n, _)| *n).collect();
+    let about = |n: u64| n.saturating_sub(work::ABOUT).max(2);
+    assert_eq!(numbers.first(), Some(&about(from)));
+    assert_eq!(numbers.last(), Some(&(to + work::ABOUT).min(61)));
+    let row = grid.rows.iter().find(|(n, _)| *n == 31).unwrap();
+    assert_eq!(row.1, ["A-030", "article30", "300"]);
+    // the sheet has more rows than are shown
+    assert!(grid.cut);
+
+    // the rows of a table of a document, which has no letters
+    let table = first(&dir, "Wrench Turns a nut Hammer");
+    assert_eq!(table.kind(), Kind::Table);
+    let Shown::Grid(grid) = work::shown(&file, &table) else {
+        panic!("the rows of a table are a grid");
+    };
+    assert_eq!(grid.title, "Table 1");
+    assert!(grid.columns.is_empty());
+    assert_eq!(grid.head, Some((1, vec!["Tool".into(), "Use".into()])));
+    assert_eq!(
+        grid.rows,
+        [
+            (2, vec!["Hammer".to_string(), "Drives a nail".to_string()]),
+            (3, vec!["Wrench".to_string(), "Turns a nut".to_string()]),
+        ]
+    );
+    assert!(!grid.cut);
+
+    // a picture: the bytes of its file
+    let picture = first(&dir, "sunset beach waves");
+    assert_eq!(picture.kind(), Kind::Picture);
+    let bytes = std::fs::read(dir.join("photos/sunset.png")).unwrap();
+    assert_eq!(
+        work::shown(&file, &picture),
+        Shown::Picture(std::sync::Arc::new(bytes.clone()))
+    );
+
+    // a text and a passage of a document have their text alone
+    let text = first(&dir, "zebra giraffe elephant");
+    assert_eq!(
+        (text.kind(), work::shown(&file, &text)),
+        (Kind::Text, Shown::Text)
+    );
+    let passage = first(&dir, "each tool hangs on the wall of the workshop");
+    assert_eq!(passage.kind(), Kind::Passage);
+    assert_eq!(work::shown(&file, &passage), Shown::Text);
+
+    // the index moved, and its directory gone: the same is shown
+    let moved = top.path().join("moved.aildb");
+    std::fs::rename(&file, &moved).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        work::shown(&moved, &picture),
+        Shown::Picture(std::sync::Arc::new(bytes))
+    );
+    assert!(matches!(work::shown(&moved, &cells), Shown::Grid(_)));
+    assert!(matches!(work::shown(&moved, &table), Shown::Grid(_)));
+    // a file that is no index of it says so in a line
+    std::fs::write(&moved, b"not an index").unwrap();
+    let Shown::Missing(why) = work::shown(&moved, &cells) else {
+        panic!("no preview is read from what is no index");
+    };
+    assert!(why.starts_with("The preview could not be read"), "{why}");
+}
+
+#[test]
+fn an_index_that_keeps_no_file_says_why_there_is_no_preview() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), false);
+    let file = work::file_of(&dir);
+    for words in ["A-030 article30 300", "sunset beach waves"] {
+        let row = first(&dir, words);
+        let Shown::Missing(why) = work::shown(&file, &row) else {
+            panic!("an index made with the store off keeps no file");
+        };
+        assert_eq!(
+            why,
+            "The index keeps no copy of this file: the index was made with --store off."
+        );
+        // the place of the record is known still
+        assert!(row.place().is_some());
+    }
+}
+
+#[test]
+fn what_was_read_for_another_record_is_let_go() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [Message::Entry(dir.display().to_string()), Message::AddEntry],
+    );
+    assert_eq!(app.settings.tab, Tab::Search);
+    // a search that finds the picture first and a row of the sheet
+    // somewhere after it
+    send(
+        &mut app,
+        [Message::Query("sunset beach waves".into()), Message::Search],
+    );
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    let picture = app.selected_row().unwrap().clone();
+    assert_eq!(picture.kind(), Kind::Picture);
+    // the preview of the first record is being read
+    let of_picture = app.previewing().unwrap().clone();
+    assert_eq!(of_picture.2, picture.name);
+    assert_eq!(app.shown(), None);
+
+    // another record is selected before the picture was read
+    let other = app
+        .results
+        .iter()
+        .position(|r| r.kind() == Kind::Cells)
+        .unwrap();
+    send(&mut app, [Message::Select(other)]);
+    let of_cells = app.previewing().unwrap().clone();
+    assert_ne!(of_cells, of_picture);
+    // what was read for the picture comes late, and is not shown
+    let late = work::shown(&file, &picture);
+    send(&mut app, [Message::Previewed(of_picture.clone(), late)]);
+    assert_eq!(app.shown(), None);
+    // what was read for the record in view is
+    let cells = app.selected_row().unwrap().clone();
+    send(
+        &mut app,
+        [Message::Previewed(of_cells, work::shown(&file, &cells))],
+    );
+    assert!(matches!(app.shown(), Some(Shown::Grid(_))));
+
+    // a record whose text is its preview has nothing read for it
+    let text = app
+        .results
+        .iter()
+        .position(|r| r.kind() == Kind::Text)
+        .unwrap();
+    send(&mut app, [Message::Select(text)]);
+    assert_eq!((app.previewing(), app.shown()), (None, None));
+    // the picture again, and the preview closed while it is read
+    send(&mut app, [Message::Select(0)]);
+    let again = app.previewing().unwrap().clone();
+    send(&mut app, [Message::ClosePreview]);
+    assert_eq!(app.previewing(), None);
+    send(
+        &mut app,
+        [Message::Previewed(again, work::shown(&file, &picture))],
+    );
+    assert_eq!(app.shown(), None);
+
+    // the browser reads the preview of its record as the search does
+    send(&mut app, [Message::Tab(Tab::Browser)]);
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    let at = app
+        .browsed
+        .records
+        .iter()
+        .position(|r| r.kind() == Kind::Picture)
+        .unwrap();
+    send(&mut app, [Message::SelectRecord(at)]);
+    let of = app.previewing().unwrap().clone();
+    assert_eq!((of.1, of.2.as_str()), (Tab::Browser, "photos/sunset.png"));
+    let row = app.browsed.records[at].clone();
+    send(&mut app, [Message::Previewed(of, work::shown(&file, &row))]);
+    assert!(matches!(app.shown(), Some(Shown::Picture(_))));
+}

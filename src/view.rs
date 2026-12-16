@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Font, Length, Padding};
 use crate::icons::{Icon, Tone, icon};
 use crate::settings::Tab;
 use crate::theme::{self, BannerKind};
-use crate::work::{self, Found, MEASURES, Refresh, Row};
+use crate::work::{self, Found, MEASURES, Refresh, Row, Shown};
 use crate::{App, COMPOSER, FEED, FEED_END, FEED_GAP, Message, Place, Status, Turn, TurnOutcome};
 
 type El<'a> = Element<'a, Message>;
@@ -239,12 +239,22 @@ struct Evidence<'a> {
     least: Option<f32>,
 }
 
+/// What the preview of a record has that is read from the index.
+#[derive(Clone, Copy, Default)]
+struct Read<'a> {
+    /// Whether it is being read.
+    reading: bool,
+    /// What was read.
+    shown: Option<&'a Shown>,
+}
+
 /// Full document preview pane used in both Search and Browser views.
 fn document_preview<'a>(
     record: Option<&'a Row>,
     closable: bool,
     show_score: bool,
     evidence: Option<Evidence<'a>>,
+    read: Read<'a>,
 ) -> El<'a> {
     let body: El = match record {
         None => container(
@@ -402,6 +412,22 @@ fn document_preview<'a>(
                     .style(|t| theme::status_banner(t, BannerKind::Danger)),
                 );
             }
+            // what is said of a preview that is read from the index:
+            // that it is on its way, or why there is none, over the
+            // text and the place the record has in any case
+            let said = match (read.reading, read.shown) {
+                (true, None) => Some("Reading the preview from the index\u{2026}".to_string()),
+                (_, Some(Shown::Missing(why))) => Some(why.clone()),
+                _ => None,
+            };
+            if let Some(said) = said {
+                col = col.push(
+                    container(text(said).size(12))
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+                );
+            }
             col = col.push(h_rule()).push(content);
             col.height(Length::Fill).into()
         }
@@ -471,6 +497,15 @@ fn need_target_card<'a>(title: &'a str, description: &'a str, dir_only: bool) ->
 }
 
 impl App {
+    /// What the preview of the record in view has that is read from
+    /// the index.
+    fn read(&self) -> Read<'_> {
+        Read {
+            reading: self.previewing().is_some() && self.shown().is_none(),
+            shown: self.shown(),
+        }
+    }
+
     pub fn view(&self) -> El<'_> {
         // the sidebar and its rule have their two places whether
         // they are shown or not, so that what is beside them keeps
@@ -991,15 +1026,21 @@ impl App {
                 least: self.selected_found().and_then(|f| f.least),
             };
             all = all.push(
-                container(document_preview(selected, true, true, Some(evidence)))
-                    .padding(Padding {
-                        top: 14.0,
-                        right: 16.0,
-                        bottom: 16.0,
-                        left: 0.0,
-                    })
-                    .width(Length::FillPortion(5))
-                    .height(Length::Fill),
+                container(document_preview(
+                    selected,
+                    true,
+                    true,
+                    Some(evidence),
+                    self.read(),
+                ))
+                .padding(Padding {
+                    top: 14.0,
+                    right: 16.0,
+                    bottom: 16.0,
+                    left: 0.0,
+                })
+                .width(Length::FillPortion(5))
+                .height(Length::Fill),
             );
         }
         all.into()
@@ -1868,7 +1909,7 @@ impl App {
                 .width(Length::FillPortion(2))
                 .height(Length::Fill)
                 .style(theme::card),
-                container(document_preview(selected, false, false, None))
+                container(document_preview(selected, false, false, None, self.read()))
                     .width(Length::FillPortion(3))
                     .height(Length::Fill),
             ]

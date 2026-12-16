@@ -264,6 +264,178 @@ impl Row {
     }
 }
 
+/// Rows and columns of cells as the preview draws them: rows of a
+/// sheet of a workbook or of a table of a document of Word, those of
+/// the record and the ones about them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grid {
+    /// What is written over the grid: the sheet and its cells, or
+    /// the table and its rows.
+    pub title: String,
+    /// The names of the columns, `A`, `B`, as Excel writes them;
+    /// none for a table of a document.
+    pub columns: Vec<String>,
+    /// The headings of the columns, the first row of the sheet or of
+    /// the table, which stay in view; nothing where the rows shown
+    /// begin with that row.
+    pub head: Option<(u64, Vec<String>)>,
+    /// The rows that are shown, each with its number, from 1.
+    pub rows: Vec<(u64, Vec<String>)>,
+    /// The first and the last row of the record, which are marked.
+    pub marked: (u64, u64),
+    /// Whether the sheet or the table has rows or columns that are
+    /// not shown.
+    pub cut: bool,
+}
+
+/// The rows about those of a record that a grid shows, before and
+/// after them, and the most columns it has.
+pub const ABOUT: u64 = 20;
+pub const COLUMNS: usize = 40;
+
+/// What the preview of a record shows beside its text, which is read
+/// from the file that the index keeps of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// Nothing: the text of the record is its preview.
+    Text,
+    /// A picture: the bytes of its file, of PNG or of JPEG.
+    Picture(Arc<Vec<u8>>),
+    /// The cells of a sheet or of a table.
+    Grid(Grid),
+    /// Nothing, and why: a line for the reader, who has the text and
+    /// the place of the record still.
+    Missing(String),
+}
+
+/// A grid of these rows, each with its number and its cells from the
+/// first column on: the first of them is the headings, the rows
+/// `marked` and `ABOUT` before and after them are shown.
+fn grid(
+    title: String,
+    columns: Vec<String>,
+    all: Vec<(u64, Vec<String>)>,
+    marked: (u64, u64),
+) -> Grid {
+    let wide = all.iter().map(|(_, cells)| cells.len()).max().unwrap_or(0);
+    let shown = |cells: &[String]| -> Vec<String> {
+        let mut cells: Vec<String> = cells.iter().take(COLUMNS).cloned().collect();
+        cells.resize(wide.min(COLUMNS), String::new());
+        cells
+    };
+    let (from, to) = (
+        marked.0.saturating_sub(ABOUT),
+        marked.1.saturating_add(ABOUT),
+    );
+    let first = all.first().map(|(n, _)| *n);
+    let rows: Vec<(u64, Vec<String>)> = all
+        .iter()
+        .filter(|(n, _)| (from..=to).contains(n) && Some(*n) != first)
+        .map(|(n, cells)| (*n, shown(cells)))
+        .collect();
+    let head = all.first().map(|(n, cells)| (*n, shown(cells)));
+    // the headings are a row of their own over the others
+    let cut = wide > COLUMNS || rows.len() + usize::from(head.is_some()) < all.len();
+    Grid {
+        title,
+        columns: columns.into_iter().take(COLUMNS).collect(),
+        head,
+        rows,
+        marked,
+        cut,
+    }
+}
+
+/// What the preview of `row` shows beside its text, from the index
+/// of the file `file`: the picture, the cells of its sheet or the
+/// rows of its table, as the bytes that the index keeps of its file
+/// have them, so that an index that was moved from its directory
+/// shows them still.
+pub fn shown(file: &Path, row: &Row) -> Shown {
+    let Some(source) = &row.source else {
+        return Shown::Text;
+    };
+    if matches!(row.kind(), Kind::Text | Kind::Passage) {
+        return Shown::Text;
+    }
+    let read = || -> Result<Shown, Error> {
+        let index = Index::open(file)?;
+        let bytes = match index::original(&index, &source.path)? {
+            index::Original::Kept(bytes) => bytes,
+            index::Original::NotKept(why) => {
+                return Ok(Shown::Missing(format!(
+                    "The index keeps no copy of this file: {why}."
+                )));
+            }
+        };
+        Ok(match &source.place {
+            Place::Picture { .. } => Shown::Picture(Arc::new(bytes.to_vec())),
+            Place::Cells { sheet, cells, rows } => {
+                let found = index::xlsx::sheets(bytes)
+                    .and_then(|all| all.into_iter().find(|s| &s.name == sheet));
+                let Some(found) = found else {
+                    return Ok(Shown::Missing(format!(
+                        "The copy of this file in the index has no sheet {sheet:?} that can be read."
+                    )));
+                };
+                // one column more than is shown says that there are
+                // more: a cell far to the right makes no row that long
+                let (first, last) = found.columns().unwrap_or((0, 0));
+                let last = last.min(first.saturating_add(COLUMNS as u32));
+                let columns = (first..=last).map(index::xlsx::column_name).collect();
+                let all = found
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        let mut line = vec![String::new(); (last - first + 1) as usize];
+                        for (column, said) in &r.cells {
+                            if let Some(cell) = line.get_mut(column.saturating_sub(first) as usize)
+                                && *column >= first
+                            {
+                                *cell = said.clone();
+                            }
+                        }
+                        (u64::from(r.number), line)
+                    })
+                    .collect();
+                Shown::Grid(grid(format!("{sheet}, {cells}"), columns, all, *rows))
+            }
+            Place::Blocks {
+                table: Some((number, first, last)),
+                ..
+            } => {
+                let found = index::docx::blocks(bytes).and_then(|blocks| {
+                    blocks
+                        .into_iter()
+                        .filter_map(|b| match b {
+                            index::docx::Block::Table(rows) => Some(rows),
+                            _ => None,
+                        })
+                        .nth((*number as usize).checked_sub(1)?)
+                });
+                let Some(found) = found else {
+                    return Ok(Shown::Missing(format!(
+                        "The copy of this file in the index has no table {number} that can be read."
+                    )));
+                };
+                let all = found
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, cells)| (i as u64 + 1, cells))
+                    .collect();
+                Shown::Grid(grid(
+                    format!("Table {number}"),
+                    Vec::new(),
+                    all,
+                    (*first, *last),
+                ))
+            }
+            _ => Shown::Text,
+        })
+    };
+    read().unwrap_or_else(|e| Shown::Missing(format!("The preview could not be read: {e}.")))
+}
+
 /// What a search is asked for, as the window has it in its inputs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asked {
