@@ -369,4 +369,19 @@ fn the_previews_drawn() {
     assert!(ui.find(lines[0].as_str()).is_ok());
     drop(ui);
     shot(&app, "index-unread");
+
+    // a search of that directory finds nothing, and its turn says
+    // the picture and why
+    send(&mut app, [Message::Tab(Tab::Search)]);
+    ask(&mut app, &scans, "flowers");
+    assert!(app.results.is_empty());
+    let mut ui = sim(&app);
+    assert!(ui.find("No matching records found.").is_ok());
+    assert!(
+        ui.find("1 file could not be read, and the index has no passage of it:")
+            .is_ok()
+    );
+    assert!(ui.find(lines[0].as_str()).is_ok());
+    drop(ui);
+    shot(&app, "search-unread");
 }

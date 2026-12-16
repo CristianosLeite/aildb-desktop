@@ -482,6 +482,83 @@ fn a_picture_that_cannot_be_read_is_said_with_its_reason() {
 }
 
 #[test]
+fn a_search_says_the_picture_that_its_refresh_could_not_read() {
+    let _alone = alone();
+    let top = top();
+    let dir = top.path().join("scans");
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = common::png(64, 48, "flowers in a field", |_, _| [1, 2, 3]);
+    std::fs::write(dir.join("scan.png"), &good).unwrap();
+    let projector = top.path().join("projector.gguf");
+    std::fs::write(&projector, b"GGUF").unwrap();
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(&mut app, [Message::Picked(Some(dir.clone()))]);
+    let asked = work::Indexing {
+        model: "fake:256".into(),
+        projector: projector.display().to_string(),
+        ..app.indexing.clone()
+    };
+    // a run of the Index view, and a search as the thread of the
+    // window does it
+    let index = |app: &mut App| {
+        let ran = work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {});
+        let run = app.run;
+        send(app, [Message::Indexed(run, ran)]);
+    };
+    let search = |app: &mut App| {
+        send(app, [Message::Query("flowers".into()), Message::Search]);
+        let found = work::search_directory(app.engines(), &dir, &app.asked, None).unwrap();
+        let session = app.session;
+        send(app, [Message::Found(session, Ok(found.clone()))]);
+        found
+    };
+    index(&mut app);
+    assert!(app.summary.as_ref().unwrap().unread().is_empty());
+    // a search that finds the directory as it was writes nothing,
+    // and what the run said is still said
+    let found = search(&mut app);
+    assert_eq!(found.rows.len(), 1);
+    assert!(!found.wrote && found.skipped.is_empty());
+    assert!(app.summary.is_some());
+
+    // the picture written again as one that cannot be read: the
+    // search refreshes the index, finds nothing, and says the file
+    // and why; what the run before said of the index is let go
+    let bad = common::png(64, 48, "unreadable-picture", |_, _| [1, 2, 3]);
+    std::fs::write(dir.join("scan.png"), bad).unwrap();
+    let found = search(&mut app);
+    assert_eq!(found.refresh, work::Refresh::Done);
+    assert!(found.rows.is_empty() && found.wrote);
+    assert_eq!(found.skipped.len(), 1);
+    assert_eq!(found.skipped[0].0, "scan.png");
+    assert!(!found.skipped[0].1.is_empty());
+    let lines = found.skipped_lines();
+    assert_eq!(lines, [format!("scan.png: {}", found.skipped[0].1)]);
+    assert_eq!(app.summary, None);
+    assert_eq!(
+        app.selected_found().map(work::Found::skipped_lines),
+        Some(lines.clone())
+    );
+    // a search without a refresh says it of the index as it is
+    send(&mut app, [Message::Stale(true)]);
+    let stale = search(&mut app);
+    assert_eq!(stale.refresh, work::Refresh::LeftOut);
+    assert_eq!(stale.skipped_lines(), lines);
+    send(&mut app, [Message::Stale(false)]);
+
+    // a run of the Index view says it too; the picture repaired, a
+    // search finds it, says nothing of it, and the run that said it
+    // could not be read is said no more
+    index(&mut app);
+    assert_eq!(app.summary.as_ref().unwrap().unread(), lines);
+    std::fs::write(dir.join("scan.png"), &good).unwrap();
+    let found = search(&mut app);
+    assert_eq!(found.rows.len(), 1);
+    assert!(found.wrote && found.skipped.is_empty());
+    assert_eq!(app.summary, None);
+}
+
+#[test]
 fn a_file_written_again_has_its_new_preview() {
     let _alone = alone();
     let top = top();

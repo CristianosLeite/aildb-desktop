@@ -198,3 +198,10 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   and the Index view lists each under them as its path and the
   reason the engine gives, after a run that changed nothing too
   (`docs/desktop.md`).
+- [x] The files that the refresh of a search could not read
+  (2026-12-16): a search refreshes the index of its directory, and
+  a picture that could not be read then left a turn with no record
+  and no word of why, while the Index view still had what its last
+  run said. The turn of a search says the files and the reasons that
+  the index it searched names, and the report of the Index view is
+  put away when a search wrote the index since (`docs/desktop.md`).

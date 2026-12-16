@@ -258,6 +258,28 @@ struct Read<'a> {
 /// read, which is scrolled where they are more.
 const UNREAD: f32 = 168.0;
 
+/// The files that could not be read, each a line of its path and
+/// why, in a list of `UNREAD` points at the most.
+fn unread_list<'a>(unread: Vec<String>, id: &'static str) -> El<'a> {
+    let mut lines = column![].spacing(4).padding(Padding::ZERO.right(14));
+    for line in unread {
+        lines = lines.push(
+            text(line)
+                .size(12)
+                .line_height(1.4)
+                .style(theme::secondary_text),
+        );
+    }
+    container(
+        scrollable(lines)
+            .width(Length::Fill)
+            .style(theme::subtle_scrollable)
+            .id(Id::new(id)),
+    )
+    .max_height(UNREAD)
+    .into()
+}
+
 /// The width of a cell of a grid and of the number of its row.
 const CELL: f32 = 150.0;
 const GUTTER: f32 = 46.0;
@@ -1682,6 +1704,30 @@ impl App {
             );
         }
 
+        // the files that the index has no record of because they
+        // could not be read: said on the turn, which may have found
+        // nothing for that
+        let skipped = found.skipped_lines();
+        if !skipped.is_empty() {
+            block = block.push(
+                container(
+                    column![
+                        row![
+                            icon(Icon::Alert, 13.0, Tone::Danger),
+                            text(work::could_not_be_read(skipped.len())).size(12),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center),
+                        unread_list(skipped, "search-unread"),
+                    ]
+                    .spacing(6),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
         // how a score is read, once: under the turn that is last
         if shown > 0 && turn_idx + 1 == self.turns.len() {
             let model = match found.model.as_str() {
@@ -2068,24 +2114,7 @@ impl App {
             // sentences in view
             let unread = ran.unread();
             if !unread.is_empty() {
-                let mut lines = column![].spacing(4).padding(Padding::ZERO.right(14));
-                for line in unread {
-                    lines = lines.push(
-                        text(line)
-                            .size(12)
-                            .line_height(1.4)
-                            .style(theme::secondary_text),
-                    );
-                }
-                said = said.push(
-                    container(
-                        scrollable(lines)
-                            .width(Length::Fill)
-                            .style(theme::subtle_scrollable)
-                            .id(Id::new("index-unread")),
-                    )
-                    .max_height(UNREAD),
-                );
+                said = said.push(unread_list(unread, "index-unread"));
             }
             content = content.push(
                 container(said)

@@ -693,9 +693,35 @@ pub struct Found {
     /// The PDF files of which the index has not every page, each
     /// with the numbers of the pages that were not read.
     pub partial: Vec<(String, Vec<u64>)>,
+    /// The files of which a reader could read nothing, each with
+    /// why, as the index that was searched says them: the index has
+    /// no record of them, so a search finds none. A picture that the
+    /// engine could not read is one of them.
+    pub skipped: Vec<(String, String)>,
+    /// Whether the refresh before the search wrote the index: a file
+    /// was new, changed or gone, or the index was made anew.
+    pub wrote: bool,
+}
+
+/// How many files could not be read, as the sentence over their
+/// list.
+pub fn could_not_be_read(files: usize) -> String {
+    match files {
+        1 => "1 file could not be read, and the index has no passage of it:".to_string(),
+        n => format!("{n} files could not be read, and the index has no passage of them:"),
+    }
 }
 
 impl Found {
+    /// The files that could not be read, each as a line: its path
+    /// and why.
+    pub fn skipped_lines(&self) -> Vec<String> {
+        self.skipped
+            .iter()
+            .map(|(path, reason)| format!("{path}: {reason}"))
+            .collect()
+    }
+
     /// The pages of the file of a record that the index has not.
     pub fn unread(&self, row: &Row) -> Option<&[u64]> {
         let path = row.path()?;
@@ -933,12 +959,16 @@ pub fn search_directory(
         let Some((_, _, texts)) = held.as_mut() else {
             return Err(Error::Embedding("the model is not loaded".into()));
         };
+        let mut wrote = false;
         let refresh = if asked.stale {
             texts.reload(dir, &options)?;
             Refresh::LeftOut
         } else {
             match texts.refresh(dir, &options) {
-                Ok(_) => Refresh::Done,
+                Ok(s) => {
+                    wrote = s.rebuilt || s.added + s.changed + s.removed > 0;
+                    Refresh::Done
+                }
                 Err(Error::Busy(_)) => {
                     // the index may be of another model by now
                     texts.reload(dir, &options)?;
@@ -955,10 +985,18 @@ pub fn search_directory(
             .into_iter()
             .map(|p| (p.path, p.pages))
             .collect();
+        // of the same root as the records, so what is said is of the
+        // index that was searched
+        let skipped = index::skipped(&index.root().sections)?
+            .into_iter()
+            .map(|s| (s.path, s.reason))
+            .collect();
         Ok(Found {
             refresh,
             model,
             partial,
+            skipped,
+            wrote,
             ..rows(&index, &vector, asked)?
         })
     };
@@ -1336,13 +1374,8 @@ impl Ran {
                 pages(&p.pages)
             ));
         }
-        match s.skipped.len() {
-            0 => {}
-            1 => said
-                .push("1 file could not be read, and the index has no passage of it:".to_string()),
-            n => said.push(format!(
-                "{n} files could not be read, and the index has no passage of them:"
-            )),
+        if !s.skipped.is_empty() {
+            said.push(could_not_be_read(s.skipped.len()));
         }
         said
     }

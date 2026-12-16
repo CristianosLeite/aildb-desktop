@@ -730,6 +730,16 @@ impl App {
         self.back = None;
     }
 
+    /// What the last run of the Index view said, let go when a
+    /// search wrote the index since, or failed and may have: the
+    /// index is not as that run left it, and the files it said it
+    /// could not read may be read by now.
+    fn report_let_go(&mut self, found: &std::result::Result<Found, String>) {
+        if found.as_ref().map_or(true, |f| f.wrote) {
+            self.summary = None;
+        }
+    }
+
     /// The run of the index let go for another target. One that is
     /// under way was of the target before: it is told to stop, since
     /// nothing in the window shows it or stops it from now on, and
@@ -1139,6 +1149,7 @@ impl App {
                     _ => false,
                 };
                 if same && refreshed(&source, &found) {
+                    self.report_let_go(&found);
                     self.index_seen += 1;
                     return self.browser_again().unwrap_or_else(Task::none);
                 }
@@ -1150,6 +1161,9 @@ impl App {
                 self.searching = false;
                 let follow = self.follow.take();
                 let refreshed = refreshed(&source, &found);
+                if refreshed {
+                    self.report_let_go(&found);
+                }
                 match found {
                     Ok(found) => {
                         self.status = Status::Done(match found.rows.len() {

@@ -253,6 +253,12 @@ the last sentence and listed under it, each as its path and why, in
 a list of 168 points at the most that is scrolled where they are
 more; a run that found nothing changed lists them still, since the
 index says them, and a file that is read again is listed no more.
+A search of a directory refreshes its index first, and may meet such
+a file with no run of this view: its turn says the same count and
+list, read from the index that was searched, where it found nothing
+too. What the last run of this view said is put away when a search
+wrote the index since, or failed and may have, since the index is
+not as that run left it.
 **Stop** ends a run before its next part: a
 run publishes after each 1024 chunks or so, and what it published is
 the index, whole; the chunks of the interrupted part are embedded again
