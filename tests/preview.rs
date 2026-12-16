@@ -545,3 +545,91 @@ fn a_record_of_an_earlier_search_has_no_preview_of_a_later_file() {
     assert_eq!(quantity(&shown), "9111");
     assert!(excerpt.contains("9111"));
 }
+
+#[test]
+fn the_browser_reads_the_index_again_after_a_search_refreshed_it() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [
+            Message::Entry(dir.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    assert!(app.busy());
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    let picture = |app: &App| {
+        app.browsed
+            .records
+            .iter()
+            .position(|r| r.kind() == Kind::Picture)
+            .unwrap()
+    };
+    let at = picture(&app);
+    send(&mut app, [Message::SelectRecord(at)]);
+    assert!(
+        app.browsed.records[at]
+            .tags()
+            .contains(&"64 \u{d7} 48".to_string())
+    );
+
+    // the picture written again, and a search, which refreshes
+    let other = common::png(88, 42, "sunset beach waves", |_, _| [9, 9, 9]);
+    std::fs::write(dir.join("photos/sunset.png"), other).unwrap();
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("sunset beach waves".into()),
+            Message::Search,
+        ],
+    );
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    // what the browser had read is let go, and it reads again when
+    // it is opened, with no button pressed
+    assert!(app.browsed.report.is_empty() && app.browsed.records.is_empty());
+    assert_eq!(app.record, None);
+    send(&mut app, [Message::Tab(Tab::Browser)]);
+    assert!(app.busy());
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    let at = picture(&app);
+    send(&mut app, [Message::SelectRecord(at)]);
+    let row = app.browsed.records[at].clone();
+    assert!(
+        row.tags().contains(&"88 \u{d7} 42".to_string()),
+        "{:?}",
+        row.tags()
+    );
+    let of = app.previewing().unwrap().clone();
+    send(&mut app, [Message::Previewed(of, work::shown(&file, &row))]);
+    let Some(Shown::Picture(p)) = app.shown() else {
+        panic!("the picture is shown");
+    };
+    assert_eq!((p.width, p.height), (88, 42));
+
+    // a search that ends while the browser is in view has it read
+    // at once
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("zebra".into()),
+            Message::Search,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    let session = app.session;
+    assert!(!app.browsed.report.is_empty());
+    send(&mut app, [Message::Found(session, found)]);
+    assert!(app.browsed.report.is_empty());
+    assert!(app.busy());
+}

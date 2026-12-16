@@ -1011,6 +1011,14 @@ impl App {
                 self.index_seen += 1;
                 self.searching = false;
                 let follow = self.follow.take();
+                // a search of a directory refreshed its index, unless
+                // it was told not to or another writer had it: what
+                // the browser read of the index is of before then
+                let refreshed = self.target().is_some_and(Path::is_dir)
+                    && !matches!(
+                        &found,
+                        Ok(f) if matches!(f.refresh, work::Refresh::LeftOut | work::Refresh::Busy)
+                    );
                 match found {
                     Ok(found) => {
                         self.status = Status::Done(match found.rows.len() {
@@ -1047,11 +1055,22 @@ impl App {
                         self.preview_open = false;
                     }
                 }
+                // the browser reads the index again: now if it is in
+                // view, and when it is opened next otherwise
+                let mut tasks = Vec::new();
+                if refreshed {
+                    self.browsed = Browsed::default();
+                    self.record = None;
+                    if self.settings.tab == Tab::Browser && !self.busy() {
+                        tasks.push(self.browse());
+                    }
+                }
                 // the feed at the top of the turn that ended, which
                 // is higher now than it was while it was searched
                 if let Some(y) = follow {
-                    return operation::scroll_to(FEED, AbsoluteOffset { x: 0.0, y });
+                    tasks.push(operation::scroll_to(FEED, AbsoluteOffset { x: 0.0, y }));
                 }
+                return Task::batch(tasks);
             }
             Message::ShowBelow(turn_idx) => {
                 if let Some(turn) = self.turns.get_mut(turn_idx) {

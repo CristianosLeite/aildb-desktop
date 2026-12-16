@@ -154,6 +154,10 @@ a result of an earlier search, selected after its file was written
 again and searched, has a line that says so over its excerpt as it
 was found, which is what `Copy` takes, and not the cells of now
 beside it; a small picture that was made stays that of its version.
+A search that refreshed the index of a directory has the browser
+let go of the page and the record it had read, which are of the
+index of before: it reads the index again at once if it is in view
+when the search ends, and when it is opened next otherwise.
 One preview is read at a time, and one set of small pictures made:
 of records that are selected one after another while one is read,
 the one in view when it ends is read then and those between never,
@@ -319,7 +323,10 @@ before given to the window last, and four records selected while
 the first is read, of which the first and the last alone are.
 It has two searches of a workbook with a quantity written again
 between them, after which the result of the first has its excerpt
-and the line and that of the second its grid.
+and the line and that of the second its grid, and a picture
+written again and searched while the browser has it selected, after
+which the browser reads again by itself and has the new size in
+its record and in its picture.
 `tests/window_preview.rs` draws them with the simulator: a picture
 of 2600 by 1300 points, which a line says is being read, then made
 2048 by 1024 and fitted, zoomed by its button and fitted again; a
