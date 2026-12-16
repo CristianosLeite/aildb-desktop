@@ -23,7 +23,7 @@ use iced::widget::scrollable::AbsoluteOffset;
 use aildb::error::{Error, Result};
 use aildb::index::Progress;
 use settings::{Settings, Tab};
-use work::{Asked, Browsed, Building, Engines, Found, Indexing, Origin, Ran, Row};
+use work::{Asked, Browsed, Building, Engines, Found, Indexing, Kind, Origin, Ran, Row, Shown};
 
 /// The version of this program, the revision of its sources, and the
 /// revision of the engine that is built into it, as `build.rs` read
@@ -79,6 +79,9 @@ pub struct Turn {
     pub set: Vec<(&'static str, String)>,
     /// Whether the records below the least score are shown too.
     pub below_shown: bool,
+    /// Why the search was not on the device that was chosen, if it
+    /// was not: `App::device_gone` as this search found it.
+    pub note: Option<String>,
     pub outcome: TurnOutcome,
 }
 
@@ -88,6 +91,7 @@ impl Turn {
             query: asked.query.clone(),
             set: asked.set(),
             below_shown: false,
+            note: None,
             outcome,
         }
     }
@@ -126,6 +130,14 @@ struct Session {
     preview_open: bool,
     place: Option<Place>,
 }
+
+/// The record a preview is read for: the state of the index it is
+/// read from, by the number that is counted up whenever the index may
+/// be another, the view it is in, the name of the record, and the
+/// version of its file, which tells a record of an earlier search
+/// from one of the same name of a later one. What was read for
+/// another than the one in view is let go.
+pub type Previewing = (u64, Tab, String, String);
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -194,6 +206,15 @@ pub enum Message {
     /// started for, by its number, and what it found.
     Browsed(u64, std::result::Result<Browsed, String>),
     SelectRecord(usize),
+    /// What the preview of a record shows beside its text, read from
+    /// the index: the record it was read for, and what was read.
+    Previewed(Previewing, Shown),
+    /// The picture of the preview zoomed and panned, or fitted to
+    /// the pane again.
+    Zoom(bool),
+    /// The pictures of the results made small, each by its path, from
+    /// the index as it was at this number of `index_seen`.
+    Thumbs(u64, Vec<(work::Filed, work::Pixels)>),
     // a build
     BuildOut(String),
     BuildRecords(String),
@@ -233,6 +254,15 @@ pub struct App {
     pub session: u64,
     /// Whether a search of this session is running.
     searching: bool,
+    /// The source that each search under way was begun for, by its
+    /// session: a search of a session that was cleared is not shown,
+    /// and has refreshed the index of its directory all the same.
+    /// And the sources that were opened while it was under way and
+    /// were then other names of the file of its index: a run that
+    /// writes the index again as a new file, when it has published,
+    /// leaves such a name with the file it wrote before, which is the
+    /// index of the search no longer when the search ends.
+    searches: HashMap<u64, (PathBuf, Vec<PathBuf>)>,
     pub active_turn: Option<usize>,
     pub preview_open: bool,
     pub results: Vec<Row>,
@@ -251,6 +281,10 @@ pub struct App {
     pub origin: Origin,
     /// The devices of the engine, once the Index view asked for them.
     pub devices: Vec<work::Device>,
+    /// Why the device of the settings was let go, if it was: the
+    /// engine of this executable does not compute on it. It is said
+    /// until a device is chosen.
+    pub device_gone: Option<String>,
     pub progress: Option<Progress>,
     /// What ends the run of the index that is under way.
     pub stop: Option<work::Stop>,
@@ -266,12 +300,88 @@ pub struct App {
     /// Whether a check or a page of this target is being read.
     browsing: bool,
     pub record: Option<usize>,
+    /// The page and the record that the browser had when it was
+    /// emptied for an index that may be another, by how many records
+    /// are before the page and by the name of the record: it reads
+    /// that page again and has that record selected if it is there
+    /// still, so a search that changed nothing of the page changes
+    /// nothing of what is selected.
+    back: Option<(usize, String)>,
+    /// The record whose preview is read from the index or was, and
+    /// what was read of it; nothing of the two for a record whose
+    /// text is its preview.
+    previewing: Option<Previewing>,
+    shown: Option<Shown>,
+    /// The picture of the preview as the renderer takes it, and
+    /// whether it is zoomed and panned and not fitted to the pane.
+    picture: Option<iced::widget::image::Handle>,
+    pub zoomed: bool,
+    /// The pictures of the results that are drawn small on their
+    /// cards, by their path, those that were asked for, and the
+    /// state of the index they were read from.
+    thumbs: std::collections::HashMap<work::Filed, iced::widget::image::Handle>,
+    thumbs_asked: std::collections::HashSet<work::Filed>,
+    thumbs_of: u64,
+    /// Counted up whenever the index in view may be another: a target
+    /// opened, a search done, which refreshes the index of a
+    /// directory, a run of the Index view ended, a file checked. What
+    /// was read of the index before is of that number, and is neither
+    /// shown nor kept after it.
+    index_seen: u64,
+    /// Whether a preview is being read, and whether small pictures
+    /// are being made: one of each at a time, so that records
+    /// selected one after another quickly do not have as many
+    /// pictures made their points at once. And how many previews
+    /// were begun, for a test.
+    reading: bool,
+    making: bool,
+    pub previews_begun: u64,
     pub building: Building,
     pub copied: Option<usize>,
     pub status: Status,
     /// The tool the status is of: what ended is said in its view
     /// alone, and what is under way in every view.
     pub status_of: Tab,
+}
+
+/// The points of a picture as the renderer takes them.
+fn handle(pixels: &work::Pixels) -> iced::widget::image::Handle {
+    iced::widget::image::Handle::from_rgba(pixels.width, pixels.height, pixels.rgba.to_vec())
+}
+
+/// The pictures among the results of these turns, each by its path
+/// and the version of its file.
+fn pictures(turns: &[Turn]) -> impl Iterator<Item = work::Filed> + '_ {
+    turns
+        .iter()
+        .filter_map(|t| match &t.outcome {
+            TurnOutcome::Results(found) => Some(found),
+            _ => None,
+        })
+        .flat_map(|f| f.rows.iter().chain(f.below.iter()))
+        .filter(|r| r.kind() == Kind::Picture)
+        .filter_map(Row::filed)
+}
+
+/// Whether two sources have one index: the same file, also where one
+/// is the directory and the other the file of its index, or the two
+/// are two names of one file, written in two ways, a symbolic link or
+/// a hard link, which the system is asked. Where it cannot say, the
+/// two are taken for two.
+fn same_index(one: &Path, other: &Path) -> bool {
+    let (one, other) = (work::file_of(one), work::file_of(other));
+    one == other || same_file::is_same_file(&one, &other).unwrap_or(false)
+}
+
+/// Whether a search of this source wrote its index: one of a
+/// directory refreshes it, unless it was told not to or another
+/// writer had it. One that failed may have, and is taken to.
+fn refreshed(source: &Option<PathBuf>, found: &std::result::Result<Found, String>) -> bool {
+    source.as_deref().is_some_and(Path::is_dir)
+        && !matches!(
+            found,
+            Ok(f) if matches!(f.refresh, work::Refresh::LeftOut | work::Refresh::Busy)
+        )
 }
 
 /// `work` done on a thread of its own; its result is the message. The
@@ -326,6 +436,7 @@ impl App {
             turns: Vec::new(),
             kept: HashMap::new(),
             session: 0,
+            searches: HashMap::new(),
             searching: false,
             active_turn: None,
             preview_open: false,
@@ -337,6 +448,7 @@ impl App {
             indexing,
             origin,
             devices: Vec::new(),
+            device_gone: None,
             progress: None,
             stop: None,
             run: 0,
@@ -345,6 +457,18 @@ impl App {
             opened: 0,
             browsing: false,
             record: None,
+            back: None,
+            previewing: None,
+            shown: None,
+            picture: None,
+            zoomed: false,
+            thumbs: Default::default(),
+            thumbs_asked: Default::default(),
+            thumbs_of: 0,
+            index_seen: 0,
+            reading: false,
+            making: false,
+            previews_begun: 0,
             building: Building::default(),
             copied: None,
             status: Status::Idle,
@@ -391,6 +515,24 @@ impl App {
         if self.devices.is_empty() {
             self.devices = work::devices();
         }
+        self.fit_device();
+    }
+
+    /// The device of the settings let go where the engine of this
+    /// executable does not compute on it, as after an installation
+    /// of another variant, which keeps the settings: the engine then
+    /// chooses, as it does where none was chosen, and `device_gone`
+    /// says why. It is asked before the engine is given the device,
+    /// by a search and by a run of the index, and when the Index view
+    /// shows it; a device that the engine takes stays.
+    fn fit_device(&mut self) {
+        let Some(why) = self.settings.device.as_deref().and_then(work::unavailable) else {
+            return;
+        };
+        self.settings.device = None;
+        self.engines.forget();
+        self.device_gone = Some(why);
+        self.save();
     }
 
     /// The feed where it was, and the keys given to the composer.
@@ -470,6 +612,50 @@ impl App {
         self.excerpt_copied = false;
         self.place = None;
         self.follow = None;
+        self.prune_thumbs();
+    }
+
+    /// The small pictures that no result has any more let go, and
+    /// those that are asked for with them: a picture is kept for the
+    /// turns in view and for those that are put away for a source,
+    /// and for no longer, or the window would hold every picture it
+    /// ever drew.
+    fn prune_thumbs(&mut self) {
+        let used: std::collections::HashSet<work::Filed> = self
+            .kept
+            .values()
+            .flat_map(|s| pictures(&s.turns))
+            .chain(pictures(&self.turns))
+            .collect();
+        self.thumbs.retain(|filed, _| used.contains(filed));
+        self.thumbs_asked.retain(|filed| used.contains(filed));
+    }
+
+    /// What the browser read of the index let go, since the index is
+    /// another: it reads again now if it is in view and nothing else
+    /// is under way, and when it is opened next otherwise. What it is
+    /// still reading was begun before the index changed, and is not
+    /// shown.
+    fn browser_again(&mut self) -> Option<Task<Message>> {
+        if self.browsing {
+            self.opened += 1;
+            self.browsing = false;
+            self.status = Status::Idle;
+        }
+        let selected = self.record.and_then(|i| self.browsed.records.get(i));
+        if let Some(row) = selected {
+            self.back = Some((self.browsed.first, row.name.clone()));
+        }
+        self.browsed = Browsed::default();
+        self.record = None;
+        self.browser_wanted()
+    }
+
+    /// The browser read, if it is in view with nothing read and
+    /// nothing is under way.
+    fn browser_wanted(&mut self) -> Option<Task<Message>> {
+        (self.settings.tab == Tab::Browser && self.browsed.report.is_empty() && !self.busy())
+            .then(|| self.browse())
     }
 
     /// The turns of the source in use put away, for when it is opened
@@ -521,12 +707,14 @@ impl App {
     /// does not wait for it.
     fn close_browser(&mut self) {
         self.opened += 1;
+        self.index_seen += 1;
         if self.browsing {
             self.browsing = false;
             self.status = Status::Idle;
         }
         self.browsed = Browsed::default();
         self.record = None;
+        self.back = None;
     }
 
     /// The run of the index let go for another target. One that is
@@ -560,6 +748,14 @@ impl App {
     fn open(&mut self, path: &Path) -> Task<Message> {
         self.keep_session();
         self.settings.open(path);
+        // whether it names the file that a search under way writes
+        // is asked now: the search may put another file in the place
+        // of its index before it ends
+        for (source, shared) in self.searches.values_mut() {
+            if source != path && same_index(source, path) {
+                shared.push(path.to_path_buf());
+            }
+        }
         self.read_indexing();
         self.clear_search_session();
         self.restore_session();
@@ -589,8 +785,10 @@ impl App {
         self.status = Status::Working(format!("checking {}", file.display()));
         let opened = self.opened;
         self.browsing = true;
+        // the page it had before it was emptied, or the first
+        let first = self.back.as_ref().map_or(0, |(first, _)| *first);
         job(
-            move || work::browse(&file),
+            move || work::page(&file, first, true),
             move |done| Message::Browsed(opened, done),
         )
     }
@@ -611,7 +809,131 @@ impl App {
         if self.status != before {
             self.status_of = of.unwrap_or(self.settings.tab);
         }
-        task
+        // whatever the message did, the record in view may be another
+        // and the results may have other pictures
+        let tasks: Vec<Task<Message>> = [Some(task), self.preview(), self.small()]
+            .into_iter()
+            .flatten()
+            .collect();
+        Task::batch(tasks)
+    }
+
+    /// The number of the state of the index in view, which what is
+    /// read of it is of.
+    pub fn index_seen(&self) -> u64 {
+        self.index_seen
+    }
+
+    /// The picture of the preview, as the renderer takes it.
+    pub fn picture(&self) -> Option<&iced::widget::image::Handle> {
+        self.picture.as_ref()
+    }
+
+    /// The picture of a result made small, by its path.
+    pub fn thumb(&self, row: &Row) -> Option<&iced::widget::image::Handle> {
+        self.thumbs.get(&row.filed()?)
+    }
+
+    /// How many small pictures the window holds, for a test.
+    pub fn thumbs_held(&self) -> usize {
+        self.thumbs.len()
+    }
+
+    /// The paths of the pictures that are being made small, for a
+    /// test that does the work of the task itself.
+    pub fn thumbs_asked(&self) -> Vec<work::Filed> {
+        let mut asked: Vec<work::Filed> = self.thumbs_asked.iter().cloned().collect();
+        asked.sort();
+        asked
+    }
+
+    /// The pictures of the results in view that no card has yet,
+    /// made small on a thread of their own.
+    fn small(&mut self) -> Option<Task<Message>> {
+        if self.thumbs_of != self.index_seen {
+            // a picture of a version that is known stays that of its
+            // version, whatever the index has now; one of no version
+            // may be another
+            self.thumbs.retain(|(_, version), _| !version.is_empty());
+            self.thumbs_asked.clear();
+            self.thumbs_of = self.index_seen;
+        }
+        let mut wanted: Vec<work::Filed> = pictures(&self.turns)
+            .filter(|p| !self.thumbs.contains_key(p) && !self.thumbs_asked.contains(p))
+            .collect();
+        wanted.sort();
+        wanted.dedup();
+        if wanted.is_empty() || self.making {
+            return None;
+        }
+        let file = work::file_of(self.target()?);
+        self.thumbs_asked.extend(wanted.iter().cloned());
+        self.making = true;
+        let seen = self.index_seen;
+        Some(job(
+            move || Ok(work::thumbs(&file, &wanted)),
+            move |made| Message::Thumbs(seen, made.unwrap_or_default()),
+        ))
+    }
+
+    /// The record whose preview is in view: that of the search, or
+    /// that of the browser.
+    pub fn previewed_row(&self) -> Option<&Row> {
+        match self.settings.tab {
+            Tab::Search if self.preview_open => self.selected_row(),
+            Tab::Browser => self.record.and_then(|i| self.browsed.records.get(i)),
+            _ => None,
+        }
+    }
+
+    /// The record whose preview is read from the index, for a test
+    /// that does the work of the task itself.
+    pub fn previewing(&self) -> Option<&Previewing> {
+        self.previewing.as_ref()
+    }
+
+    /// What was read for the preview of the record in view; nothing
+    /// while it is read and for a record whose text is its preview.
+    pub fn shown(&self) -> Option<&Shown> {
+        self.shown.as_ref()
+    }
+
+    /// The preview of the record in view read from the index, on a
+    /// thread of its own, if it is another record than the one that
+    /// was read: a picture, the cells of a sheet or the rows of a
+    /// table, of which the record has the place alone.
+    fn preview(&mut self) -> Option<Task<Message>> {
+        let wanted = self
+            .previewed_row()
+            .filter(|r| matches!(r.kind(), Kind::Picture | Kind::Cells | Kind::Table))
+            .map(|r| {
+                (
+                    self.index_seen,
+                    self.settings.tab,
+                    r.name.clone(),
+                    r.version.clone(),
+                )
+            });
+        if wanted != self.previewing {
+            self.previewing = wanted;
+            self.shown = None;
+            self.picture = None;
+            self.zoomed = false;
+        }
+        // one is read at a time: the record in view when that one
+        // ends is read then, and those between the two never are
+        if self.reading || self.shown.is_some() {
+            return None;
+        }
+        let key = self.previewing.clone()?;
+        let file = work::file_of(self.target()?);
+        let row = self.previewed_row()?.clone();
+        self.reading = true;
+        self.previews_begun += 1;
+        Some(job(
+            move || Ok(work::shown(&file, &row)),
+            move |read| Message::Previewed(key, read.unwrap_or_else(Shown::Missing)),
+        ))
     }
 
     fn step(&mut self, message: Message) -> Task<Message> {
@@ -696,6 +1018,7 @@ impl App {
                 let was_active = self.target() == Some(path.as_path());
                 self.settings.remove(&path);
                 self.kept.remove(&path);
+                self.prune_thumbs();
                 if was_active {
                     self.clear_search_session();
                     self.close_run();
@@ -756,13 +1079,24 @@ impl App {
                     self.status = Status::Idle;
                     return to_top;
                 }
+                // of a directory alone: the file of an index is
+                // searched with its vectors, and no device is asked
+                let fitted = target.is_dir() && self.settings.device.is_some();
+                if fitted {
+                    self.fit_device();
+                }
                 self.status = Status::Working("searching".into());
-                self.turns.push(Turn::of(&asked, TurnOutcome::Searching));
+                let mut turn = Turn::of(&asked, TurnOutcome::Searching);
+                if fitted && self.settings.device.is_none() {
+                    turn.note = self.device_gone.clone();
+                }
+                self.turns.push(turn);
                 self.follow = top;
                 let engines = self.engines.clone();
                 let device = self.settings.device.clone();
                 let session = self.session;
                 self.searching = true;
+                self.searches.insert(session, (target.clone(), Vec::new()));
                 return Task::batch([
                     to_top,
                     job(
@@ -777,11 +1111,31 @@ impl App {
                 ]);
             }
             // of a target that was closed or a session that was
-            // cleared since
-            Message::Found(session, _) if session != self.session => {}
-            Message::Found(_, found) => {
+            // cleared since: what it found is not shown. If the index
+            // of its source is that of the one in use, which a
+            // directory and the file of its index both are sources
+            // of, it was refreshed all the same, and what was read of
+            // it is of before then
+            Message::Found(session, found) if session != self.session => {
+                let (source, shared) = self.searches.remove(&session).unzip();
+                let same = match (source.as_deref(), self.target()) {
+                    (Some(of), Some(open)) => {
+                        same_index(of, open) || shared.is_some_and(|s| s.iter().any(|p| p == open))
+                    }
+                    _ => false,
+                };
+                if same && refreshed(&source, &found) {
+                    self.index_seen += 1;
+                    return self.browser_again().unwrap_or_else(Task::none);
+                }
+            }
+            Message::Found(session, found) => {
+                let source = self.searches.remove(&session).map(|(source, _)| source);
+                let source = source.or_else(|| self.target().map(Path::to_path_buf));
+                self.index_seen += 1;
                 self.searching = false;
                 let follow = self.follow.take();
+                let refreshed = refreshed(&source, &found);
                 match found {
                     Ok(found) => {
                         self.status = Status::Done(match found.rows.len() {
@@ -818,11 +1172,21 @@ impl App {
                         self.preview_open = false;
                     }
                 }
+                // the browser reads the index again: now if it is in
+                // view, and when it is opened next otherwise
+                let mut tasks = Vec::new();
+                tasks.extend(match refreshed {
+                    true => self.browser_again(),
+                    // or it was emptied while this search was under
+                    // way, by one of a session before
+                    false => self.browser_wanted(),
+                });
                 // the feed at the top of the turn that ended, which
                 // is higher now than it was while it was searched
                 if let Some(y) = follow {
-                    return operation::scroll_to(FEED, AbsoluteOffset { x: 0.0, y });
+                    tasks.push(operation::scroll_to(FEED, AbsoluteOffset { x: 0.0, y }));
                 }
+                return Task::batch(tasks);
             }
             Message::ShowBelow(turn_idx) => {
                 if let Some(turn) = self.turns.get_mut(turn_idx) {
@@ -892,6 +1256,7 @@ impl App {
             Message::Groups(on) => self.indexing.groups = on,
             Message::Integers(on) => self.indexing.integers = on,
             Message::Device(device) => {
+                self.device_gone = None;
                 if self.settings.device != device.name {
                     self.settings.device = device.name;
                     // the model that is loaded is on the device of
@@ -910,6 +1275,7 @@ impl App {
                 if self.busy() {
                     return Task::none();
                 }
+                self.fit_device();
                 self.status = Status::Working(format!("indexing {}", dir.display()));
                 self.progress = None;
                 self.summary = None;
@@ -945,6 +1311,7 @@ impl App {
             Message::Progress(run, _) | Message::Indexed(run, _) if run != self.run => {}
             Message::Progress(_, p) => self.progress = Some(p),
             Message::Indexed(_, done) => {
+                self.index_seen += 1;
                 self.progress = None;
                 self.stop = None;
                 match done {
@@ -1001,7 +1368,9 @@ impl App {
             // those of the one that is open
             Message::Browsed(opened, _) if opened != self.opened => {}
             Message::Browsed(_, done) => {
+                self.index_seen += 1;
                 self.browsing = false;
+                let back = self.back.take();
                 match done {
                     Ok(mut b) => {
                         // a page that was read without a check keeps the
@@ -1016,7 +1385,9 @@ impl App {
                         if b.report.is_empty() {
                             b.report = std::mem::take(&mut self.browsed.report);
                         }
-                        self.record = (!b.records.is_empty()).then_some(0);
+                        self.record = back
+                            .and_then(|(_, name)| b.records.iter().position(|r| r.name == name))
+                            .or((!b.records.is_empty()).then_some(0));
                         self.browsed = b;
                     }
                     Err(e) => {
@@ -1028,6 +1399,32 @@ impl App {
             }
             Message::SelectRecord(i) => {
                 self.record = (i < self.browsed.records.len()).then_some(i);
+            }
+            // what was read for a record that is not in view any more
+            // is let go
+            Message::Previewed(of, shown) => {
+                self.reading = false;
+                if Some(&of) == self.previewing.as_ref() {
+                    self.picture = match &shown {
+                        Shown::Picture(p) => Some(handle(p)),
+                        _ => None,
+                    };
+                    self.shown = Some(shown);
+                }
+            }
+            Message::Zoom(zoomed) => self.zoomed = zoomed,
+            // the pictures of a target that is not open any more are
+            // let go
+            Message::Thumbs(seen, made) => {
+                self.making = false;
+                if seen == self.index_seen {
+                    for (filed, pixels) in made {
+                        self.thumbs.insert(filed, handle(&pixels));
+                    }
+                    // one whose result was cleared while it was made
+                    // is of no card
+                    self.prune_thumbs();
+                }
             }
             Message::BuildOut(text) => self.building.out = text,
             Message::BuildRecords(text) => self.building.records = text,

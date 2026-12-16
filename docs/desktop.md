@@ -73,11 +73,24 @@ directory that the window indexed last, as its index has them once
 the run ended: what is written into the inputs while a run goes, or
 for a run that is stopped before it publishes, is of no index and
 is not kept. `device` is the name of the device that was chosen in
-Index. The inputs of the Index view of a
+Index. An installation of another variant keeps it, and the engine
+of that variant can be without the device: one for the processor has
+no `Vulkan0`. Before a search of a directory and before a run of the
+index, and when Index is shown, a device that the engine of the
+executable does not take is let go and the file written without it:
+the engine chooses, as where none was chosen, and a line says which
+device is gone and which the program has, under the question of that
+search and in Index until a device is chosen. A device that the
+engine takes stays. The inputs of the Index view of a
 directory that has no index yet begin with `model`, while its file
 is there, and otherwise with `last`; a line above them says which of
 the two it is and why. A directory that has an index shows what the
-index has. That the model of the installer comes before the one used
+index has. The projector of a model of images, which the command
+gave the index, has no input: a run of the view names it again for
+the model it is of, so the pictures of the index stay, and where its
+file is gone the run fails and writes nothing. A run with another
+model names none, and the sentences of the run say how many
+pictures were left out and why. That the model of the installer comes before the one used
 last waits for review.
 
 ## The views
@@ -96,7 +109,11 @@ there is shown as chips beside the button while the row is closed,
 with one `Clear`, and the button is named for what is set. Each
 submitted query appends a turn to the feed: the prompt bubble with
 what was set for it, and clickable result cards with rank, score, the
-file, its lines or its page and its language, and a text snippet.
+file, its place and its language, and a text snippet. The place is
+what the library says of the record (`index::source` of aildb): the
+lines of a text, the page of a PDF file, the sheet and the cells of
+a workbook, the heading and the blocks or the rows of a table of a
+document of Word, the width and the height of a picture.
 Under the last turn a line names the model and says how a score is
 read: a similarity, which compares the results of one model and one
 collection, and no probability; for the cosine, 1 is the most in
@@ -114,7 +131,86 @@ were not read says which. Clicking a card opens the preview panel at
 the right, with the file, the score, the lines and the text: the
 lines of prose that a file wrapped are joined, a line of 48
 characters or more going on in the next, and code is not wrapped but
-scrolled. `Copy` there copies the text under its file and its lines
+scrolled. Which preview a record has is chosen by that place
+(`Row::kind`): its text for a text and a page, a picture, the cells
+of a sheet, a passage of a document, whose paragraphs are wrapped
+and not joined, or the rows of a table. A picture, the cells and
+the rows are not in the record, which has their place alone: they
+are read from the copy of the file that the index keeps
+(`work::shown`, by `index::original` of aildb), on a thread of
+their own, so an index that was moved from its directory shows them
+still. A line says that the preview is being read, and what was
+read for a record that is not in view any more is let go. What is
+read is of a state of the index, a number that the window counts up
+when a target is opened, a search is done, which refreshes the index
+of a directory, a run of the Index view ends or a file is checked:
+the preview and the small pictures that the window has are let go
+then and read again, and what was read of a state before comes to
+nothing, so a file that was written again is not shown as it was.
+A record has the version of its file, the SHA-256 that the manifest
+of the index said of it when the record was read, and its preview
+and its small picture are read from a copy of that version alone:
+a result of an earlier search, selected after its file was written
+again and searched, has a line that says so over its excerpt as it
+was found, which is what `Copy` takes, and not the cells of now
+beside it; a small picture that was made stays that of its version,
+and is held while a result has it, in the turns in view or in those
+put away for a source: a session that is cleared and a source that
+is removed let go of theirs, and one that is made after its result
+went is not kept.
+A search that refreshed the index of a directory has the browser
+let go of the page and the record it had read, which are of the
+index of before: it reads the index again at once if it is in view
+when the search ends, and when it is opened next otherwise.
+It reads the page it had and has the record that was selected
+selected again, by its name, if the page has it still: a search that
+changed nothing of the page changes nothing of what is selected.
+A search whose session was cleared by `New search` while it was
+under way shows nothing of what it found and has refreshed the index
+all the same: when it ends, the window does the same for the browser
+if the index of the source of the search is that of the one in use,
+as it is where one is a directory and the other the file of its
+index or another name of that file, a symbolic link or a hard link
+(the crate `same-file` asks the system whether two paths are one
+file: it is asked when the search ends and when a source is opened
+while the search is under way, since a run that takes records out
+of the file and then writes the index again as a new file leaves a
+hard link with the file it wrote before), lets go of a page that
+is being read then and reads it again, and leaves the turns and the
+status of the new session as they are; a search of another source
+changes nothing of the browser.
+One preview is read at a time, and one set of small pictures made:
+of records that are selected one after another while one is read,
+the one in view when it ends is read then and those between never,
+so that no more than two pictures are made their points at once. Where the
+index keeps no copy, as one made with the store off, or the copy
+cannot be read, a line says why, over the text and the place that
+the record has in any case. A picture is drawn in the pane, fitted
+to it with its proportions and never larger than it is; `Zoom`
+makes it one that the wheel zooms, up to sixteen times, and the
+pointer pans, and `Fit` the fitted one again, as another record
+does, in the search and in the browser alike. Its points are made on the thread that reads it, by the crate
+`image` with the readers of PNG and of JPEG alone, a side of more
+than 2048 points made smaller, and a picture that would take more
+than 512 MiB to make is not drawn, with a line that says so. The
+card of a result that is a picture has it small at its left, 96
+points a side at the most, made the same way once the results are
+there. The rows of a sheet are drawn as a grid under the name of the
+sheet and its cells: the letters of the columns and the first row
+of the sheet, the headings, stay in view while the rows under them
+are scrolled, and go sideways with them; each row has its number at
+its left, the rows of the record are marked, a cell is 150 points
+wide and its text is cut at that, and a line says so where the
+sheet has more rows or columns than are shown. Until the cells are
+read, and where they cannot be, the pane has the text of the
+record. A passage of a document of Word is drawn under the heading
+of its section, in larger letters, which is written once also where
+the text of the record begins with it, and each of its paragraphs
+is wrapped at the width of the pane. The rows of a table of a
+document are drawn by the same grid, in the order of the document,
+under the heading and the number of the table, with the first row
+of the table as the headings and no letters over the columns.
+`Copy` there copies the text under its file and its lines
 or page, and `Open file` opens the file with the program of the
 system, which is not told the line. Re-submitting with an empty
 composer after changing options re-runs the previous query. A
@@ -224,16 +320,64 @@ whose cause is not known.
 `tests/settings.rs` tests `gui.json` and which model a new index is
 offered, and `tests/command.rs` starts the executable with an
 argument. `tests/work.rs` has what the window says of a record, of a
-run and of a number, and the joined lines of a preview.
-`tests/evidence.rs` has the questions that come back with their
+run and of a number, the joined lines of a preview, the place and
+the kind of preview of a record of each format, and which
+devices an engine takes and why it has not another.
+`tests/preview.rs` has what a preview reads from the index, with a
+workbook, a document of Word and a picture that `tests/common`
+writes: the headings, the rows of a record and the five before
+and the twenty after them of a sheet of 61 rows, the rows of a table, the
+bytes of a picture, the same from an index that was moved and whose
+directory is gone, a passage under its heading, a picture made small with its proportions, the
+small pictures of a target that was closed let go, a picture zoomed
+and fitted again by another record, the line of an index that keeps
+no file, and a
+window that is given what was read for a record after another was
+selected or the preview was closed, in the search and in the
+browser. It has a run of the Index view with the inputs as the index gave
+them, after which the picture is found and drawn as before, a run
+with another model, which says the picture that was left out, and
+one whose projector is gone, which leaves the file as it was.
+It has a picture written again between two searches of the same
+question, of the same size and of another, with what was read
+before given to the window last, and four records selected while
+the first is read, of which the first and the last alone are.
+It has two searches of a workbook with a quantity written again
+between them, after which the result of the first has its excerpt
+and the line and that of the second its grid, and a picture
+written again and searched while the browser has it selected, after
+which the browser reads again by itself and has the new size in
+its record and in its picture.
+`tests/window_preview.rs` draws them with the simulator: a picture
+of 2600 by 1300 points, which a line says is being read, then made
+2048 by 1024 and fitted, zoomed by its button and fitted again; a
+sheet of 60 columns and 81 rows, of which forty columns are shown
+with the line that says so; a passage that is drawn after what was
+read for the table before it came late; the table; the picture and
+the cells from an index that was moved and whose directory is gone,
+in the browser; and the line of an index that keeps no file. `make
+shots` writes each as a PNG file. A view is drawn twice there: the
+renderer gives a picture of 2 MiB of points or more to a thread of
+its own and draws it in the frame after, which a window is told to
+draw. `tests/evidence.rs` has the questions that come back with their
 source, a least score and what is below it, a refresh that another
 writer leaves no room for, a directory without an index, the status
-of each tool and the feed that follows a new turn from its end alone.
+of each tool, the feed that follows a new turn from its end alone,
+and a device of the settings that the engine has not, before a
+search with Index never shown and before a run, beside one that it
+takes and that stays; these two are of a build with `llama`, whose
+engine lists its devices, and a build without it has in their place
+that the device stays where nothing is listed
+(`cargo test --no-default-features --features fake-embedder`, which
+`make test` does not run).
 All but the two of `gui.json` and of the command use the engine of
 the tests.
 
 On 2026-12-15 `make test` and `make shots` passed on Linux (x86-64),
-and the views that `make shots` wrote were looked at. The native
+and the views that `make shots` wrote were looked at, those of the
+previews among them. No preview was looked at in a window on a
+screen: the wheel and the pointer on a zoomed picture, and the two
+scroll bars of a grid, were moved by nobody. The native
 dialogs of the system were not opened by a test, `Open file` started
 no program in one, and nothing was run on Windows or macOS.
 

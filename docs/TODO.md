@@ -11,35 +11,34 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   to the fetch of Qwen3-Embedding from its address and a first
   index with it: `tests/` fetch from a server of their own.
 
+- [ ] The variant of Vulkan on a card of less than 4 GiB, as the
+  GeForce MX110 of the report of 2026-12-15, with what
+  `aildb devices` and the run of a model print kept: the limit of
+  the installer stands on that report and has no figure of it
+  ([install.md](install.md)). And whether nomic-embed-text, a file
+  of 84106624 bytes, runs on such a card.
+
 ## File previews for v0.2.0
 
 Show what matched a search in the format of the source. Use the same
 preview in Search and Browser so a record can be inspected in either
 view without opening another program.
 
-- [ ] Choose the preview by the kind of content and its location in
-  the record. Ask the aildb library for the attachment or structured
-  cells of the selected result. This depends on the image and document
-  support planned for aildb v0.4.0. Keep the existing previews for
-  prose, code and PDF passages.
-- [ ] Show a thumbnail for a PNG or JPEG result and the image in the
-  preview panel. Try the image widget of iced, fitting the picture
-  to the panel without changing its proportions. Allow zooming,
-  panning and a return to the fitted view.
-- [ ] Draw the matching rows of an Excel workbook (`.xlsx`) as a
-  scrollable grid. Show the sheet name and cell range, keep column
-  headings visible and highlight the range that produced the result.
-- [ ] Show a Word passage (`.docx`) under its section heading. Reuse
-  the grid for a table, keeping the rows and columns in document
-  order and marking the matching rows.
-- [ ] Load previews off the UI thread and discard late results when
-  the selection changes. If the original was not stored or cannot
-  be read, show the available text and location and explain why
-  the preview is unavailable.
-- [ ] Exercise both views with `iced_test` and include them in
-  `make shots`. Check a wide table, a large image, a missing attachment
-  and a switch between results. Verify that stored previews still
-  work after moving the index away from the source files.
+- [ ] Name the engine by the tag `v0.4.0` once it is given: it is
+  named by the revision `341a76c` of the branch `version-0.4.0`.
+- [ ] Choose the projector of a model of images in the window: a run
+  there keeps the projector that the index was made with by the
+  command, for the model it is of, and has no input for one, so a
+  new index, or one of another model, has no picture.
+- [ ] A cell of a grid that says more than its width shows: the
+  whole of it, as by a wider column or a tip.
+- [ ] Look at the previews in a window on a screen: the wheel and
+  the pointer on a zoomed picture, the two scroll bars of a grid, a
+  picture of a camera of JPEG.
+
+- [ ] Release 0.2.0, which is the owner's: the engine named by the
+  tag `v0.4.0`, the merge, the tag `v0.2.0` and the installers of
+  the workflow, tried by hand as `docs/desktop.md` says.
 
 ## File previews after v0.2.0
 

@@ -10,6 +10,7 @@ use aildb::embed;
 use aildb::error::Error;
 use aildb::format::Measure;
 use aildb::format::record::{RecordRef, ValueRef};
+use aildb::index::source::{self, Place, Source};
 use aildb::index::{self, Progress, Texts};
 use aildb::search::filter::Filter;
 use aildb::search::{Query, at_least, search};
@@ -59,6 +60,30 @@ pub struct Row {
     pub name: String,
     pub fields: Vec<(String, String)>,
     pub text: Option<String>,
+    /// The file the record is of and its place in it, for a record
+    /// of the index of a directory, as the library says it.
+    pub source: Option<Source>,
+    /// The file of the record as the index had it when the record was
+    /// read: the SHA-256 of its bytes that the manifest says, empty
+    /// where it says none. A preview is read for the record only from
+    /// a copy of that file, and not from one that was written since.
+    pub version: String,
+}
+
+/// What the preview of a record is drawn as: the text of a chunk as
+/// it always was, or what the format of its file asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The text of the record: prose, code, or a page of a PDF file.
+    Text,
+    /// A picture of PNG or of JPEG.
+    Picture,
+    /// Rows of a sheet of a workbook.
+    Cells,
+    /// Paragraphs of a document of Word under their heading.
+    Passage,
+    /// Rows of a table of a document of Word.
+    Table,
 }
 
 /// The characters of a line from which it is taken for one that was
@@ -76,8 +101,7 @@ impl Row {
     /// The file of a record of the index of a directory, as its
     /// directory names it.
     pub fn path(&self) -> Option<&str> {
-        self.field("start").and(self.field("end"))?;
-        self.field("path")
+        self.source.as_ref().map(|s| s.path.as_str())
     }
 
     /// What a reader takes the record for: the file of a record of
@@ -87,17 +111,73 @@ impl Row {
     }
 
     /// Where in its file a record of the index of a directory is:
-    /// its lines, or for a PDF file its page.
+    /// its lines, its page, the cells of its sheet, its blocks or
+    /// the rows of its table under their heading, or the size of a
+    /// picture.
     pub fn place(&self) -> Option<String> {
-        self.path()?;
-        let (start, end) = (self.field("start")?, self.field("end")?);
-        Some(
-            match (self.field("language") == Some("pdf"), start == end) {
-                (true, _) => format!("page {start}"),
-                (false, true) => format!("line {start}"),
-                (false, false) => format!("lines {start}\u{2013}{end}"),
-            },
-        )
+        let range = |what: &str, first: u64, last: u64| match first == last {
+            true => format!("{what} {first}"),
+            false => format!("{what}s {first}\u{2013}{last}"),
+        };
+        Some(match &self.source.as_ref()?.place {
+            Place::Lines { start, end } => range("line", *start, *end),
+            Place::Page(page) => format!("page {page}"),
+            Place::Cells { sheet, cells, .. } => format!("{sheet}, {cells}"),
+            Place::Blocks {
+                blocks,
+                heading,
+                table,
+            } => {
+                let at = match table {
+                    Some((number, first, last)) => {
+                        format!("{} of table {number}", range("row", *first, *last))
+                    }
+                    None => range("block", blocks.0, blocks.1),
+                };
+                match heading.is_empty() {
+                    true => at,
+                    false => format!("{heading}, {at}"),
+                }
+            }
+            Place::Picture { width, height } => format!("{width} \u{d7} {height}"),
+        })
+    }
+
+    /// A passage of a document of Word as the preview draws it: the
+    /// heading it is under, empty for none, and its paragraphs, a
+    /// line each, without the heading where the text of the record
+    /// begins with it.
+    pub fn passage(&self) -> Option<(&str, String)> {
+        let Place::Blocks {
+            heading,
+            table: None,
+            ..
+        } = &self.source.as_ref()?.place
+        else {
+            return None;
+        };
+        let text = self.text.as_deref()?;
+        let body = match text.split_once('\n') {
+            Some((first, rest)) if !heading.is_empty() && first.trim() == heading.trim() => rest,
+            _ => text,
+        };
+        Some((heading.as_str(), body.trim_end().to_string()))
+    }
+
+    /// The file of the record and its version, for a record of one.
+    pub fn filed(&self) -> Option<Filed> {
+        Some((self.path()?.to_string(), self.version.clone()))
+    }
+
+    /// What the preview of the record is drawn as.
+    pub fn kind(&self) -> Kind {
+        match self.source.as_ref().map(|s| &s.place) {
+            Some(Place::Picture { .. }) => Kind::Picture,
+            Some(Place::Cells { .. }) => Kind::Cells,
+            Some(Place::Blocks { table: Some(_), .. }) => Kind::Table,
+            Some(Place::Blocks { table: None, .. }) => Kind::Passage,
+            Some(Place::Lines { .. } | Place::Page(_)) | None => Kind::Text,
+        }
     }
 
     /// What is written under the title, in the order of reading and
@@ -109,7 +189,21 @@ impl Row {
             Some(place) => {
                 let mut tags = vec![place];
                 tags.extend(self.field("language").map(str::to_string));
-                let known = ["path", "start", "end", "language"];
+                // what the place says already
+                let known = [
+                    "path",
+                    "start",
+                    "end",
+                    "language",
+                    "sheet",
+                    "cells",
+                    "heading",
+                    "table",
+                    "first_row",
+                    "last_row",
+                    "width",
+                    "height",
+                ];
                 tags.extend(
                     self.fields
                         .iter()
@@ -151,6 +245,11 @@ impl Row {
     /// with no line of it wrapped.
     pub fn shown(&self) -> Option<(String, bool)> {
         let text = self.text.as_deref()?;
+        // a paragraph of a document of Word is a line, which the
+        // preview wraps and joins to no other
+        if self.kind() == Kind::Passage {
+            return Some((text.to_string(), true));
+        }
         let prose = matches!(self.field("language"), Some("markdown" | "text" | "pdf"))
             && self.path().is_some();
         if !prose {
@@ -194,6 +293,263 @@ impl Row {
         }
         Some((out, true))
     }
+}
+
+/// Rows and columns of cells as the preview draws them: rows of a
+/// sheet of a workbook or of a table of a document of Word, those of
+/// the record and the ones about them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grid {
+    /// What is written over the grid: the sheet and its cells, or
+    /// the table and its rows.
+    pub title: String,
+    /// The names of the columns, `A`, `B`, as Excel writes them;
+    /// none for a table of a document.
+    pub columns: Vec<String>,
+    /// The headings of the columns, the first row of the sheet or of
+    /// the table, which stay in view; nothing where the rows shown
+    /// begin with that row.
+    pub head: Option<(u64, Vec<String>)>,
+    /// The rows that are shown, each with its number, from 1.
+    pub rows: Vec<(u64, Vec<String>)>,
+    /// The first and the last row of the record, which are marked.
+    pub marked: (u64, u64),
+    /// Whether the sheet or the table has rows or columns that are
+    /// not shown.
+    pub cut: bool,
+}
+
+/// The rows about those of a record that a grid shows, before and
+/// after them, and the most columns it has.
+pub const ABOUT: u64 = 20;
+/// The rows of a grid before those of the record: few, so that the
+/// rows of the record are in view when the grid is drawn.
+pub const BEFORE: u64 = 5;
+pub const COLUMNS: usize = 40;
+
+/// What the preview of a record shows beside its text, which is read
+/// from the file that the index keeps of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// Nothing: the text of the record is its preview.
+    Text,
+    /// A picture: its points, made from the bytes of its file.
+    Picture(Pixels),
+    /// The cells of a sheet or of a table.
+    Grid(Grid),
+    /// Nothing, and why: a line for the reader, who has the text and
+    /// the place of the record still.
+    Missing(String),
+}
+
+/// The points of a picture, four bytes each, red, green, blue and
+/// how opaque it is, row after row from the top.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Arc<Vec<u8>>,
+}
+
+impl std::fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Pixels({} by {})", self.width, self.height)
+    }
+}
+
+/// The most points a side of a picture has in the preview and on a
+/// card: a larger one is made smaller, with its proportions.
+pub const SIDE: u32 = 2048;
+pub const THUMB: u32 = 96;
+
+/// The most bytes that are taken to make the points of a picture: one
+/// of more is not drawn, and the preview says so.
+const DECODED: u64 = 512 << 20;
+
+/// The points of the picture that these bytes are, of PNG or of
+/// JPEG, with no side of more than `side` points.
+pub fn pixels(bytes: &[u8], side: u32) -> Result<Pixels, String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(DECODED);
+    reader.limits(limits);
+    let picture = reader.decode().map_err(|e| e.to_string())?;
+    let picture = match picture.width() > side || picture.height() > side {
+        true => picture.resize(side, side, image::imageops::FilterType::Triangle),
+        false => picture,
+    };
+    let rgba = picture.into_rgba8();
+    Ok(Pixels {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: Arc::new(rgba.into_raw()),
+    })
+}
+
+/// A file as a record was read of it: its path and its version, the
+/// SHA-256 that the manifest said of it then.
+pub type Filed = (String, String);
+
+/// These pictures made small for a card, from the copies that the
+/// index of `file` keeps; one that the index keeps no copy of, or a
+/// copy of another version than the one asked for, or that cannot be
+/// drawn, is left out.
+pub fn thumbs(file: &Path, wanted: &[Filed]) -> Vec<(Filed, Pixels)> {
+    let Ok(index) = Index::open(file) else {
+        return Vec::new();
+    };
+    let files = Files::of(&index);
+    wanted
+        .iter()
+        .filter(|(path, version)| files.version(path) == version)
+        .filter_map(|filed| match index::original(&index, &filed.0) {
+            Ok(index::Original::Kept(bytes)) => {
+                pixels(bytes, THUMB).ok().map(|p| (filed.clone(), p))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A grid of these rows, each with its number and its cells from the
+/// first column on: the first of them is the headings, the rows
+/// `marked`, `BEFORE` before them and `ABOUT` after them are shown.
+fn grid(
+    title: String,
+    columns: Vec<String>,
+    all: Vec<(u64, Vec<String>)>,
+    marked: (u64, u64),
+) -> Grid {
+    let wide = all.iter().map(|(_, cells)| cells.len()).max().unwrap_or(0);
+    let shown = |cells: &[String]| -> Vec<String> {
+        let mut cells: Vec<String> = cells.iter().take(COLUMNS).cloned().collect();
+        cells.resize(wide.min(COLUMNS), String::new());
+        cells
+    };
+    let (from, to) = (
+        marked.0.saturating_sub(BEFORE),
+        marked.1.saturating_add(ABOUT),
+    );
+    let first = all.first().map(|(n, _)| *n);
+    let rows: Vec<(u64, Vec<String>)> = all
+        .iter()
+        .filter(|(n, _)| (from..=to).contains(n) && Some(*n) != first)
+        .map(|(n, cells)| (*n, shown(cells)))
+        .collect();
+    let head = all.first().map(|(n, cells)| (*n, shown(cells)));
+    // the headings are a row of their own over the others
+    let cut = wide > COLUMNS || rows.len() + usize::from(head.is_some()) < all.len();
+    Grid {
+        title,
+        columns: columns.into_iter().take(COLUMNS).collect(),
+        head,
+        rows,
+        marked,
+        cut,
+    }
+}
+
+/// What a preview says of a record whose file the index has another
+/// copy of than the one the record was read from.
+pub const WRITTEN_SINCE: &str = "The file was written again since this record was found, and the \
+     index keeps its copy of now alone: what is here is the record as it was found.";
+
+/// What the preview of `row` shows beside its text, from the index
+/// of the file `file`: the picture, the cells of its sheet or the
+/// rows of its table, as the bytes that the index keeps of its file
+/// have them, so that an index that was moved from its directory
+/// shows them still.
+pub fn shown(file: &Path, row: &Row) -> Shown {
+    let Some(source) = &row.source else {
+        return Shown::Text;
+    };
+    if matches!(row.kind(), Kind::Text | Kind::Passage) {
+        return Shown::Text;
+    }
+    let read = || -> Result<Shown, Error> {
+        let index = Index::open(file)?;
+        if Files::of(&index).version(&source.path) != row.version {
+            return Ok(Shown::Missing(WRITTEN_SINCE.to_string()));
+        }
+        let bytes = match index::original(&index, &source.path)? {
+            index::Original::Kept(bytes) => bytes,
+            index::Original::NotKept(why) => {
+                return Ok(Shown::Missing(format!(
+                    "The index keeps no copy of this file: {why}."
+                )));
+            }
+        };
+        Ok(match &source.place {
+            Place::Picture { .. } => match pixels(bytes, SIDE) {
+                Ok(pixels) => Shown::Picture(pixels),
+                Err(e) => Shown::Missing(format!("The picture cannot be drawn: {e}.")),
+            },
+            Place::Cells { sheet, cells, rows } => {
+                let found = index::xlsx::sheets(bytes)
+                    .and_then(|all| all.into_iter().find(|s| &s.name == sheet));
+                let Some(found) = found else {
+                    return Ok(Shown::Missing(format!(
+                        "The copy of this file in the index has no sheet {sheet:?} that can be read."
+                    )));
+                };
+                // one column more than is shown says that there are
+                // more: a cell far to the right makes no row that long
+                let (first, last) = found.columns().unwrap_or((0, 0));
+                let last = last.min(first.saturating_add(COLUMNS as u32));
+                let columns = (first..=last).map(index::xlsx::column_name).collect();
+                let all = found
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        let mut line = vec![String::new(); (last - first + 1) as usize];
+                        for (column, said) in &r.cells {
+                            if let Some(cell) = line.get_mut(column.saturating_sub(first) as usize)
+                                && *column >= first
+                            {
+                                *cell = said.clone();
+                            }
+                        }
+                        (u64::from(r.number), line)
+                    })
+                    .collect();
+                Shown::Grid(grid(format!("{sheet}, {cells}"), columns, all, *rows))
+            }
+            Place::Blocks {
+                table: Some((number, first, last)),
+                heading,
+                ..
+            } => {
+                let found = index::docx::blocks(bytes).and_then(|blocks| {
+                    blocks
+                        .into_iter()
+                        .filter_map(|b| match b {
+                            index::docx::Block::Table(rows) => Some(rows),
+                            _ => None,
+                        })
+                        .nth((*number as usize).checked_sub(1)?)
+                });
+                let Some(found) = found else {
+                    return Ok(Shown::Missing(format!(
+                        "The copy of this file in the index has no table {number} that can be read."
+                    )));
+                };
+                let all = found
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, cells)| (i as u64 + 1, cells))
+                    .collect();
+                let title = match heading.is_empty() {
+                    true => format!("Table {number}"),
+                    false => format!("{heading}, table {number}"),
+                };
+                Shown::Grid(grid(title, Vec::new(), all, (*first, *last)))
+            }
+            _ => Shown::Text,
+        })
+    };
+    read().unwrap_or_else(|e| Shown::Missing(format!("The preview could not be read: {e}.")))
 }
 
 /// What a search is asked for, as the window has it in its inputs.
@@ -349,7 +705,45 @@ pub fn pages(numbers: &[u64]) -> String {
     }
 }
 
-fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32) -> Row {
+/// The files of the index of a directory, each with the SHA-256 that
+/// its manifest says of it; nothing for an index that is of no
+/// directory, whose records are of no file.
+struct Files(Option<std::collections::BTreeMap<String, String>>);
+
+impl Files {
+    fn of(index: &Index) -> Files {
+        let sections = &index.root().sections;
+        Files(
+            index::of_directory(sections)
+                .then(|| index::state(sections, Path::new("")).ok())
+                .flatten()
+                .map(|(_, manifest)| {
+                    manifest
+                        .files
+                        .into_iter()
+                        .map(|(path, filed)| (path, filed.sha256))
+                        .collect()
+                }),
+        )
+    }
+
+    /// The version of the file of this path now, empty for none.
+    fn version(&self, path: &str) -> &str {
+        self.0
+            .as_ref()
+            .and_then(|files| files.get(path))
+            .map_or("", String::as_str)
+    }
+}
+
+fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32, files: &Files) -> Row {
+    // a record of an index that is of no directory is of no file,
+    // whatever its fields are
+    let source = files.0.as_ref().and_then(|_| source::of(record));
+    let version = source
+        .as_ref()
+        .map(|s| files.version(&s.path).to_string())
+        .unwrap_or_default();
     let fields = record
         .fields
         .iter()
@@ -370,6 +764,8 @@ fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32) -> 
         text: data
             .and_then(|d| std::str::from_utf8(d).ok())
             .map(str::to_string),
+        source,
+        version,
     }
 }
 
@@ -418,6 +814,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
         Some(least) => at_least(index, hits.clone(), least)?.len(),
     };
     let mut out = Vec::with_capacity(hits.len());
+    let files = Files::of(index);
     for (rank, hit) in hits.iter().enumerate() {
         let s = &index.segments()[hit.segment];
         let record = index.records(s)?.get(hit.record as usize)?;
@@ -425,7 +822,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
             Some(d) => Some(d.get(hit.record as usize)?),
             None => None,
         };
-        out.push(row(&record, data, rank + 1, hit.score));
+        out.push(row(&record, data, rank + 1, hit.score, &files));
     }
     let below = out.split_off(kept);
     Ok(Found {
@@ -595,6 +992,13 @@ pub struct Indexing {
     pub store: bool,
     pub groups: bool,
     pub integers: bool,
+    /// The projector that the index of the directory was made with,
+    /// by which its model embeds pictures, and the model it is of:
+    /// the window has no input for it, and a run with that model
+    /// names it again, since a run that names a model and no
+    /// projector asks for an index without pictures.
+    pub projector: String,
+    pub projector_of: String,
 }
 
 /// Where the model and the prefixes of the inputs of a directory are
@@ -669,6 +1073,8 @@ impl Indexing {
             .map(|(c, _)| c);
         if let Some(c) = config {
             let inputs = Indexing {
+                projector: c.projector,
+                projector_of: c.model.clone(),
                 model: c.model,
                 document_prefix: one_line(&c.document_prefix),
                 query_prefix: one_line(&c.query_prefix),
@@ -730,6 +1136,10 @@ impl Indexing {
         };
         Ok(index::Options {
             model: Some(self.model.trim().to_string()).filter(|m| !m.is_empty()),
+            // a model of images is not chosen in the window yet: the
+            // projector of the index is kept for the model it is of
+            projector: Some(self.projector.clone())
+                .filter(|p| !p.is_empty() && self.model.trim() == self.projector_of.trim()),
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,
@@ -847,6 +1257,16 @@ impl Ran {
                 "The index was made anew, since the model or an option was another.".to_string(),
             );
         }
+        if s.images_skipped > 0 {
+            said.push(format!(
+                "{} left out: the model was given no projector, by which it would embed a \
+                 picture, and the window has no input for one.",
+                match s.images_skipped {
+                    1 => "1 picture was".to_string(),
+                    n => format!("{n} pictures were"),
+                }
+            ));
+        }
         if s.passed_over > 0 {
             said.push(format!(
                 "{} gave no passage: a link, a file that is no text, or one with nothing but \
@@ -887,6 +1307,37 @@ pub fn index(
         Ok(Ran { summary, ended })
     };
     run().map_err(said)
+}
+
+/// Why the engine of this executable does not compute on a device
+/// that was chosen, by its name: it is none of those the engine
+/// lists, as the card of an installation that another variant took
+/// the place of. Nothing for a device that the engine takes, by the
+/// rule of the engine itself: a name of its list in either case,
+/// `cpu`, or a kind for the first device of it. Nothing either where
+/// the engine does not list its devices: it then says so itself.
+pub fn unavailable(device: &str) -> Option<String> {
+    absent(device, &embed::devices().ok()?)
+}
+
+/// `unavailable` among the devices that an engine lists.
+pub fn absent(device: &str, listed: &[embed::Device]) -> Option<String> {
+    let taken = device == "cpu"
+        || listed.iter().any(|d| {
+            d.name.eq_ignore_ascii_case(device) || (d.kind != "unknown" && d.kind == device)
+        });
+    if taken {
+        return None;
+    }
+    let names: Vec<&str> = listed.iter().map(|d| d.name.as_str()).collect();
+    Some(format!(
+        "{device}, the device that was chosen, is not one that this program computes on: it \
+         has {}. The engine chooses the device until another is chosen in Index.",
+        match names.is_empty() {
+            true => "the processor alone".to_string(),
+            false => names.join(", "),
+        }
+    ))
 }
 
 /// A device the engine of this executable computes on, as the Index
@@ -978,6 +1429,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
             report = checked(&index, path)?;
         }
         let mut records = Vec::new();
+        let files = Files::of(&index);
         let mut before = 0;
         'all: for s in index.segments() {
             let all = index.records(s)?;
@@ -999,7 +1451,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
                         None => None,
                     };
                     let rank = first + records.len() + 1;
-                    records.push(row(&record, bytes, rank, 0.0));
+                    records.push(row(&record, bytes, rank, 0.0, &files));
                 }
                 before += n;
             }

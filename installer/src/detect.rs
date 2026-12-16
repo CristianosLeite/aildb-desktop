@@ -2,7 +2,10 @@
 //! where it is: its `aildb devices` is run from a directory of its
 //! own, and a card that it lists is one it computes on. A card of
 //! NVIDIA is known by `nvidia-smi`, which comes with its driver, and
-//! then the variant of CUDA is the one to take.
+//! then the variant of CUDA is the one to take. A variant for a card
+//! is taken without a choice only for a card of `CARD_MEMORY` or
+//! more: a smaller one does not hold the model that is fetched for
+//! it.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -32,6 +35,35 @@ impl Device {
     pub fn is_card(&self) -> bool {
         self.kind != "cpu"
     }
+}
+
+/// The least memory of a card, in bytes, for which its variant is
+/// taken without a choice: 4 GiB.
+pub const CARD_MEMORY: u64 = 4 << 30;
+
+/// Whether a card of this memory is one a variant is taken for. One
+/// that does not say its memory, 0, is: nothing says it is too small.
+pub fn enough(memory: u64) -> bool {
+    memory == 0 || memory >= CARD_MEMORY
+}
+
+/// A card of NVIDIA as its driver says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub name: String,
+    /// Its memory in bytes; 0 where the driver does not say.
+    pub memory: u64,
+}
+
+/// What a line says of a card that is too small, after its name
+/// and of that card alone: its memory. Which variant is taken is said by its
+/// mark, and is not always the processor: a small card of NVIDIA
+/// can be beside a large one that Vulkan lists.
+const SMALL: &str = "less than 4 GiB of memory";
+
+/// A card that is too small as a line names it.
+fn small(name: &str) -> String {
+    format!("{name} ({SMALL})")
 }
 
 /// A command run to its end, with what it printed. A file that was
@@ -100,28 +132,48 @@ pub fn probe(payload: &Payload) -> Result<std::result::Result<Vec<Device>, Strin
     found
 }
 
-/// The cards of NVIDIA that the driver of the machine knows, by their
-/// names: what `nvidia-smi -L` lists. None where the command is not
-/// found or does not answer.
-pub fn nvidia(env: &Env) -> Vec<String> {
+/// The cards of NVIDIA that the driver of the machine knows, with
+/// their memory: what `nvidia-smi` answers when it is asked for the
+/// name and the memory of each. None where the command is not found
+/// or does not answer.
+pub fn nvidia(env: &Env) -> Vec<Card> {
     let Some(command) = system::find(env, "nvidia-smi") else {
         return Vec::new();
     };
-    let Ok(ran) = run(Command::new(command).arg("-L")) else {
+    let Ok(ran) = run(Command::new(command).args([
+        "--query-gpu=name,memory.total",
+        "--format=csv,noheader,nounits",
+    ])) else {
         return Vec::new();
     };
     if !ran.status.success() {
         return Vec::new();
     }
-    // GPU 0: NVIDIA GeForce RTX 3050 Laptop GPU (UUID: GPU-...)
+    // NVIDIA GeForce RTX 3050 Laptop GPU, 4096
     String::from_utf8_lossy(&ran.stdout)
         .lines()
-        .filter_map(|line| {
-            let name = line.strip_prefix("GPU ")?.split_once(": ")?.1;
-            let name = name.split(" (UUID").next().unwrap_or(name).trim();
-            (!name.is_empty()).then(|| name.to_string())
-        })
+        .filter_map(card)
         .collect()
+}
+
+/// The card that a line of `nvidia-smi` is of: its name, a comma and
+/// its memory in MiB, which is a number, or `[N/A]` where the driver
+/// does not say it. The memory is the last value: a name has no
+/// comma of its own, and one that had is kept whole. Any other line
+/// is of no card, as a warning that the driver prints before its
+/// answer: taken for a card that says no memory, it would be one that
+/// a variant is taken for.
+fn card(line: &str) -> Option<Card> {
+    let (name, memory) = line.rsplit_once(',')?;
+    let name = name.trim();
+    let memory = match memory.trim() {
+        "[N/A]" => 0,
+        mebibytes => mebibytes.parse::<u64>().ok()?,
+    };
+    (!name.is_empty()).then(|| Card {
+        name: name.to_string(),
+        memory: memory.saturating_mul(1 << 20),
+    })
 }
 
 /// What was found of the machine.
@@ -132,8 +184,8 @@ pub struct Found {
     /// What the variant of Vulkan lists, or why it lists nothing;
     /// nothing where the installer has no such variant.
     pub vulkan: Option<std::result::Result<Vec<Device>, String>>,
-    /// The cards of NVIDIA, by their names.
-    pub nvidia: Vec<String>,
+    /// The cards of NVIDIA, with their memory.
+    pub nvidia: Vec<Card>,
 }
 
 /// The machine looked at: the variant of Vulkan tried, if it is one
@@ -166,7 +218,9 @@ impl Found {
     /// marked. CUDA is taken for a card of NVIDIA; Vulkan for a card
     /// of its own that the variant lists; the processor otherwise,
     /// also beside a card that is a part of it, which Vulkan is
-    /// offered for and not chosen.
+    /// offered for and not chosen. A card of less than `CARD_MEMORY`
+    /// is as one that is a part of the processor: its variant works
+    /// and can be chosen, and the processor is taken.
     pub fn choices(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
         let offered = |name: &str| self.offered.iter().any(|v| v == name);
@@ -178,6 +232,8 @@ impl Found {
                 said: "The processor, and the graphics card by Metal".to_string(),
             });
         }
+        // whether a card of NVIDIA has the memory CUDA is taken for
+        let large = self.nvidia.iter().any(|c| enough(c.memory));
         if offered("cuda") {
             choices.push(Choice {
                 variant: "cuda".to_string(),
@@ -185,7 +241,17 @@ impl Found {
                 recommended: false,
                 said: match self.nvidia.as_slice() {
                     [] => "No card of NVIDIA was found".to_string(),
-                    cards => cards.join(", "),
+                    // each card that has not the memory is said to
+                    // be small, also beside one that CUDA is taken
+                    // for
+                    cards => cards
+                        .iter()
+                        .map(|c| match enough(c.memory) {
+                            true => c.name.clone(),
+                            false => small(&c.name),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 },
             });
         }
@@ -194,17 +260,23 @@ impl Found {
             let (works, said) = match &self.vulkan {
                 Some(Ok(devices)) => {
                     let cards: Vec<&Device> = devices.iter().filter(|d| d.is_card()).collect();
-                    own = cards.iter().any(|d| d.kind == "gpu");
+                    own = cards.iter().any(|d| d.kind == "gpu" && enough(d.memory));
+                    // each card of its own that has not the memory is
+                    // said to be small, also beside one that Vulkan
+                    // is taken for, and not a card that is a part of
+                    // the processor, which is not taken whatever its
+                    // memory
+                    let names = cards
+                        .iter()
+                        .map(|d| match d.kind == "gpu" && !enough(d.memory) {
+                            true => small(&d.description),
+                            false => d.description.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     match cards.as_slice() {
                         [] => (false, "Vulkan lists no graphics card".to_string()),
-                        cards => (
-                            true,
-                            cards
-                                .iter()
-                                .map(|d| d.description.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                        ),
+                        _ => (true, names),
                     }
                 }
                 Some(Err(why)) => (false, why.clone()),
@@ -228,7 +300,7 @@ impl Found {
         let works = |name: &str| choices.iter().any(|c| c.variant == name && c.works);
         let take = if works("metal") {
             "metal"
-        } else if works("cuda") {
+        } else if works("cuda") && large {
             "cuda"
         } else if works("vulkan") && own {
             "vulkan"
