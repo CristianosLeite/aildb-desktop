@@ -286,6 +286,13 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   crate `same-file`); a fetch that came to its end looks before and
   after it reads the sum, and gives the name of the model to nothing
   else (`docs/install.md`).
+- [x] A file of a model that is released unread is named
+  (2026-12-16): a file of a model that could not be read when the
+  model was not installed was taken out of the manifest, and the
+  installation said only why the model failed: more than a gigabyte
+  stayed that no removal takes away, and nothing said where. A
+  line names the file and says that a removal leaves it
+  (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

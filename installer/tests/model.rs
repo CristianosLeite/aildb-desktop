@@ -1297,6 +1297,50 @@ fn a_part_that_was_moved_when_its_fetch_is_stopped_is_not_listed() {
     }
 }
 
+/// A file of a model that cannot be read when the model is not
+/// installed is no file of the installation any more, and a note
+/// names it: it may be the file that was fetched, and no removal
+/// takes it away.
+#[cfg(unix)]
+#[test]
+fn a_model_that_cannot_be_read_is_named_when_it_is_released() {
+    use std::os::unix::fs::PermissionsExt;
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [_, second]) = pictures(PROJECTOR);
+    *second.2.lock().unwrap() = Answer::Missing;
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let file = home
+        .join(".local/share/aildb/models")
+        .join(model::PICTURE_FILE);
+    let mode = |mode: u32| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+    let mut readable = true;
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part(install::FETCHING[1]) {
+            mode(0o000);
+            // who may read every file is not told apart here
+            readable = fs::read(&file).is_ok();
+        }
+    })
+    .unwrap();
+    mode(0o644);
+    if readable {
+        return;
+    }
+    assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+    assert!(
+        done.notes[0].starts_with(&format!(
+            "{} cannot be read and is no file of this installation any more, so a removal leaves it where it is",
+            file.display()
+        )),
+        "{:?}",
+        done.notes
+    );
+    assert!(done.notes[1].contains("status 404"), "{:?}", done.notes);
+    assert!(!done.manifest.entries.contains(&Entry::Kept(file.clone())));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&file).unwrap(), PICTURES);
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

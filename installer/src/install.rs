@@ -328,7 +328,8 @@ fn the_files(
 /// another file by now, was taken away or put there by someone else
 /// since it was fetched, and is no file of this installation any
 /// more, so that no removal takes it away. A file that cannot be
-/// read is as one that is another. With `all` the files that are not
+/// read is as one that is another, and a note says where it is,
+/// since it may be a gigabyte that nothing takes away. With `all` the files that are not
 /// listed are read as well. It returns the first file that is not
 /// the one of the model.
 fn claims(
@@ -342,13 +343,24 @@ fn claims(
         if !all && !listed {
             continue;
         }
-        let same = fs::symlink_metadata(to).is_ok_and(|m| m.is_file())
-            && aildb::embed::file_sha256(to).is_ok_and(|sum| sum == remote.sha256);
-        if same {
+        let sum = match fs::symlink_metadata(to).is_ok_and(|m| m.is_file()) {
+            true => Some(aildb::embed::file_sha256(to)),
+            false => None,
+        };
+        if matches!(&sum, Some(Ok(sum)) if *sum == remote.sha256) {
             continue;
         }
         if listed {
             done.manifest.release(to)?;
+            // a file that cannot be read may be the one that was
+            // fetched, and nothing takes it away any more: a person
+            // is told where it is
+            if let Some(Err(e)) = &sum {
+                done.notes.push(format!(
+                    "{} cannot be read and is no file of this installation any more, so a removal leaves it where it is: {e}",
+                    to.display()
+                ));
+            }
         }
         lost.get_or_insert_with(|| to.clone());
     }

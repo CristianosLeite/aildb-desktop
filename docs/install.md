@@ -315,7 +315,10 @@ or put another under its name since. Whenever the model is not
 installed, for that or for any other reason, each file of it that
 the manifest lists is read, and one that is gone, is no file, cannot
 be read or has another SHA-256 is taken out of the manifest before
-it is saved, so that the removal leaves what has the name; a file
+it is saved, so that the removal leaves what has the name. A file
+that cannot be read may be the one that was fetched, a gigabyte
+that nothing takes away any more: a line names it and says that a
+removal leaves it. A file
 that is still the one that was fetched stays listed, as the model
 does whose projector was not fetched. `installer/tests/model.rs`
 puts another file under the name of the model while the projector

@@ -275,7 +275,11 @@ follows was chosen on 2026-12-13 and waits for review.
   and taken away by a removal. A file that cannot be read is
   released and not kept: a removal that leaves a gigabyte of the
   installation is the lesser harm beside one that takes a file of
-  someone else. Rejected: to remember the size and the time of the
+  someone else. Since the same day a note of the installation names
+  such a file and says that a removal leaves it, so that a person
+  can take it away. The sum is read, 1.1 GB where the model of
+  pictures came and its projector did not, since the size and the
+  time of a file do not say what is in it. Rejected: to remember the size and the time of the
   file that was published and compare those, which another file can
   have; and to release nothing and have the removal compare sums,
   which the manifest has no sum for. What stays: a file that is
