@@ -18,6 +18,7 @@ fn row(name: &str, fields: &[(&str, &str)], text: Option<&str>) -> Row {
             .collect(),
         text: text.map(str::to_string),
         source: None,
+        version: String::new(),
     }
 }
 

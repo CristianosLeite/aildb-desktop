@@ -1714,7 +1714,7 @@ impl App {
 
             let mut card_col = column![top].spacing(6);
             // a picture drawn small, once it was made so
-            let thumb = r.path().and_then(|p| self.thumb(p));
+            let thumb = self.thumb(r);
 
             let mut tags = r.tags();
             if let Some(unread) = found.unread(r) {

@@ -63,6 +63,11 @@ pub struct Row {
     /// The file the record is of and its place in it, for a record
     /// of the index of a directory, as the library says it.
     pub source: Option<Source>,
+    /// The file of the record as the index had it when the record was
+    /// read: the SHA-256 of its bytes that the manifest says, empty
+    /// where it says none. A preview is read for the record only from
+    /// a copy of that file, and not from one that was written since.
+    pub version: String,
 }
 
 /// What the preview of a record is drawn as: the text of a chunk as
@@ -157,6 +162,11 @@ impl Row {
             _ => text,
         };
         Some((heading.as_str(), body.trim_end().to_string()))
+    }
+
+    /// The file of the record and its version, for a record of one.
+    pub fn filed(&self) -> Option<Filed> {
+        Some((self.path()?.to_string(), self.version.clone()))
     }
 
     /// What the preview of the record is drawn as.
@@ -378,19 +388,25 @@ pub fn pixels(bytes: &[u8], side: u32) -> Result<Pixels, String> {
     })
 }
 
-/// The pictures among these records, each by its path and made small
-/// for a card, from the copies that the index of `file` keeps; one
-/// that the index keeps no copy of, or that cannot be drawn, is left
-/// out.
-pub fn thumbs(file: &Path, paths: &[String]) -> Vec<(String, Pixels)> {
+/// A file as a record was read of it: its path and its version, the
+/// SHA-256 that the manifest said of it then.
+pub type Filed = (String, String);
+
+/// These pictures made small for a card, from the copies that the
+/// index of `file` keeps; one that the index keeps no copy of, or a
+/// copy of another version than the one asked for, or that cannot be
+/// drawn, is left out.
+pub fn thumbs(file: &Path, wanted: &[Filed]) -> Vec<(Filed, Pixels)> {
     let Ok(index) = Index::open(file) else {
         return Vec::new();
     };
-    paths
+    let files = Files::of(&index);
+    wanted
         .iter()
-        .filter_map(|path| match index::original(&index, path) {
+        .filter(|(path, version)| files.version(path) == version)
+        .filter_map(|filed| match index::original(&index, &filed.0) {
             Ok(index::Original::Kept(bytes)) => {
-                pixels(bytes, THUMB).ok().map(|p| (path.clone(), p))
+                pixels(bytes, THUMB).ok().map(|p| (filed.clone(), p))
             }
             _ => None,
         })
@@ -435,6 +451,11 @@ fn grid(
     }
 }
 
+/// What a preview says of a record whose file the index has another
+/// copy of than the one the record was read from.
+pub const WRITTEN_SINCE: &str = "The file was written again since this record was found, and the \
+     index keeps its copy of now alone: what is here is the record as it was found.";
+
 /// What the preview of `row` shows beside its text, from the index
 /// of the file `file`: the picture, the cells of its sheet or the
 /// rows of its table, as the bytes that the index keeps of its file
@@ -449,6 +470,9 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
     }
     let read = || -> Result<Shown, Error> {
         let index = Index::open(file)?;
+        if Files::of(&index).version(&source.path) != row.version {
+            return Ok(Shown::Missing(WRITTEN_SINCE.to_string()));
+        }
         let bytes = match index::original(&index, &source.path)? {
             index::Original::Kept(bytes) => bytes,
             index::Original::NotKept(why) => {
@@ -681,7 +705,45 @@ pub fn pages(numbers: &[u64]) -> String {
     }
 }
 
-fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32, sourced: bool) -> Row {
+/// The files of the index of a directory, each with the SHA-256 that
+/// its manifest says of it; nothing for an index that is of no
+/// directory, whose records are of no file.
+struct Files(Option<std::collections::BTreeMap<String, String>>);
+
+impl Files {
+    fn of(index: &Index) -> Files {
+        let sections = &index.root().sections;
+        Files(
+            index::of_directory(sections)
+                .then(|| index::state(sections, Path::new("")).ok())
+                .flatten()
+                .map(|(_, manifest)| {
+                    manifest
+                        .files
+                        .into_iter()
+                        .map(|(path, filed)| (path, filed.sha256))
+                        .collect()
+                }),
+        )
+    }
+
+    /// The version of the file of this path now, empty for none.
+    fn version(&self, path: &str) -> &str {
+        self.0
+            .as_ref()
+            .and_then(|files| files.get(path))
+            .map_or("", String::as_str)
+    }
+}
+
+fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32, files: &Files) -> Row {
+    // a record of an index that is of no directory is of no file,
+    // whatever its fields are
+    let source = files.0.as_ref().and_then(|_| source::of(record));
+    let version = source
+        .as_ref()
+        .map(|s| files.version(&s.path).to_string())
+        .unwrap_or_default();
     let fields = record
         .fields
         .iter()
@@ -702,12 +764,8 @@ fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32, sou
         text: data
             .and_then(|d| std::str::from_utf8(d).ok())
             .map(str::to_string),
-        // a record of an index that is of no directory is of no
-        // file, whatever its fields are
-        source: match sourced {
-            true => source::of(record),
-            false => None,
-        },
+        source,
+        version,
     }
 }
 
@@ -756,7 +814,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
         Some(least) => at_least(index, hits.clone(), least)?.len(),
     };
     let mut out = Vec::with_capacity(hits.len());
-    let sourced = index::of_directory(&index.root().sections);
+    let files = Files::of(index);
     for (rank, hit) in hits.iter().enumerate() {
         let s = &index.segments()[hit.segment];
         let record = index.records(s)?.get(hit.record as usize)?;
@@ -764,7 +822,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
             Some(d) => Some(d.get(hit.record as usize)?),
             None => None,
         };
-        out.push(row(&record, data, rank + 1, hit.score, sourced));
+        out.push(row(&record, data, rank + 1, hit.score, &files));
     }
     let below = out.split_off(kept);
     Ok(Found {
@@ -1371,7 +1429,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
             report = checked(&index, path)?;
         }
         let mut records = Vec::new();
-        let sourced = index::of_directory(&index.root().sections);
+        let files = Files::of(&index);
         let mut before = 0;
         'all: for s in index.segments() {
             let all = index.records(s)?;
@@ -1393,7 +1451,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
                         None => None,
                     };
                     let rank = first + records.len() + 1;
-                    records.push(row(&record, bytes, rank, 0.0, sourced));
+                    records.push(row(&record, bytes, rank, 0.0, &files));
                 }
                 before += n;
             }

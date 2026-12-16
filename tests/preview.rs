@@ -109,11 +109,18 @@ fn what_a_preview_shows_is_read_from_the_index() {
     // the point of the column 10 of the row 5, as the test drew it
     let at = (5 * 64 + 10) * 4;
     assert_eq!(pixels.rgba[at..at + 4], [200, 30, 40, 255]);
-    // made small for a card, with its proportions
-    let small = work::thumbs(&file, &["photos/sunset.png".into(), "notes.txt".into()]);
+    // made small for a card, with its proportions; a text is none
+    let text_row = first(&dir, "zebra giraffe elephant");
+    let small = work::thumbs(
+        &file,
+        &[picture.filed().unwrap(), text_row.filed().unwrap()],
+    );
     // a file that is no picture is left out
     assert_eq!(small.len(), 1);
-    assert_eq!(small[0].0, "photos/sunset.png");
+    assert_eq!(small[0].0, picture.filed().unwrap());
+    // and of a version that the index has not, nothing
+    let other = ("photos/sunset.png".to_string(), "0".repeat(64));
+    assert!(work::thumbs(&file, &[other]).is_empty());
     assert_eq!((small[0].1.width, small[0].1.height), (64, 48));
     let large = work::pixels(&common::png(400, 100, "", |_, _| [1, 2, 3]), work::THUMB).unwrap();
     assert_eq!((large.width, large.height), (96, 24));
@@ -205,14 +212,14 @@ fn what_was_read_for_another_record_is_let_go() {
 
     // the pictures of the results are made small for their cards,
     // and those of a target that was closed are let go
-    assert_eq!(app.thumbs_asked(), ["photos/sunset.png"]);
-    assert!(app.thumb("photos/sunset.png").is_none());
+    assert_eq!(app.thumbs_asked(), [picture.filed().unwrap()]);
+    assert!(app.thumb(&picture).is_none());
     let small = work::thumbs(&file, &app.thumbs_asked());
     let seen = app.index_seen();
     send(&mut app, [Message::Thumbs(seen + 1, small.clone())]);
-    assert!(app.thumb("photos/sunset.png").is_none());
+    assert!(app.thumb(&picture).is_none());
     send(&mut app, [Message::Thumbs(seen, small)]);
-    assert!(app.thumb("photos/sunset.png").is_some());
+    assert!(app.thumb(&picture).is_some());
     // the picture of the preview once it was read, fitted, then
     // zoomed; another record has it fitted again
     let read = work::shown(&file, &picture);
@@ -372,7 +379,8 @@ fn a_file_written_again_has_its_new_preview() {
         ],
     );
     assert_eq!(colour(&app), [200, 0, 40]);
-    assert!(app.thumb("photos/sunset.png").is_some());
+    let first_row = app.selected_row().unwrap().clone();
+    assert!(app.thumb(&first_row).is_some());
 
     // the picture written again, of the same width and height, and
     // the same question: what the window had of it is let go
@@ -384,8 +392,10 @@ fn a_file_written_again_has_its_new_preview() {
         assert_ne!(app.previewing(), Some(&before));
         assert_eq!(app.shown(), None);
         assert!(app.picture().is_none());
-        assert!(app.thumb("photos/sunset.png").is_none());
-        assert_eq!(app.thumbs_asked(), ["photos/sunset.png"]);
+        let row = app.selected_row().unwrap().clone();
+        assert_ne!(row.version, first_row.version);
+        assert!(app.thumb(&row).is_none());
+        assert_eq!(app.thumbs_asked(), [row.filed().unwrap()]);
         // what was read now, and then what had been read before,
         // which comes last and changes nothing
         let (of, shown, small) = read(&app);
@@ -461,4 +471,77 @@ fn records_selected_quickly_have_one_preview_read_at_a_time() {
     // what is shown is not read again by the messages after it
     send(&mut app, [Message::Zoom(false)]);
     assert_eq!(app.previews_begun, 2);
+}
+
+#[test]
+fn a_record_of_an_earlier_search_has_no_preview_of_a_later_file() {
+    let _alone = alone();
+    let top = top();
+    let dir = top.path().join("project");
+    std::fs::create_dir_all(&dir).unwrap();
+    let book = |quantity: &str| {
+        common::xlsx(&[(
+            "Stock",
+            vec![
+                vec!["Item".to_string(), "Quantity".to_string()],
+                vec!["hammer".to_string(), quantity.to_string()],
+            ],
+        )])
+    };
+    std::fs::write(dir.join("stock.xlsx"), book("300")).unwrap();
+    let options = aildb::index::Options {
+        model: Some("fake:256".into()),
+        ..Default::default()
+    };
+    aildb::index::run(&dir, &options, &mut |_| {}).unwrap();
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [Message::Entry(dir.display().to_string()), Message::AddEntry],
+    );
+    let ask = |app: &mut App| {
+        send(app, [Message::Query("hammer".into()), Message::Search]);
+        let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+        let session = app.session;
+        send(app, [Message::Found(session, found)]);
+    };
+    // what the pane has of the record in view, read as its thread
+    // does it, and the excerpt of the record, which Copy takes
+    let read = |app: &mut App| {
+        let of = app.previewing().unwrap().clone();
+        let row = app.previewed_row().unwrap().clone();
+        send(app, [Message::Previewed(of, work::shown(&file, &row))]);
+        (app.shown().unwrap().clone(), row.text.unwrap())
+    };
+    let quantity = |shown: &Shown| match shown {
+        Shown::Grid(grid) => grid.rows[0].1[1].clone(),
+        other => panic!("{other:?}"),
+    };
+
+    // two searches, with the quantity written again between them
+    ask(&mut app);
+    let (shown, excerpt) = read(&mut app);
+    assert_eq!(quantity(&shown), "300");
+    assert!(excerpt.contains("300"));
+    std::fs::write(dir.join("stock.xlsx"), book("9111")).unwrap();
+    ask(&mut app);
+    let (shown, excerpt) = read(&mut app);
+    assert_eq!(quantity(&shown), "9111");
+    assert!(excerpt.contains("9111") && !excerpt.contains("300"));
+    let later = app.previewing().unwrap().clone();
+
+    // the result of the first search again: its excerpt is that of
+    // then, and the grid of now is not drawn beside it
+    send(&mut app, [Message::SelectResult(0, 0)]);
+    assert_ne!(app.previewing(), Some(&later));
+    assert_eq!(app.shown(), None);
+    let (shown, excerpt) = read(&mut app);
+    assert_eq!(shown, Shown::Missing(work::WRITTEN_SINCE.to_string()));
+    assert!(excerpt.contains("300") && !excerpt.contains("9111"));
+    // and that of the second, which has its grid
+    send(&mut app, [Message::SelectResult(1, 0)]);
+    let (shown, excerpt) = read(&mut app);
+    assert_eq!(quantity(&shown), "9111");
+    assert!(excerpt.contains("9111"));
 }

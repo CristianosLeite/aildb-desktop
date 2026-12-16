@@ -133,9 +133,11 @@ struct Session {
 
 /// The record a preview is read for: the state of the index it is
 /// read from, by the number that is counted up whenever the index may
-/// be another, the view it is in, and the name of the record. What
-/// was read for another than the one in view is let go.
-pub type Previewing = (u64, Tab, String);
+/// be another, the view it is in, the name of the record, and the
+/// version of its file, which tells a record of an earlier search
+/// from one of the same name of a later one. What was read for
+/// another than the one in view is let go.
+pub type Previewing = (u64, Tab, String, String);
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -212,7 +214,7 @@ pub enum Message {
     Zoom(bool),
     /// The pictures of the results made small, each by its path, from
     /// the index as it was at this number of `index_seen`.
-    Thumbs(u64, Vec<(String, work::Pixels)>),
+    Thumbs(u64, Vec<(work::Filed, work::Pixels)>),
     // a build
     BuildOut(String),
     BuildRecords(String),
@@ -301,8 +303,8 @@ pub struct App {
     /// The pictures of the results that are drawn small on their
     /// cards, by their path, those that were asked for, and the
     /// state of the index they were read from.
-    thumbs: std::collections::HashMap<String, iced::widget::image::Handle>,
-    thumbs_asked: std::collections::HashSet<String>,
+    thumbs: std::collections::HashMap<work::Filed, iced::widget::image::Handle>,
+    thumbs_asked: std::collections::HashSet<work::Filed>,
     thumbs_of: u64,
     /// Counted up whenever the index in view may be another: a target
     /// opened, a search done, which refreshes the index of a
@@ -720,14 +722,14 @@ impl App {
     }
 
     /// The picture of a result made small, by its path.
-    pub fn thumb(&self, path: &str) -> Option<&iced::widget::image::Handle> {
-        self.thumbs.get(path)
+    pub fn thumb(&self, row: &Row) -> Option<&iced::widget::image::Handle> {
+        self.thumbs.get(&row.filed()?)
     }
 
     /// The paths of the pictures that are being made small, for a
     /// test that does the work of the task itself.
-    pub fn thumbs_asked(&self) -> Vec<String> {
-        let mut asked: Vec<String> = self.thumbs_asked.iter().cloned().collect();
+    pub fn thumbs_asked(&self) -> Vec<work::Filed> {
+        let mut asked: Vec<work::Filed> = self.thumbs_asked.iter().cloned().collect();
         asked.sort();
         asked
     }
@@ -736,11 +738,14 @@ impl App {
     /// made small on a thread of their own.
     fn small(&mut self) -> Option<Task<Message>> {
         if self.thumbs_of != self.index_seen {
-            self.thumbs.clear();
+            // a picture of a version that is known stays that of its
+            // version, whatever the index has now; one of no version
+            // may be another
+            self.thumbs.retain(|(_, version), _| !version.is_empty());
             self.thumbs_asked.clear();
             self.thumbs_of = self.index_seen;
         }
-        let mut wanted: Vec<String> = self
+        let mut wanted: Vec<work::Filed> = self
             .turns
             .iter()
             .filter_map(|t| match &t.outcome {
@@ -749,7 +754,7 @@ impl App {
             })
             .flat_map(|f| f.rows.iter().chain(f.below.iter()))
             .filter(|r| r.kind() == Kind::Picture)
-            .filter_map(|r| r.path().map(str::to_string))
+            .filter_map(Row::filed)
             .filter(|p| !self.thumbs.contains_key(p) && !self.thumbs_asked.contains(p))
             .collect();
         wanted.sort();
@@ -797,7 +802,14 @@ impl App {
         let wanted = self
             .previewed_row()
             .filter(|r| matches!(r.kind(), Kind::Picture | Kind::Cells | Kind::Table))
-            .map(|r| (self.index_seen, self.settings.tab, r.name.clone()));
+            .map(|r| {
+                (
+                    self.index_seen,
+                    self.settings.tab,
+                    r.name.clone(),
+                    r.version.clone(),
+                )
+            });
         if wanted != self.previewing {
             self.previewing = wanted;
             self.shown = None;
@@ -1268,8 +1280,8 @@ impl App {
             Message::Thumbs(seen, made) => {
                 self.making = false;
                 if seen == self.index_seen {
-                    for (path, pixels) in made {
-                        self.thumbs.insert(path, handle(&pixels));
+                    for (filed, pixels) in made {
+                        self.thumbs.insert(filed, handle(&pixels));
                     }
                 }
             }

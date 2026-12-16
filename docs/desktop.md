@@ -147,6 +147,13 @@ of a directory, a run of the Index view ends or a file is checked:
 the preview and the small pictures that the window has are let go
 then and read again, and what was read of a state before comes to
 nothing, so a file that was written again is not shown as it was.
+A record has the version of its file, the SHA-256 that the manifest
+of the index said of it when the record was read, and its preview
+and its small picture are read from a copy of that version alone:
+a result of an earlier search, selected after its file was written
+again and searched, has a line that says so over its excerpt as it
+was found, which is what `Copy` takes, and not the cells of now
+beside it; a small picture that was made stays that of its version.
 One preview is read at a time, and one set of small pictures made:
 of records that are selected one after another while one is read,
 the one in view when it ends is read then and those between never,
@@ -310,6 +317,9 @@ It has a picture written again between two searches of the same
 question, of the same size and of another, with what was read
 before given to the window last, and four records selected while
 the first is read, of which the first and the last alone are.
+It has two searches of a workbook with a quantity written again
+between them, after which the result of the first has its excerpt
+and the line and that of the second its grid.
 `tests/window_preview.rs` draws them with the simulator: a picture
 of 2600 by 1300 points, which a line says is being read, then made
 2048 by 1024 and fitted, zoomed by its button and fitted again; a

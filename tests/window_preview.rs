@@ -122,7 +122,7 @@ fn the_previews_drawn() {
     // line says so
     ask(&mut app, &dir, "sunset beach waves");
     assert_eq!(app.selected_row().unwrap().kind(), Kind::Picture);
-    assert!(app.thumb("photos/sunset.png").is_some());
+    assert!(app.thumb(app.selected_row().unwrap()).is_some());
     assert!(
         sim(&app)
             .find("Reading the preview from the index\u{2026}")
