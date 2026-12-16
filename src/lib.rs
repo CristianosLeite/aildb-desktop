@@ -310,6 +310,14 @@ pub struct App {
     /// was read of the index before is of that number, and is neither
     /// shown nor kept after it.
     index_seen: u64,
+    /// Whether a preview is being read, and whether small pictures
+    /// are being made: one of each at a time, so that records
+    /// selected one after another quickly do not have as many
+    /// pictures made their points at once. And how many previews
+    /// were begun, for a test.
+    reading: bool,
+    making: bool,
+    pub previews_begun: u64,
     pub building: Building,
     pub copied: Option<usize>,
     pub status: Status,
@@ -403,6 +411,9 @@ impl App {
             thumbs_asked: Default::default(),
             thumbs_of: 0,
             index_seen: 0,
+            reading: false,
+            making: false,
+            previews_begun: 0,
             building: Building::default(),
             copied: None,
             status: Status::Idle,
@@ -743,11 +754,12 @@ impl App {
             .collect();
         wanted.sort();
         wanted.dedup();
-        if wanted.is_empty() {
+        if wanted.is_empty() || self.making {
             return None;
         }
-        self.thumbs_asked.extend(wanted.iter().cloned());
         let file = work::file_of(self.target()?);
+        self.thumbs_asked.extend(wanted.iter().cloned());
+        self.making = true;
         let seen = self.index_seen;
         Some(job(
             move || Ok(work::thumbs(&file, &wanted)),
@@ -786,16 +798,22 @@ impl App {
             .previewed_row()
             .filter(|r| matches!(r.kind(), Kind::Picture | Kind::Cells | Kind::Table))
             .map(|r| (self.index_seen, self.settings.tab, r.name.clone()));
-        if wanted == self.previewing {
+        if wanted != self.previewing {
+            self.previewing = wanted;
+            self.shown = None;
+            self.picture = None;
+            self.zoomed = false;
+        }
+        // one is read at a time: the record in view when that one
+        // ends is read then, and those between the two never are
+        if self.reading || self.shown.is_some() {
             return None;
         }
-        self.previewing = wanted.clone();
-        self.shown = None;
-        self.picture = None;
-        self.zoomed = false;
-        let key = wanted?;
+        let key = self.previewing.clone()?;
         let file = work::file_of(self.target()?);
         let row = self.previewed_row()?.clone();
+        self.reading = true;
+        self.previews_begun += 1;
         Some(job(
             move || Ok(work::shown(&file, &row)),
             move |read| Message::Previewed(key, read.unwrap_or_else(Shown::Missing)),
@@ -1235,6 +1253,7 @@ impl App {
             // what was read for a record that is not in view any more
             // is let go
             Message::Previewed(of, shown) => {
+                self.reading = false;
                 if Some(&of) == self.previewing.as_ref() {
                     self.picture = match &shown {
                         Shown::Picture(p) => Some(handle(p)),
@@ -1247,6 +1266,7 @@ impl App {
             // the pictures of a target that is not open any more are
             // let go
             Message::Thumbs(seen, made) => {
+                self.making = false;
                 if seen == self.index_seen {
                     for (path, pixels) in made {
                         self.thumbs.insert(path, handle(&pixels));

@@ -146,7 +146,11 @@ when a target is opened, a search is done, which refreshes the index
 of a directory, a run of the Index view ends or a file is checked:
 the preview and the small pictures that the window has are let go
 then and read again, and what was read of a state before comes to
-nothing, so a file that was written again is not shown as it was. Where the
+nothing, so a file that was written again is not shown as it was.
+One preview is read at a time, and one set of small pictures made:
+of records that are selected one after another while one is read,
+the one in view when it ends is read then and those between never,
+so that no more than two pictures are made their points at once. Where the
 index keeps no copy, as one made with the store off, or the copy
 cannot be read, a line says why, over the text and the place that
 the record has in any case. A picture is drawn in the pane, fitted
@@ -304,7 +308,9 @@ with another model, which says the picture that was left out, and
 one whose projector is gone, which leaves the file as it was.
 It has a picture written again between two searches of the same
 question, of the same size and of another, with what was read
-before given to the window last. `tests/window_preview.rs` draws them with the simulator: a picture
+before given to the window last, and four records selected while
+the first is read, of which the first and the last alone are.
+`tests/window_preview.rs` draws them with the simulator: a picture
 of 2600 by 1300 points, which a line says is being read, then made
 2048 by 1024 and fitted, zoomed by its button and fitted again; a
 sheet of 60 columns and 81 rows, of which forty columns are shown

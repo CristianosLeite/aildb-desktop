@@ -404,3 +404,58 @@ fn a_file_written_again_has_its_new_preview() {
         assert_eq!((p.width, p.height), (width, height));
     }
 }
+
+#[test]
+fn records_selected_quickly_have_one_preview_read_at_a_time() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [Message::Entry(dir.display().to_string()), Message::AddEntry],
+    );
+    // the rows of the sheet, each a record whose cells are read
+    send(
+        &mut app,
+        [
+            Message::Query("A-030 article30 300".into()),
+            Message::Search,
+        ],
+    );
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    let session = app.session;
+    send(&mut app, [Message::Found(session, found)]);
+    let cells: Vec<usize> = (0..app.results.len())
+        .filter(|i| app.results[*i].kind() == Kind::Cells)
+        .collect();
+    assert!(cells.len() >= 4, "{}", cells.len());
+    // the first is being read; three more are selected before it
+    // ends, and nothing is begun for them
+    assert_eq!(app.previews_begun, 1);
+    let of_first = app.previewing().unwrap().clone();
+    let first_row = app.previewed_row().unwrap().clone();
+    send(&mut app, cells[1..4].iter().map(|i| Message::Select(*i)));
+    assert_eq!(app.previews_begun, 1);
+    let last = app.previewing().unwrap().clone();
+    assert_ne!(last, of_first);
+    // the first ends: it is let go, and the record in view is read,
+    // those between the two never
+    send(
+        &mut app,
+        [Message::Previewed(of_first, work::shown(&file, &first_row))],
+    );
+    assert_eq!(app.shown(), None);
+    assert_eq!(app.previews_begun, 2);
+    assert_eq!(app.previewing(), Some(&last));
+    let row = app.previewed_row().unwrap().clone();
+    send(
+        &mut app,
+        [Message::Previewed(last, work::shown(&file, &row))],
+    );
+    assert!(matches!(app.shown(), Some(Shown::Grid(_))));
+    // what is shown is not read again by the messages after it
+    send(&mut app, [Message::Zoom(false)]);
+    assert_eq!(app.previews_begun, 2);
+}
