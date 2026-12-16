@@ -767,3 +767,73 @@ fn a_search_of_a_session_that_was_cleared_still_has_the_browser_read_again() {
     assert_eq!(size(&app), "80 \u{d7} 40");
     assert!(!app.busy());
 }
+
+#[test]
+fn a_small_picture_is_held_while_a_result_has_it() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let apart = tempfile::tempdir().unwrap();
+    let other = common::indexed(apart.path(), true);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [Message::Entry(dir.display().to_string()), Message::AddEntry],
+    );
+    // a search that finds the picture, and its small picture as the
+    // thread makes it, not given to the window yet
+    let ask = |app: &mut App| {
+        send(
+            app,
+            [Message::Query("sunset beach waves".into()), Message::Search],
+        );
+        let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+        let session = app.session;
+        send(app, [Message::Found(session, found)]);
+        let asked = app.thumbs_asked();
+        assert_eq!(asked.len(), 1);
+        Message::Thumbs(app.index_seen(), work::thumbs(&file, &asked))
+    };
+    let made = ask(&mut app);
+    send(&mut app, [made]);
+    assert_eq!(app.thumbs_held(), 1);
+    let row = app.selected_row().unwrap().clone();
+
+    // the turns that are put away for a source keep theirs, and have
+    // it when the source is opened again
+    send(
+        &mut app,
+        [
+            Message::Entry(other.display().to_string()),
+            Message::AddEntry,
+        ],
+    );
+    assert!(app.turns.is_empty());
+    assert_eq!(app.thumbs_held(), 1);
+    send(&mut app, [Message::Open(dir.clone())]);
+    assert_eq!(app.turns.len(), 1);
+    assert!(app.thumb(&row).is_some());
+
+    // a session that is cleared lets go of them, also of one that is
+    // made after it was cleared
+    send(&mut app, [Message::NewSession]);
+    assert_eq!(app.thumbs_held(), 0);
+    for red in 1..4 {
+        let again = common::png(64, 48, "sunset beach waves", |_, _| [red, 0, 0]);
+        std::fs::write(dir.join("photos/sunset.png"), again).unwrap();
+        let made = ask(&mut app);
+        send(&mut app, [Message::NewSession, made]);
+        assert_eq!(app.thumbs_held(), 0);
+        assert!(app.thumbs_asked().is_empty());
+    }
+
+    // and a source that is removed, of the turns put away for it
+    let made = ask(&mut app);
+    send(&mut app, [made]);
+    assert_eq!(app.thumbs_held(), 1);
+    send(&mut app, [Message::Open(other.clone())]);
+    assert_eq!(app.thumbs_held(), 1);
+    send(&mut app, [Message::Remove(dir.clone())]);
+    assert_eq!(app.thumbs_held(), 0);
+}

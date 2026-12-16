@@ -337,6 +337,20 @@ fn handle(pixels: &work::Pixels) -> iced::widget::image::Handle {
     iced::widget::image::Handle::from_rgba(pixels.width, pixels.height, pixels.rgba.to_vec())
 }
 
+/// The pictures among the results of these turns, each by its path
+/// and the version of its file.
+fn pictures(turns: &[Turn]) -> impl Iterator<Item = work::Filed> + '_ {
+    turns
+        .iter()
+        .filter_map(|t| match &t.outcome {
+            TurnOutcome::Results(found) => Some(found),
+            _ => None,
+        })
+        .flat_map(|f| f.rows.iter().chain(f.below.iter()))
+        .filter(|r| r.kind() == Kind::Picture)
+        .filter_map(Row::filed)
+}
+
 /// Whether a search of this source wrote its index: one of a
 /// directory refreshes it, unless it was told not to or another
 /// writer had it. One that failed may have, and is taken to.
@@ -575,6 +589,23 @@ impl App {
         self.excerpt_copied = false;
         self.place = None;
         self.follow = None;
+        self.prune_thumbs();
+    }
+
+    /// The small pictures that no result has any more let go, and
+    /// those that are asked for with them: a picture is kept for the
+    /// turns in view and for those that are put away for a source,
+    /// and for no longer, or the window would hold every picture it
+    /// ever drew.
+    fn prune_thumbs(&mut self) {
+        let used: std::collections::HashSet<work::Filed> = self
+            .kept
+            .values()
+            .flat_map(|s| pictures(&s.turns))
+            .chain(pictures(&self.turns))
+            .collect();
+        self.thumbs.retain(|filed, _| used.contains(filed));
+        self.thumbs_asked.retain(|filed| used.contains(filed));
     }
 
     /// What the browser read of the index let go, since the index is
@@ -765,6 +796,11 @@ impl App {
         self.thumbs.get(&row.filed()?)
     }
 
+    /// How many small pictures the window holds, for a test.
+    pub fn thumbs_held(&self) -> usize {
+        self.thumbs.len()
+    }
+
     /// The paths of the pictures that are being made small, for a
     /// test that does the work of the task itself.
     pub fn thumbs_asked(&self) -> Vec<work::Filed> {
@@ -784,16 +820,7 @@ impl App {
             self.thumbs_asked.clear();
             self.thumbs_of = self.index_seen;
         }
-        let mut wanted: Vec<work::Filed> = self
-            .turns
-            .iter()
-            .filter_map(|t| match &t.outcome {
-                TurnOutcome::Results(found) => Some(found),
-                _ => None,
-            })
-            .flat_map(|f| f.rows.iter().chain(f.below.iter()))
-            .filter(|r| r.kind() == Kind::Picture)
-            .filter_map(Row::filed)
+        let mut wanted: Vec<work::Filed> = pictures(&self.turns)
             .filter(|p| !self.thumbs.contains_key(p) && !self.thumbs_asked.contains(p))
             .collect();
         wanted.sort();
@@ -953,6 +980,7 @@ impl App {
                 let was_active = self.target() == Some(path.as_path());
                 self.settings.remove(&path);
                 self.kept.remove(&path);
+                self.prune_thumbs();
                 if was_active {
                     self.clear_search_session();
                     self.close_run();
@@ -1347,6 +1375,9 @@ impl App {
                     for (filed, pixels) in made {
                         self.thumbs.insert(filed, handle(&pixels));
                     }
+                    // one whose result was cleared while it was made
+                    // is of no card
+                    self.prune_thumbs();
                 }
             }
             Message::BuildOut(text) => self.building.out = text,

@@ -153,7 +153,11 @@ and its small picture are read from a copy of that version alone:
 a result of an earlier search, selected after its file was written
 again and searched, has a line that says so over its excerpt as it
 was found, which is what `Copy` takes, and not the cells of now
-beside it; a small picture that was made stays that of its version.
+beside it; a small picture that was made stays that of its version,
+and is held while a result has it, in the turns in view or in those
+put away for a source: a session that is cleared and a source that
+is removed let go of theirs, and one that is made after its result
+went is not kept.
 A search that refreshed the index of a directory has the browser
 let go of the page and the record it had read, which are of the
 index of before: it reads the index again at once if it is in view
