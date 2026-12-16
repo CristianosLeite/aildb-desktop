@@ -27,9 +27,9 @@ view without opening another program.
 - [ ] Name the engine by the tag `v0.4.0` once it is given: it is
   named by the revision `7ff90f6` of the branch `version-0.4.0`.
 - [ ] Choose the projector of a model of images in the window: a run
-  of the index that names a model there names no projector, so an
-  index that was made with one by the command is made anew without
-  it.
+  there keeps the projector that the index was made with by the
+  command, for the model it is of, and has no input for one, so a
+  new index, or one of another model, has no picture.
 - [ ] A cell of a grid that says more than its width shows: the
   whole of it, as by a wider column or a tip.
 - [ ] Look at the previews in a window on a screen: the wheel and

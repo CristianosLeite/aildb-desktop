@@ -85,7 +85,12 @@ engine takes stays. The inputs of the Index view of a
 directory that has no index yet begin with `model`, while its file
 is there, and otherwise with `last`; a line above them says which of
 the two it is and why. A directory that has an index shows what the
-index has. That the model of the installer comes before the one used
+index has. The projector of a model of images, which the command
+gave the index, has no input: a run of the view names it again for
+the model it is of, so the pictures of the index stay, and where its
+file is gone the run fails and writes nothing. A run with another
+model names none, and the sentences of the run say how many
+pictures were left out and why. That the model of the installer comes before the one used
 last waits for review.
 
 ## The views
@@ -287,7 +292,11 @@ and fitted again by another record, the line of an index that keeps
 no file, and a
 window that is given what was read for a record after another was
 selected or the preview was closed, in the search and in the
-browser. `tests/window_preview.rs` draws them with the simulator: a picture
+browser. It has a run of the Index view with the inputs as the index gave
+them, after which the picture is found and drawn as before, a run
+with another model, which says the picture that was left out, and
+one whose projector is gone, which leaves the file as it was.
+`tests/window_preview.rs` draws them with the simulator: a picture
 of 2600 by 1300 points, which a line says is being read, then made
 2048 by 1024 and fitted, zoomed by its button and fitted again; a
 sheet of 60 columns and 81 rows, of which forty columns are shown

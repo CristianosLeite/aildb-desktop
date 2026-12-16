@@ -278,3 +278,50 @@ fn what_was_read_for_another_record_is_let_go() {
     send(&mut app, [Message::Previewed(of, work::shown(&file, &row))]);
     assert!(matches!(app.shown(), Some(Shown::Picture(_))));
 }
+
+#[test]
+fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    // the inputs of the directory as the Index view has them, and a
+    // run with them as they are
+    let (asked, origin) = work::Indexing::of(&dir, None, None);
+    assert_eq!(origin, work::Origin::Index);
+    assert!(asked.projector.ends_with("projector.gguf"));
+    assert_eq!(asked.projector_of, "fake:256");
+    let ran = work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {}).unwrap();
+    assert!(!ran.summary.rebuilt);
+    assert_eq!(ran.summary.images_skipped, 0);
+    // the picture is found and drawn as before the run
+    let picture = first(&dir, "sunset beach waves");
+    assert_eq!(picture.kind(), Kind::Picture);
+    assert!(matches!(work::shown(&file, &picture), Shown::Picture(_)));
+
+    // a run with another model has no projector for it: the index is
+    // made anew without the picture, and the run says so
+    let other = work::Indexing {
+        model: "fake:128".into(),
+        ..asked.clone()
+    };
+    let ran = work::index(&dir, &other, None, &work::Stop::default(), &mut |_| {}).unwrap();
+    assert!(ran.summary.rebuilt);
+    assert_eq!(ran.summary.images_skipped, 1);
+    let said = ran.sentences().join(" ");
+    assert!(
+        said.contains("1 picture was left out: the model was given no projector"),
+        "{said}"
+    );
+    // a projector that is gone is said, and nothing is written
+    let (again, _) = work::Indexing::of(&dir, None, None);
+    assert_eq!(again.projector, "");
+    let lost = work::Indexing {
+        projector: top.path().join("gone.gguf").display().to_string(),
+        projector_of: "fake:128".into(),
+        ..again
+    };
+    let before = std::fs::read(&file).unwrap();
+    assert!(work::index(&dir, &lost, None, &work::Stop::default(), &mut |_| {}).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}

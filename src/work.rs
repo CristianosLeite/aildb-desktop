@@ -934,6 +934,13 @@ pub struct Indexing {
     pub store: bool,
     pub groups: bool,
     pub integers: bool,
+    /// The projector that the index of the directory was made with,
+    /// by which its model embeds pictures, and the model it is of:
+    /// the window has no input for it, and a run with that model
+    /// names it again, since a run that names a model and no
+    /// projector asks for an index without pictures.
+    pub projector: String,
+    pub projector_of: String,
 }
 
 /// Where the model and the prefixes of the inputs of a directory are
@@ -1008,6 +1015,8 @@ impl Indexing {
             .map(|(c, _)| c);
         if let Some(c) = config {
             let inputs = Indexing {
+                projector: c.projector,
+                projector_of: c.model.clone(),
                 model: c.model,
                 document_prefix: one_line(&c.document_prefix),
                 query_prefix: one_line(&c.query_prefix),
@@ -1069,8 +1078,10 @@ impl Indexing {
         };
         Ok(index::Options {
             model: Some(self.model.trim().to_string()).filter(|m| !m.is_empty()),
-            // a model of images is not chosen in the window yet
-            projector: None,
+            // a model of images is not chosen in the window yet: the
+            // projector of the index is kept for the model it is of
+            projector: Some(self.projector.clone())
+                .filter(|p| !p.is_empty() && self.model.trim() == self.projector_of.trim()),
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,
@@ -1187,6 +1198,16 @@ impl Ran {
             said.push(
                 "The index was made anew, since the model or an option was another.".to_string(),
             );
+        }
+        if s.images_skipped > 0 {
+            said.push(format!(
+                "{} left out: the model was given no projector, by which it would embed a \
+                 picture, and the window has no input for one.",
+                match s.images_skipped {
+                    1 => "1 picture was".to_string(),
+                    n => format!("{n} pictures were"),
+                }
+            ));
         }
         if s.passed_over > 0 {
             said.push(format!(
