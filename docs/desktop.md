@@ -92,9 +92,10 @@ a run whose input was emptied makes the index anew without them, and
 its sentences say how many pictures were left out, why, and that
 the input over them is where a projector is named, and
 where the file that is named is gone the run fails and writes
-nothing. The name of a file that is there is taken as it is written,
-with a space at its beginning or its end, as an index has it or a
-dialog gave it; any other text is taken without the blanks about it. A directory that has no index is offered the projector of
+nothing. The text of the input is the name as it is written, with a
+space at its beginning or its end, as an index has it or a dialog
+gave it, whether or not the file is there; blanks alone are no
+projector. A directory that has no index is offered the projector of
 the directory that was indexed last with its model, while that file
 is there: `gui.json` keeps it as `projector` of `last`. The input is
 not emptied when another model is named, which waits for review. That the model of the installer comes before the one used

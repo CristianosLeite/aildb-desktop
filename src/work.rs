@@ -1221,15 +1221,15 @@ impl Indexing {
         }
     }
 
-    /// The projector that the input names. The name of a file that
-    /// is there is taken as it is written, since the name that an
-    /// index has or a dialog gave may begin or end with a space; any
-    /// other text is what was typed, without the blanks about it,
-    /// and blanks alone are no projector.
+    /// The projector that the input names: its text as it is
+    /// written, since the name that an index has or a dialog gave
+    /// may begin or end with a space, and a name that is taken
+    /// without it may be that of another file. Blanks alone are no
+    /// projector.
     pub fn projector(&self) -> String {
-        match Path::new(&self.projector).is_file() {
-            true => self.projector.clone(),
-            false => self.projector.trim().to_string(),
+        match self.projector.trim().is_empty() {
+            true => String::new(),
+            false => self.projector.clone(),
         }
     }
 

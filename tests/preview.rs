@@ -338,7 +338,7 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     assert_eq!(std::fs::read(&file).unwrap(), before);
     // the projector named again in the input, the picture is back
     let named = work::Indexing {
-        projector: format!(" {} ", asked.projector),
+        projector: asked.projector.clone(),
         ..again
     };
     let ran = work::index(&dir, &named, None, &work::Stop::default(), &mut |_| {}).unwrap();
@@ -604,15 +604,23 @@ fn a_projector_whose_name_ends_with_a_space_is_named_as_it_is() {
     std::fs::create_dir_all(&next).unwrap();
     let (offered, _) = work::Indexing::of(&next, None, read.last.as_ref());
     assert_eq!(offered.projector, spaced);
-    // what is typed with blanks about it and names no file as it is
-    // written is taken without them
-    let typed = work::Indexing {
-        projector: format!("  {bare}\t"),
+    // the file of that name gone, the other is not taken in its
+    // place: the name is as it was, the run fails for the file that
+    // is not there, and the index is as it was, byte for byte
+    let index_file = work::file_of(&dir);
+    let before = std::fs::read(&index_file).unwrap();
+    std::fs::remove_file(&spaced).unwrap();
+    assert_eq!(again.projector(), spaced);
+    assert_eq!(again.model().projector, spaced);
+    let failed = work::index(&dir, &again, None, &work::Stop::default(), &mut |_| {}).unwrap_err();
+    assert!(failed.contains("projector.gguf "), "{failed}");
+    assert_eq!(std::fs::read(&index_file).unwrap(), before);
+    // blanks alone are no projector
+    let none = work::Indexing {
+        projector: " \t".into(),
         ..again.clone()
     };
-    assert_eq!(typed.projector(), bare);
-    std::fs::remove_file(&spaced).unwrap();
-    assert_eq!(again.projector(), bare);
+    assert_eq!(none.projector(), "");
 }
 
 #[test]
