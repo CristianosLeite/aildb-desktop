@@ -352,3 +352,53 @@ fn a_part_that_is_not_of_the_fetch() {
         fs::remove_file(&to).unwrap();
     }
 }
+
+/// The part of a fetch is the file that the fetch opened: where that
+/// file was moved away, or another has its name, the fetch says that
+/// it left none, and gives the name of the file to nothing.
+#[test]
+fn a_part_that_is_another_file_by_the_end() {
+    let top = tempfile::tempdir().unwrap();
+    let to = top.path().join("model.gguf");
+    let part = fetch::part(&to);
+    let aside = top.path().join("aside");
+    let (url, _, _) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: 300_000,
+    };
+    for (how, replaced, stops) in [
+        (fetch::How::AGAIN, false, true),
+        (fetch::How::NEW, true, true),
+        (fetch::How::AGAIN, true, false),
+        (fetch::How::NEW, false, false),
+    ] {
+        let stop = AtomicBool::new(false);
+        let mut moved = false;
+        let tried = fetch::tried(&remote, &to, how, &stop, &mut |done, _| {
+            if done > 0 && !moved {
+                moved = true;
+                fs::rename(&part, &aside).unwrap();
+                if replaced {
+                    fs::write(&part, b"of a person").unwrap();
+                }
+                stop.store(stops, Ordering::Relaxed);
+            }
+        });
+        assert!(moved && !tried.part, "{tried:?}");
+        match (stops, tried.ended) {
+            (true, Ok(false)) => {}
+            // a fetch that went on to its end has no file to name
+            (false, Err(e)) => assert!(!e.to_string().contains("SHA-256"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(!to.exists());
+        match replaced {
+            true => assert_eq!(fs::read(&part).unwrap(), b"of a person"),
+            false => assert!(!part.exists()),
+        }
+        let _ = fs::remove_file(&part);
+        fs::remove_file(&aside).unwrap();
+    }
+}

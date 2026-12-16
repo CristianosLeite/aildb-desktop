@@ -1235,6 +1235,68 @@ fn a_part_that_is_put_there_before_the_first_byte_is_left() {
     assert!(!models(&home).join(model::PICTURE_FILE).exists());
 }
 
+/// A fetch that is stopped leaves its part to the installation only
+/// while the name of the part is the one of the file it wrote: where
+/// that file was moved away, or another was put under its name, the
+/// manifest lists no part, and what has the name later stays.
+#[test]
+fn a_part_that_was_moved_when_its_fetch_is_stopped_is_not_listed() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    for replaced in [false, true] {
+        let top = tempfile::tempdir().unwrap();
+        let big = vec![7u8; 1 << 20];
+        let (offered, _) = pictures(PROJECTOR);
+        let (url, _, _) = serve(big.clone(), Answer::File);
+        let offered = model::Offered {
+            projector: Some((
+                model::PICTURE_PROJECTOR.to_string(),
+                Remote {
+                    url,
+                    sha256: sha256(&big),
+                    bytes: big.len() as u64,
+                },
+            )),
+            ..offered
+        };
+        let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+        let part = fetch::part(&models(&home).join(model::PICTURE_PROJECTOR));
+        let aside = top.path().join("aside");
+        let stop = a.stop.clone();
+        let (mut projector, mut moved) = (false, false);
+        let done = install::install(&env, &a, &mut |s| {
+            projector |= s == Said::Part(install::FETCHING[1]);
+            if projector && !moved && matches!(s, Said::Fetched { done, .. } if done > 0) {
+                moved = true;
+                fs::rename(&part, &aside).unwrap();
+                if replaced {
+                    fs::write(&part, b"of a person").unwrap();
+                }
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(moved);
+        assert!(
+            done.notes[0].ends_with("its fetch was stopped"),
+            "{:?}",
+            done.notes
+        );
+        let saved = Manifest::load(&home.join(".local/share/aildb").join(Manifest::NAME))
+            .unwrap()
+            .entries;
+        for entries in [&done.manifest.entries, &saved] {
+            assert!(!entries.contains(&Entry::Kept(part.clone())), "{replaced}");
+            assert!(entries.contains(&Entry::Kept(models(&home).join(model::PICTURE_FILE))));
+        }
+        // a fetch of someone else under that name, then or later
+        fs::write(&part, b"of a person").unwrap();
+        assert!(install::uninstall(&env, None).unwrap().is_empty());
+        assert_eq!(fs::read(&part).unwrap(), b"of a person");
+        assert!(aside.is_file());
+        assert!(!models(&home).join(model::PICTURE_FILE).exists());
+    }
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

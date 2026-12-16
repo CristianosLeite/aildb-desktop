@@ -493,7 +493,14 @@ byte comes, and only where no file has its name
 names were looked at is not written over. The installer says in a
 line that it was left as it is, and lists neither it nor the file. A
 part that an installation listed, one of no bytes too, is the one
-the fetch goes on with. The
+the fetch goes on with. The part of a fetch is the file that the
+fetch opened or made: where that file was moved away or taken away
+while it was written, or another file has its name by then, a fetch
+that is stopped or interrupted leaves no part of the installation,
+and one that came to its end gives the name of the model to nothing
+and says that the part is not the file that was fetched any more.
+The name of the part is taken out of the manifest then, and what
+has it stays. The
 model is listed in the manifest once it is whole, and not before: a
 fetch that fails lists nothing that the removal would take away
 later. Its part, `<name>.part`, is listed before it is written and
@@ -513,6 +520,8 @@ fetch that was stopped listed and removed;
 beside what is on the disk. Both have a server that is asked and
 held back while a file is written under the name of the part: the
 file has its bytes after the installation and after the removal.
+And both move the part away while it is written, with and without
+another file put in its place, and stop the fetch or let it end.
 
 ## On Linux
 

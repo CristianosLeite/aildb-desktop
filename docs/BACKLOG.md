@@ -276,6 +276,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   name that is taken is an error that leaves the file and lists
   nothing, for the one file of a model as for a projector
   (`docs/install.md`).
+- [x] A part that was moved while it was fetched is not listed
+  (2026-12-16): a fetch that was stopped or interrupted said that
+  it left its part once it had opened one, also where the file it
+  wrote had been moved away by then: the name stayed in the manifest
+  with no file, or with another, and a removal took away what had
+  it. A fetch keeps the file it opened and says that it left a part
+  only while the name of the part is the one of that file (the
+  crate `same-file`); a fetch that came to its end looks before and
+  after it reads the sum, and gives the name of the model to nothing
+  else (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

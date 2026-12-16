@@ -26,6 +26,9 @@ aildb-desktop = { path = "..", default-features = false, optional = true }
 iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas"], optional = true }
 rfd = { version = "0.17.2", optional = true }
 flate2 = "1.1.11"
+# whether a name is still the one of a file that is open, which
+# each system says in its own way
+same-file = "1.0.6"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 tar = "0.4.46"
 # the model file and a payload that the installer does not carry are

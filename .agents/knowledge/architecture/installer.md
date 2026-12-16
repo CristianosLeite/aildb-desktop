@@ -323,6 +323,30 @@ follows was chosen on 2026-12-13 and waits for review.
   part that is there as theirs, as before. Rejected: to make the
   part before the server is asked, which leaves a file of no bytes
   to take away again after a 404, by its name.
+- **The part of a fetch is the file that was opened** (2026-12-16).
+  `fetch::tried` said that a part was left once the fetch had
+  opened one, and a fetch that was stopped after its part was moved
+  away kept the entry of a name that no file had, or that a file of
+  someone else had: a removal took that away. The fetch keeps the
+  handle of the part until it returns, and a part is left only
+  where the name of the part is no link and names the file of that
+  handle. Whether two are one file is asked of the crate
+  `same-file`, which compares the device and the inode on Unix and
+  the volume and the index of the file on Windows; it was in the
+  tree of the dependencies already, by aildb, and is one call on
+  every system, so there is no module for a platform. A fetch that
+  came to its end asks the same before and after it reads the sum
+  of the part by its name, so the sum is of the file that was
+  written, and a part that is another by then is an error that
+  takes nothing away and names nothing. Between that look and the
+  name that is given, a hard link or a rename by the name, a file
+  can still be put there: the last look at the files of a model
+  reads the sums again and releases what is not the file. It was
+  run on Linux alone. Rejected: to compare the device and the
+  inode with `std::os::unix` and leave Windows without the look,
+  whose standard library has no stable name for the index of a
+  file; and to read the sum from the handle, which says nothing of
+  what the name is given to.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

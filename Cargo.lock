@@ -114,6 +114,7 @@ dependencies = [
  "iced_test",
  "mslnk",
  "rfd",
+ "same-file",
  "serde_json",
  "tar",
  "tempfile",

@@ -6,7 +6,8 @@
 //! A fetch says whether the file it writes until the other is whole
 //! is there when it ends. That file is one that the fetch made, where
 //! no file had its name, or one that it was told is its to go on
-//! with.
+//! with, and it is the file that was opened: one that has the name
+//! by the end and is another is someone else's.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -90,11 +91,12 @@ pub struct Tried {
     pub ended: Result<bool>,
     /// Whether the part of the file is there and is this fetch's: the
     /// one it went on with or made, which it neither gave the name
-    /// of the file nor took away. A fetch that the server refused
-    /// before a byte came, where no part was, one whose bytes were
-    /// not the file that is expected, and one that found a part of
-    /// someone else leave none; one that was stopped or interrupted
-    /// leaves what came.
+    /// of the file nor took away, and which has the name of the part
+    /// still. A fetch that the server refused before a byte came,
+    /// where no part was, and one whose bytes were not the file that
+    /// is expected leave none; one that was stopped or interrupted
+    /// leaves what came, but where the file it wrote was moved away
+    /// or another has its name by then.
     pub part: bool,
 }
 
@@ -105,6 +107,29 @@ struct Part {
     file: Option<File>,
     /// Whether the part is there, as far as the fetch did it.
     left: bool,
+}
+
+impl Part {
+    /// Whether the name of the part is the one of the file that was
+    /// opened: not where the file was moved away, or taken away, or
+    /// another was put under its name.
+    fn named(&self) -> bool {
+        let Some(file) = &self.file else {
+            return false;
+        };
+        let link = fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_symlink());
+        let opened = file.try_clone().and_then(same_file::Handle::from_file);
+        let there = same_file::Handle::from_path(&self.path);
+        !link && matches!((opened, there), (Ok(a), Ok(b)) if a == b)
+    }
+
+    /// What is said of a part whose name another file has.
+    fn another(&self) -> Error {
+        Error::invalid(format!(
+            "{} is not the file that was fetched any more: it was left as it is",
+            self.path.display()
+        ))
+    }
 }
 
 /// The file at `to` fetched as `how` says, and whether its part is
@@ -126,10 +151,10 @@ pub fn tried(
         true => new_file(remote, to, stop, progress, &mut part),
         false => again(remote, to, stop, progress, &mut part),
     });
-    Tried {
-        ended,
-        part: part.left,
-    }
+    // a part that was opened is this fetch's only while its name is
+    // the one of that file
+    let left = part.left && (part.file.is_none() || part.named());
+    Tried { ended, part: left }
 }
 
 /// Whether something has this name, a link that leads nowhere too.
@@ -233,7 +258,8 @@ fn new_file(
     }
 }
 
-/// The part made whole, with the SHA-256 that is expected. It returns false when `stop` ended it. A part
+/// The part made whole, with the SHA-256 that is expected, and still
+/// under its name. It returns false when `stop` ended it. A part
 /// that was not opened is made, and never written over: a file that
 /// was put under its name since the fetch began is an error, and
 /// stays as it is.
@@ -320,7 +346,18 @@ fn whole(
         }
         file.sync_all().map_err(wrote)?;
     }
+    // the sum is read by the name, and the name is given on: it is
+    // the one of the file that was written, or nothing is done with
+    // what is there
+    if !part.named() {
+        part.left = false;
+        return Err(part.another());
+    }
     let sha256 = file_sha256(&path)?;
+    if !part.named() {
+        part.left = false;
+        return Err(part.another());
+    }
     if sha256 != remote.sha256 {
         part.left = fs::remove_file(&path).is_err() && there(&path);
         return Err(Error::invalid(format!(
