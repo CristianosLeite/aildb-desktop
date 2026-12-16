@@ -25,7 +25,7 @@ preview in Search and Browser so a record can be inspected in either
 view without opening another program.
 
 - [ ] Name the engine by the tag `v0.4.0` once it is given: it is
-  named by the revision `8573dbe` of the branch
+  named by the revision `ec2c7fd` of the branch
   `pictures-and-short-chunks`.
 - [ ] Look at the previews in a window on a screen: the wheel and
   the pointer on a zoomed picture, the two scroll bars of a grid, the
