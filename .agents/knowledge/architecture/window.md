@@ -1,6 +1,6 @@
 ---
 title: The window
-last-verified: 2026-12-15
+last-verified: 2026-12-16
 sources: docs/desktop.md, src/, tests/flow.rs, tests/window.rs, tests/evidence.rs, tests/work.rs
 status: current
 ---
@@ -134,3 +134,16 @@ the executable of aildb, and holds here. It waits for review.
   one machine (Ubuntu 26.04, Rust 1.99, tests built without debug
   information); seven such runs on another did not. The cause was
   not found. Each such test is a file, which cargo runs as a process.
+- **The projector is an input of the Index view** (2026-12-16). A
+  run of the window named the projector of the index again for the
+  model it was of, and had no input for one, so an index that was
+  made in the window had no picture. The input is under the model
+  and a run names what it has, as the command does with
+  `--projector`: an empty one is a model without a projector. It is
+  not emptied when another model is named, since the window cannot
+  tell whether the file fits the model, and the engine says so when
+  it does not. Rejected: to keep naming the projector only for the
+  model the index has, which leaves a person no way to take the
+  pictures out or to put them in. `gui.json` keeps the projector with
+  the model of the directory that was indexed last; the model that
+  the installer wrote has none. Waits for review.

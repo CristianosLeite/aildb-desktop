@@ -59,6 +59,8 @@ pub struct Model {
     pub file: PathBuf,
     pub document_prefix: String,
     pub query_prefix: String,
+    /// The projector by which the model embeds pictures, or nothing.
+    pub projector: String,
     /// What the model is called, or nothing.
     pub name: String,
     /// Whether it was chosen for an installation that computes on a
@@ -74,6 +76,7 @@ impl Model {
             file: PathBuf::from(v["file"].as_str()?),
             document_prefix: text("document_prefix"),
             query_prefix: text("query_prefix"),
+            projector: text("projector"),
             name: text("name"),
             card: v["card"].as_bool(),
         })
@@ -85,6 +88,9 @@ impl Model {
             "document_prefix": self.document_prefix,
             "query_prefix": self.query_prefix,
         });
+        if !self.projector.is_empty() {
+            v["projector"] = json!(self.projector);
+        }
         if !self.name.is_empty() {
             v["name"] = json!(self.name);
         }

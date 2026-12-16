@@ -1821,6 +1821,30 @@ impl App {
                 .push(
                     row![
                         field(
+                            "Projector of a model of images (optional)",
+                            "/path/to/mmproj.gguf",
+                            &i.projector,
+                            Message::Projector
+                        )
+                        .width(Length::Fill),
+                        button(
+                            row![
+                                icon(Icon::Folder, 14.0, Tone::Secondary),
+                                text("Browse").size(13),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([9, 14])
+                        .style(theme::secondary_button)
+                        .on_press(Message::PickProjector),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::End),
+                )
+                .push(
+                    row![
+                        field(
                             "Document prefix",
                             "search_document: ",
                             &i.document_prefix,

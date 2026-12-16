@@ -992,13 +992,12 @@ pub struct Indexing {
     pub store: bool,
     pub groups: bool,
     pub integers: bool,
-    /// The projector that the index of the directory was made with,
-    /// by which its model embeds pictures, and the model it is of:
-    /// the window has no input for it, and a run with that model
-    /// names it again, since a run that names a model and no
-    /// projector asks for an index without pictures.
+    /// The projector by which the model embeds pictures, or nothing
+    /// for a model of texts: the one the index of the directory was
+    /// made with, and for a new index the one of the model that is
+    /// offered. A run names what this input has, so one that is
+    /// emptied asks for an index without pictures.
     pub projector: String,
-    pub projector_of: String,
 }
 
 /// Where the model and the prefixes of the inputs of a directory are
@@ -1074,7 +1073,6 @@ impl Indexing {
         if let Some(c) = config {
             let inputs = Indexing {
                 projector: c.projector,
-                projector_of: c.model.clone(),
                 model: c.model,
                 document_prefix: one_line(&c.document_prefix),
                 query_prefix: one_line(&c.query_prefix),
@@ -1108,6 +1106,11 @@ impl Indexing {
             model: of(|m| m.file.to_string_lossy().into_owned()),
             document_prefix: of(|m| one_line(&m.document_prefix)),
             query_prefix: of(|m| one_line(&m.query_prefix)),
+            // a projector whose file is gone is not offered: a run
+            // with it would fail before it made the index
+            projector: Some(of(|m| m.projector.clone()))
+                .filter(|p| Path::new(p).is_file())
+                .unwrap_or_default(),
             store: true,
             groups: true,
             ..Default::default()
@@ -1122,6 +1125,7 @@ impl Indexing {
             file: PathBuf::from(self.model.trim()),
             document_prefix: prefix(&self.document_prefix),
             query_prefix: prefix(&self.query_prefix),
+            projector: self.projector.trim().to_string(),
             ..Model::default()
         }
     }
@@ -1136,10 +1140,9 @@ impl Indexing {
         };
         Ok(index::Options {
             model: Some(self.model.trim().to_string()).filter(|m| !m.is_empty()),
-            // a model of images is not chosen in the window yet: the
-            // projector of the index is kept for the model it is of
-            projector: Some(self.projector.clone())
-                .filter(|p| !p.is_empty() && self.model.trim() == self.projector_of.trim()),
+            // the input is all that is asked: an empty one is a model
+            // without a projector, whatever the index had
+            projector: Some(self.projector.trim().to_string()),
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,

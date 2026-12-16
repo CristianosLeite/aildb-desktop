@@ -300,7 +300,6 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     let (asked, origin) = work::Indexing::of(&dir, None, None);
     assert_eq!(origin, work::Origin::Index);
     assert!(asked.projector.ends_with("projector.gguf"));
-    assert_eq!(asked.projector_of, "fake:256");
     let ran = work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {}).unwrap();
     assert!(!ran.summary.rebuilt);
     assert_eq!(ran.summary.images_skipped, 0);
@@ -309,10 +308,11 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     assert_eq!(picture.kind(), Kind::Picture);
     assert!(matches!(work::shown(&file, &picture), Shown::Picture(_)));
 
-    // a run with another model has no projector for it: the index is
-    // made anew without the picture, and the run says so
+    // a run whose input of the projector was emptied asks for a model
+    // without one: the index is made anew without the picture, and
+    // the run says so
     let other = work::Indexing {
-        model: "fake:128".into(),
+        projector: "  ".into(),
         ..asked.clone()
     };
     let ran = work::index(&dir, &other, None, &work::Stop::default(), &mut |_| {}).unwrap();
@@ -328,12 +328,80 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     assert_eq!(again.projector, "");
     let lost = work::Indexing {
         projector: top.path().join("gone.gguf").display().to_string(),
-        projector_of: "fake:128".into(),
-        ..again
+        ..again.clone()
     };
     let before = std::fs::read(&file).unwrap();
     assert!(work::index(&dir, &lost, None, &work::Stop::default(), &mut |_| {}).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), before);
+    // the projector named again in the input, the picture is back
+    let named = work::Indexing {
+        projector: format!(" {} ", asked.projector),
+        ..again
+    };
+    let ran = work::index(&dir, &named, None, &work::Stop::default(), &mut |_| {}).unwrap();
+    assert_eq!(ran.summary.images_skipped, 0);
+    assert_eq!(first(&dir, "sunset beach waves").kind(), Kind::Picture);
+}
+
+#[test]
+fn a_projector_named_in_the_window_gives_a_new_index_its_pictures() {
+    let _alone = alone();
+    let top = top();
+    let dir = top.path().join("new");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes.txt"), "zebra giraffe elephant\n").unwrap();
+    let picture = common::png(64, 48, "sunset beach waves", |x, _| {
+        [200, (x * 3) as u8, 40]
+    });
+    std::fs::write(dir.join("sunset.png"), picture).unwrap();
+    let projector = top.path().join("projector.gguf");
+    std::fs::write(&projector, b"GGUF").unwrap();
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(&mut app, [Message::Picked(Some(dir.clone()))]);
+    // a directory without an index and no model that is known: the
+    // input of the projector is empty, and it is what is typed or
+    // the file that was picked
+    assert_eq!(app.indexing.projector, "");
+    send(
+        &mut app,
+        [
+            Message::Model("fake:256".into()),
+            Message::Projector("typed".into()),
+            Message::PickedProjector(None),
+        ],
+    );
+    assert_eq!(app.indexing.projector, "typed");
+    send(
+        &mut app,
+        [Message::PickedProjector(Some(projector.clone()))],
+    );
+    assert_eq!(app.indexing.projector, projector.display().to_string());
+    // a run with these inputs embeds the picture
+    let ran = work::index(
+        &dir,
+        &app.indexing,
+        None,
+        &work::Stop::default(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(ran.summary.images_skipped, 0);
+    assert_eq!(first(&dir, "sunset beach waves").kind(), Kind::Picture);
+    // the model of these inputs has its projector, which the next
+    // directory without an index is offered while its file is there
+    let last = app.indexing.model();
+    assert_eq!(last.projector, projector.display().to_string());
+    let next = top.path().join("next");
+    std::fs::create_dir_all(&next).unwrap();
+    let (offered, origin) = work::Indexing::of(&next, None, Some(&last));
+    assert_eq!(origin, work::Origin::Last);
+    assert_eq!(offered.projector, last.projector);
+    std::fs::remove_file(&projector).unwrap();
+    let (offered, _) = work::Indexing::of(&next, None, Some(&last));
+    assert_eq!(
+        (offered.model.as_str(), offered.projector.as_str()),
+        ("fake:256", "")
+    );
 }
 
 #[test]

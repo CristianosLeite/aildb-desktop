@@ -184,6 +184,9 @@ pub enum Message {
     Model(String),
     PickModel,
     PickedModel(Option<PathBuf>),
+    Projector(String),
+    PickProjector,
+    PickedProjector(Option<PathBuf>),
     DocumentPrefix(String),
     QueryPrefix(String),
     Lines(String),
@@ -1246,6 +1249,21 @@ impl App {
             Message::PickedModel(path) => {
                 if let Some(path) = path {
                     self.indexing.model = path.display().to_string();
+                }
+            }
+            Message::Projector(text) => self.indexing.projector = text,
+            Message::PickProjector => {
+                return Task::perform(
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("GGUF", &["gguf"])
+                        .add_filter("Every file", &["*"])
+                        .pick_file(),
+                    |h| Message::PickedProjector(h.map(|h| h.path().to_path_buf())),
+                );
+            }
+            Message::PickedProjector(path) => {
+                if let Some(path) = path {
+                    self.indexing.projector = path.display().to_string();
                 }
             }
             Message::DocumentPrefix(text) => self.indexing.document_prefix = text,

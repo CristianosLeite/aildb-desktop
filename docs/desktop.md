@@ -85,12 +85,16 @@ engine takes stays. The inputs of the Index view of a
 directory that has no index yet begin with `model`, while its file
 is there, and otherwise with `last`; a line above them says which of
 the two it is and why. A directory that has an index shows what the
-index has. The projector of a model of images, which the command
-gave the index, has no input: a run of the view names it again for
-the model it is of, so the pictures of the index stay, and where its
-file is gone the run fails and writes nothing. A run with another
-model names none, and the sentences of the run say how many
-pictures were left out and why. That the model of the installer comes before the one used
+index has. The projector of a model of images has an input under
+the model, with the file that the index was made with. A run names
+what the input has: the pictures of the index stay while it is left,
+a run whose input was emptied makes the index anew without them, and
+its sentences say how many pictures were left out and why, and
+where the file that is named is gone the run fails and writes
+nothing. A directory that has no index is offered the projector of
+the directory that was indexed last with its model, while that file
+is there: `gui.json` keeps it as `projector` of `last`. The input is
+not emptied when another model is named, which waits for review. That the model of the installer comes before the one used
 last waits for review.
 
 ## The views

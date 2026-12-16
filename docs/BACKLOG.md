@@ -173,3 +173,11 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   five rows before those of the record and not twenty, so that they
   are in view when it is drawn, and its lines are of one height
   (`docs/desktop.md`).
+- [x] The projector of a model of images chosen in the window
+  (2026-12-16): the Index view has an input for it under the model,
+  with a dialog of the system, and a run names what the input has,
+  so a new index made in the window has its pictures and an input
+  that was emptied asks for an index without them. `gui.json` keeps
+  the projector of the directory that was indexed last, which a
+  directory without an index is offered while its file is there
+  (`docs/desktop.md`).
