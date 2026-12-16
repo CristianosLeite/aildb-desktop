@@ -244,9 +244,20 @@ fn the_previews_drawn() {
     assert!(matches!(read(&mut app, &moved), Shown::Picture(_)));
     assert!(app.picture().is_some());
     shot(&app, "preview-moved-picture");
+    // which is zoomed and fitted there as in a search, and fitted
+    // again by another record
+    for (button, zoomed) in [("Zoom", true), ("Fit", false), ("Zoom", true)] {
+        let mut ui = sim(&app);
+        ui.click(button).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        send(&mut app, messages);
+        assert_eq!(app.zoomed, zoomed);
+    }
     let cells = at(&app, Kind::Cells);
     send(&mut app, [Message::SelectRecord(cells)]);
+    assert!(!app.zoomed);
     assert!(matches!(read(&mut app, &moved), Shown::Grid(_)));
+    assert!(sim(&app).find("Zoom").is_err());
     assert!(sim(&app).find("Heading 1").is_ok());
     shot(&app, "preview-moved-grid");
 

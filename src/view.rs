@@ -426,7 +426,22 @@ fn document_preview<'a>(
                         .style(theme::pill),
                 );
             }
-            if let Some(e) = evidence {
+            // a picture is zoomed in either view; the excerpt and the
+            // file are of a search
+            let zoom = read.picture.is_some().then(|| {
+                chip(
+                    Icon::Search,
+                    if read.zoomed { "Fit" } else { "Zoom" },
+                    read.zoomed,
+                    "zoom-picture",
+                    Message::Zoom(!read.zoomed),
+                )
+            });
+            if evidence.is_none()
+                && let Some(zoom) = zoom
+            {
+                meta = meta.push(space().width(Length::Fill)).push(zoom);
+            } else if let Some(e) = evidence {
                 meta = meta.push(space().width(Length::Fill));
                 if r.text.is_some() {
                     meta = meta.push(chip(
@@ -437,14 +452,8 @@ fn document_preview<'a>(
                         Message::CopyExcerpt,
                     ));
                 }
-                if read.picture.is_some() {
-                    meta = meta.push(chip(
-                        Icon::Search,
-                        if read.zoomed { "Fit" } else { "Zoom" },
-                        read.zoomed,
-                        "zoom-picture",
-                        Message::Zoom(!read.zoomed),
-                    ));
+                if let Some(zoom) = zoom {
+                    meta = meta.push(zoom);
                 }
                 if e.opens {
                     meta = meta.push(chip(

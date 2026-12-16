@@ -157,7 +157,7 @@ the record has in any case. A picture is drawn in the pane, fitted
 to it with its proportions and never larger than it is; `Zoom`
 makes it one that the wheel zooms, up to sixteen times, and the
 pointer pans, and `Fit` the fitted one again, as another record
-does. Its points are made on the thread that reads it, by the crate
+does, in the search and in the browser alike. Its points are made on the thread that reads it, by the crate
 `image` with the readers of PNG and of JPEG alone, a side of more
 than 2048 points made smaller, and a picture that would take more
 than 512 MiB to make is not drawn, with a line that says so. The
