@@ -462,6 +462,34 @@ fn document_preview<'a>(
                 // the cells of a sheet or of a table, once they
                 // were read: the text of the record until then
                 _ if grid.is_some() => grid.map_or_else(|| space().into(), grid_view),
+                // a passage of a document under its heading, its
+                // paragraphs wrapped at the width of the pane
+                _ if r.passage().is_some() => {
+                    let (heading, body) = r.passage().unwrap_or_default();
+                    let mut passage = column![].spacing(10);
+                    if !heading.is_empty() {
+                        passage = passage.push(
+                            text(heading.to_string())
+                                .size(17)
+                                .wrapping(text::Wrapping::WordOrGlyph),
+                        );
+                    }
+                    for paragraph in body.lines().filter(|l| !l.trim().is_empty()) {
+                        passage =
+                            passage.push(text(paragraph.to_string()).size(14).line_height(1.5));
+                    }
+                    scrollable(container(passage).padding(Padding {
+                        top: 4.0,
+                        right: 14.0,
+                        bottom: 4.0,
+                        left: 2.0,
+                    }))
+                    .height(Length::Fill)
+                    .width(Length::Fill)
+                    .style(theme::subtle_scrollable)
+                    .id(Id::new("passage"))
+                    .into()
+                }
                 // a picture fitted to the pane with its proportions,
                 // or zoomed by the wheel and panned by the pointer
                 (Some(picture), _) if read.zoomed => image::viewer(picture.clone())

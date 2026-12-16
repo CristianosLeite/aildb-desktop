@@ -158,3 +158,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   letters of the columns and the headings kept in view over the
   rows that are scrolled, the number of each row, and the rows of
   the record marked (`docs/desktop.md`).
+- [x] A passage and a table of a document of Word in the preview
+  (2026-12-16): a passage is drawn under the heading of its
+  section, each paragraph wrapped, and the rows of a table by the
+  grid of a workbook, in the order of the document, under the
+  heading and the number of the table, the rows of the record
+  marked (`docs/desktop.md`).

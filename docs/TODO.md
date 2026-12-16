@@ -32,9 +32,6 @@ view without opening another program.
   it.
 - [ ] A cell of a grid that says more than its width shows: the
   whole of it, as by a wider column or a tip.
-- [ ] Show a Word passage (`.docx`) under its section heading. Reuse
-  the grid for a table, keeping the rows and columns in document
-  order and marking the matching rows.
 - [ ] Exercise both views with `iced_test` and include them in
   `make shots`. Check a wide table, a large image, a missing attachment
   and a switch between results. Verify that stored previews still

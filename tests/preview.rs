@@ -82,7 +82,7 @@ fn what_a_preview_shows_is_read_from_the_index() {
     let Shown::Grid(grid) = work::shown(&file, &table) else {
         panic!("the rows of a table are a grid");
     };
-    assert_eq!(grid.title, "Table 1");
+    assert_eq!(grid.title, "The tools, table 1");
     assert!(grid.columns.is_empty());
     assert_eq!(grid.head, Some((1, vec!["Tool".into(), "Use".into()])));
     assert_eq!(
@@ -123,6 +123,17 @@ fn what_a_preview_shows_is_read_from_the_index() {
     let passage = first(&dir, "each tool hangs on the wall of the workshop");
     assert_eq!(passage.kind(), Kind::Passage);
     assert_eq!(work::shown(&file, &passage), Shown::Text);
+    // it is drawn under its heading, which its text begins with and
+    // the passage has once
+    assert_eq!(
+        passage.passage(),
+        Some((
+            "The tools",
+            "Each tool hangs on the wall of the workshop.".to_string()
+        ))
+    );
+    assert_eq!(text.passage(), None);
+    assert_eq!(table.passage(), None);
 
     // the index moved, and its directory gone: the same is shown
     let moved = top.path().join("moved.aildb");

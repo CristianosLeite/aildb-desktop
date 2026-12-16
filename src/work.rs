@@ -138,6 +138,27 @@ impl Row {
         })
     }
 
+    /// A passage of a document of Word as the preview draws it: the
+    /// heading it is under, empty for none, and its paragraphs, a
+    /// line each, without the heading where the text of the record
+    /// begins with it.
+    pub fn passage(&self) -> Option<(&str, String)> {
+        let Place::Blocks {
+            heading,
+            table: None,
+            ..
+        } = &self.source.as_ref()?.place
+        else {
+            return None;
+        };
+        let text = self.text.as_deref()?;
+        let body = match text.split_once('\n') {
+            Some((first, rest)) if !heading.is_empty() && first.trim() == heading.trim() => rest,
+            _ => text,
+        };
+        Some((heading.as_str(), body.trim_end().to_string()))
+    }
+
     /// What the preview of the record is drawn as.
     pub fn kind(&self) -> Kind {
         match self.source.as_ref().map(|s| &s.place) {
@@ -470,6 +491,7 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
             }
             Place::Blocks {
                 table: Some((number, first, last)),
+                heading,
                 ..
             } => {
                 let found = index::docx::blocks(bytes).and_then(|blocks| {
@@ -491,12 +513,11 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
                     .enumerate()
                     .map(|(i, cells)| (i as u64 + 1, cells))
                     .collect();
-                Shown::Grid(grid(
-                    format!("Table {number}"),
-                    Vec::new(),
-                    all,
-                    (*first, *last),
-                ))
+                let title = match heading.is_empty() {
+                    true => format!("Table {number}"),
+                    false => format!("{heading}, table {number}"),
+                };
+                Shown::Grid(grid(title, Vec::new(), all, (*first, *last)))
             }
             _ => Shown::Text,
         })

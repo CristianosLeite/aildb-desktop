@@ -156,7 +156,14 @@ its left, the rows of the record are marked, a cell is 150 points
 wide and its text is cut at that, and a line says so where the
 sheet has more rows or columns than are shown. Until the cells are
 read, and where they cannot be, the pane has the text of the
-record. `Copy` there copies the text under its file and its lines
+record. A passage of a document of Word is drawn under the heading
+of its section, in larger letters, which is written once also where
+the text of the record begins with it, and each of its paragraphs
+is wrapped at the width of the pane. The rows of a table of a
+document are drawn by the same grid, in the order of the document,
+under the heading and the number of the table, with the first row
+of the table as the headings and no letters over the columns.
+`Copy` there copies the text under its file and its lines
 or page, and `Open file` opens the file with the program of the
 system, which is not told the line. Re-submitting with an empty
 composer after changing options re-runs the previous query. A
@@ -274,7 +281,7 @@ workbook, a document of Word and a picture that `tests/common`
 writes: the headings, the rows of a record and the twenty before
 and after them of a sheet of 61 rows, the rows of a table, the
 bytes of a picture, the same from an index that was moved and whose
-directory is gone, a picture made small with its proportions, the
+directory is gone, a passage under its heading, a picture made small with its proportions, the
 small pictures of a target that was closed let go, a picture zoomed
 and fitted again by another record, the line of an index that keeps
 no file, and a
