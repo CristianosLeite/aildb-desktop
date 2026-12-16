@@ -807,6 +807,73 @@ fn a_search_of_a_session_that_was_cleared_still_has_the_browser_read_again() {
 }
 
 #[test]
+fn a_hard_link_to_the_index_of_a_search_is_read_again_in_the_browser() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    // another name of the file of the index, which is a source too
+    let linked = top.path().join("linked.aildb");
+    std::fs::hard_link(&file, &linked).unwrap();
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    let size = |app: &App| {
+        let row = app
+            .browsed
+            .records
+            .iter()
+            .find(|r| r.kind() == Kind::Picture)
+            .unwrap();
+        row.tags()
+            .into_iter()
+            .find(|t| t.contains('\u{d7}'))
+            .unwrap()
+    };
+    // the picture written again and the directory searched; the link
+    // is opened in the browser while the search is under way
+    let other = common::png(97, 46, "sunset beach waves", |_, _| [9, 9, 9]);
+    std::fs::write(dir.join("photos/sunset.png"), other).unwrap();
+    send(
+        &mut app,
+        [
+            Message::Entry(dir.display().to_string()),
+            Message::AddEntry,
+            Message::Query("sunset beach waves".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let asked = app.asked.clone();
+    send(
+        &mut app,
+        [
+            Message::Entry(linked.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    assert_eq!(app.target(), Some(linked.as_path()));
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&linked))]);
+    assert_eq!(size(&app), "64 \u{d7} 48");
+    // the search ends: it wrote the file that the link names, which
+    // a run does unless it wrote the index again as a new file
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    assert!(matches!(
+        found.as_ref().unwrap().refresh,
+        work::Refresh::Done
+    ));
+    let seen = app.index_seen();
+    send(&mut app, [Message::Found(session, found)]);
+    assert_ne!(app.index_seen(), seen);
+    assert!(app.turns.is_empty());
+    assert!(app.browsed.report.is_empty() && app.record.is_none());
+    assert!(app.busy());
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&linked))]);
+    assert_eq!(size(&app), "97 \u{d7} 46");
+}
+
+#[test]
 fn a_small_picture_is_held_while_a_result_has_it() {
     let _alone = alone();
     let top = top();

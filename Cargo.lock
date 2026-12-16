@@ -96,6 +96,7 @@ dependencies = [
  "iced_test",
  "image",
  "rfd",
+ "same-file",
  "serde_json",
  "tempfile",
  "zip",

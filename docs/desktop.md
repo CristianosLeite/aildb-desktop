@@ -167,7 +167,10 @@ under way shows nothing of what it found and has refreshed the index
 all the same: when it ends, the window does the same for the browser
 if the index of the source of the search is that of the one in use,
 as it is where one is a directory and the other the file of its
-index, lets go of a page that
+index or another name of that file, a symbolic link or a hard link
+(the crate `same-file` asks the system whether two paths are one
+file; a hard link names the index no longer once a run wrote it
+again as a new file, and is then left as it is), lets go of a page that
 is being read then and reads it again, and leaves the turns and the
 status of the new session as they are; a search of another source
 changes nothing of the browser.

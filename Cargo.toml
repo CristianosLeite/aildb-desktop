@@ -26,6 +26,9 @@ iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny
 # the two formats that aildb indexes and no other
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 rfd = "0.17.2"
+# whether two paths are one file, as the system says it: a source may
+# be another name of the index of another
+same-file = "1.0.6"
 serde_json = { version = "1.0.156", features = ["preserve_order"] }
 
 [features]

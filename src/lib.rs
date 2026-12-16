@@ -353,14 +353,12 @@ fn pictures(turns: &[Turn]) -> impl Iterator<Item = work::Filed> + '_ {
 
 /// Whether two sources have one index: the same file, also where one
 /// is the directory and the other the file of its index, or the two
-/// are written in two ways.
+/// are two names of one file, written in two ways, a symbolic link or
+/// a hard link, which the system is asked. Where it cannot say, the
+/// two are taken for two.
 fn same_index(one: &Path, other: &Path) -> bool {
     let (one, other) = (work::file_of(one), work::file_of(other));
-    one == other
-        || matches!(
-            (one.canonicalize(), other.canonicalize()),
-            (Ok(a), Ok(b)) if a == b
-        )
+    one == other || same_file::is_same_file(&one, &other).unwrap_or(false)
 }
 
 /// Whether a search of this source wrote its index: one of a
