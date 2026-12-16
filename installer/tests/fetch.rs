@@ -150,3 +150,57 @@ fn a_file_that_is_not_the_one_expected() {
     ));
     assert_eq!(fs::read_dir(top.path()).unwrap().count(), 0);
 }
+
+/// A file that is fetched as a new one takes its name only where no
+/// file has it, at the start and when it is whole.
+#[test]
+fn a_file_fetched_where_none_is() {
+    let top = tempfile::tempdir().unwrap();
+    let to = top.path().join("model.gguf");
+    let (url, asked, _) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: 300_000,
+    };
+    let stop = AtomicBool::new(false);
+    let taken = |done: aildb::error::Result<bool>| match done {
+        Err(Error::Invalid(text)) => assert!(
+            text.ends_with(
+                "is there already and is no file that was fetched here: it was left as it is"
+            ),
+            "{text}"
+        ),
+        other => panic!("{other:?}"),
+    };
+    // a file that is put there while it is fetched stays, and what
+    // was fetched is beside it
+    let mut put = false;
+    taken(fetch::fetch_new(&remote, &to, &stop, &mut |done, _| {
+        if done > 0 && !put {
+            put = true;
+            fs::write(&to, b"of a person").unwrap();
+        }
+    }));
+    assert_eq!(fs::read(&to).unwrap(), b"of a person");
+    assert_eq!(fs::read(fetch::part(&to)).unwrap(), body());
+    // nothing is asked of the server while the name is taken, also by
+    // the file that is expected or by a link that leads nowhere
+    taken(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| {}));
+    fs::write(&to, body()).unwrap();
+    taken(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| {}));
+    #[cfg(unix)]
+    {
+        fs::remove_file(&to).unwrap();
+        std::os::unix::fs::symlink(top.path().join("nowhere"), &to).unwrap();
+        taken(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| {}));
+    }
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    // the name is free: what was fetched takes it, and is not
+    // fetched again
+    fs::remove_file(&to).unwrap();
+    assert!(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| panic!("fetched")).unwrap());
+    assert_eq!(fs::read(&to).unwrap(), body());
+    assert!(!fetch::part(&to).exists());
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}

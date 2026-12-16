@@ -1,6 +1,8 @@
 //! A file fetched from a server, to a file beside its place that
 //! takes its name once it is whole and its SHA-256 is the one that is
 //! expected. A fetch that was interrupted goes on from where it was.
+//! A file that is fetched as a new one takes its name only where no
+//! file has it: one that another program put there meanwhile stays.
 
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -50,6 +52,70 @@ pub fn fetch(
     if to.is_file() && file_sha256(to)? == remote.sha256 {
         return Ok(true);
     }
+    if !whole(remote, to, stop, progress)? {
+        return Ok(false);
+    }
+    fs::rename(part(to), to).map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
+    Ok(true)
+}
+
+/// What `fetch_new` says of a name that a file has.
+fn taken(to: &Path) -> Error {
+    Error::invalid(format!(
+        "{} is there already and is no file that was fetched here: it was left as it is",
+        to.display()
+    ))
+}
+
+/// The file fetched to `to` as `fetch` does it, where nothing has
+/// that name: a file that is there, also one with that SHA-256, is
+/// an error before anything is fetched, and one that is put there
+/// while the file is fetched is an error once it is, and stays as it
+/// is. What was fetched then stays beside it for the next time.
+pub fn fetch_new(
+    remote: &Remote,
+    to: &Path,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<bool> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(taken(to));
+    }
+    if !whole(remote, to, stop, progress)? {
+        return Ok(false);
+    }
+    let part = part(to);
+    let wrote = |e| Error::io(format!("cannot write {}", to.display()), e);
+    // a second name of the file is made only where nothing has that
+    // name, on every system, which a file that is renamed does not
+    // promise: the name of the part goes once the file has the other
+    match fs::hard_link(&part, to) {
+        Ok(()) => {
+            let _ = fs::remove_file(&part);
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken(to)),
+        // a file system that gives a file no second name: the name is
+        // looked at and the file renamed, which a file that is put
+        // there between the two does not stop
+        Err(_) => {
+            if fs::symlink_metadata(to).is_ok() {
+                return Err(taken(to));
+            }
+            fs::rename(&part, to).map_err(wrote)?;
+            Ok(true)
+        }
+    }
+}
+
+/// The part of `to` made whole, with the SHA-256 that is expected.
+/// It returns false when `stop` ended it.
+fn whole(
+    remote: &Remote,
+    to: &Path,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<bool> {
     let part = part(to);
     let wrote = |e| Error::io(format!("cannot write {}", part.display()), e);
     let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
@@ -113,6 +179,5 @@ pub fn fetch(
             remote.url, remote.sha256
         )));
     }
-    fs::rename(&part, to).map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
     Ok(true)
 }

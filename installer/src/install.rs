@@ -241,15 +241,29 @@ fn the_model(
             let mut files = Vec::new();
             for (name, remote) in offered.files() {
                 let to = done.places.models.join(name);
-                let ours = ours(done, &to, remote)?;
-                files.push((to, remote, ours));
+                ours(done, &to, remote)?;
+                files.push((to, remote));
             }
-            for (at, (to, remote, ours)) in files.iter().enumerate() {
+            // and again when its turn comes, since the fetch of the
+            // file before it takes minutes: what is under its name by
+            // then is what is used, fetched or left
+            for (at, (to, remote)) in files.iter().enumerate() {
                 if at > 0 {
                     said(Said::Part(FETCHING[1]));
                 }
-                if *ours {
+                if ours(done, to, remote)? {
                     fetched(asked, done, said, to, remote)?;
+                }
+            }
+            // the window is told of files that are there and are the
+            // ones of the model, whoever put them there
+            for (to, remote) in &files {
+                let same = to.is_file() && aildb::embed::file_sha256(to)? == remote.sha256;
+                if !same {
+                    return Err(Error::invalid(format!(
+                        "{} is not the file of the model any more: it was left as it is",
+                        to.display()
+                    )));
                 }
             }
             let named = Named {
@@ -259,7 +273,7 @@ fn the_model(
                 // a model with a projector was chosen for what it
                 // embeds, with whatever variant
                 card: offered.projector.is_none().then_some(offered.card),
-                projector: files.get(1).map(|(to, ..)| to.clone()),
+                projector: files.get(1).map(|(to, _)| to.clone()),
             };
             (files.swap_remove(0).0, named)
         }
@@ -342,11 +356,24 @@ fn fetched(
     remote: &fetch::Remote,
 ) -> Result<()> {
     let part = fetch::part(to);
+    // a file that an installation listed is this one's to keep or to
+    // write again, and any other name is taken only while no file
+    // has it: what someone puts there while the file is fetched
+    // stays, and is not listed
+    let listed = done
+        .manifest
+        .entries
+        .contains(&Entry::Kept(to.to_path_buf()));
+    let fetch = if listed {
+        fetch::fetch
+    } else {
+        fetch::fetch_new
+    };
     // the part is listed before it is written, and the file only
     // once it is whole: a fetch that fails lists no file that
     // someone may put there later
     done.manifest.kept(&part)?;
-    let whole = fetch::fetch(remote, to, &asked.stop, &mut |done, of| {
+    let whole = fetch(remote, to, &asked.stop, &mut |done, of| {
         said(Said::Fetched { done, of })
     })?;
     if !whole {

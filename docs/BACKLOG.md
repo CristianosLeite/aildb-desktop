@@ -235,3 +235,13 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   and a line beside it says what is missing; a file on the disk and
   no model are a small line under the question, with a way back
   (`docs/install.md`).
+- [x] The files of a model looked at again when their turn comes
+  (2026-12-16): whether a file was the installation's to fetch was
+  asked of both files of a model before the first was fetched, so
+  a file that was put under the name of the projector meanwhile was
+  written over, listed and taken away with the installation, and a
+  projector of someone else that was moved away was named in
+  `gui.json`. Each file is asked again right before it is fetched,
+  a file that is fetched as a new one takes its name only while no
+  file has it, and both are read for their sums before the settings
+  are written (`docs/install.md`).

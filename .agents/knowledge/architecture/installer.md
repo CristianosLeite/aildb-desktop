@@ -216,6 +216,31 @@ follows was chosen on 2026-12-13 and waits for review.
   the projector fails, which fetches 1.1 GB again at the next try;
   and to name the model in `gui.json` without its projector, which
   gives the window a model of images that leaves every picture out.
+- **A file of a model is looked at again when its turn comes, and
+  a new one never takes the name of another** (2026-12-16). Whether
+  a file is this installation's to fetch was asked of both files
+  before the first was fetched and kept: after the minutes of that
+  fetch a file that someone had put under the name of the projector
+  was written over, listed as kept and taken away by a removal, and
+  a projector of someone else that was gone by then was named in
+  `gui.json`. The first look stays, so that nothing is fetched for a
+  model whose other file cannot be written; each file is asked
+  again right before it is fetched; and before `gui.json` is
+  written both are read once more for their sums. A file under a
+  name that no installation listed is published by `fetch_new`,
+  which makes the name as a hard link of the part
+  (`std::fs::hard_link`) and then removes the part: `link` and
+  `CreateHardLink` refuse a name that is there, where `rename`
+  replaces it on Unix. It is one call of the standard library on
+  every system, so there is no module for a platform. A name that
+  an installation listed is still renamed over, since that file is
+  the installation's to write again. Where the file system makes
+  no hard link (FAT, exFAT) the name is looked at and the part
+  renamed, which leaves the gap; that waits for review. Rejected:
+  `renameat2` with `RENAME_NOREPLACE`, which is of Linux alone and
+  needs its own call on the two others; and a file made with
+  `create_new` and copied into, which shows the name before its
+  1 GB is whole. The publication was run on Linux alone.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

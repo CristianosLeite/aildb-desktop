@@ -290,6 +290,31 @@ from the bytes that are there, by a request for the rest; a server
 that answers with the whole file has it written anew. A file that
 is there with that SHA-256 is not fetched.
 
+A file under the name of the model that no installation listed is
+someone else's. If it is the file that would be fetched, it is used
+and never written nor listed, so that no removal takes it away; any
+other is left as it is, and the model is not installed. Since
+2026-12-16 that is asked of each file again when its turn comes,
+and not only before the first is fetched, which takes minutes for a
+model of two files: a file that was put under the name of the
+projector by then stops the model, and one of someone else that is
+gone by then is fetched. A file that this installation fetches under
+a name that no installation listed takes that name only while no
+file has it: it is given the name as a second name of the part
+(`link`, `CreateHardLink`), which no system makes over a file that
+is there, and the name of the part is taken away then, so a file
+that is put there while the other is fetched stays, with the part
+beside it. On a file system that gives a file no second name the
+name is looked at and the part renamed, which does not stop a file
+that is put there between the two. Before the settings are written
+every file of the model is read once more, and a file that is gone
+or is another by then leaves the window without a model, with a
+line that says which. `installer/tests/model.rs` puts another file
+under the name of the projector while the model is fetched and
+while the projector is, and moves a projector of someone else away
+while the model is fetched; `installer/tests/fetch.rs` has the name
+taken at each of those moments.
+
 The model is then named in the settings of the window, `gui.json`,
 with the prefixes it asks for, its name and whether it is the one
 for a card, so that the index of a directory that has none begins

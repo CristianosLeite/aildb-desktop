@@ -786,6 +786,152 @@ fn a_projector_that_is_not_fetched_leaves_no_model() {
     assert_eq!(tree(&home), before);
 }
 
+/// What is under the name of the projector when its turn comes is
+/// what counts, and not what was there before the model was fetched,
+/// which takes minutes: a file that someone put there by then stays
+/// as it is and is no file of the installation, and one of someone
+/// else that is gone by then is fetched.
+#[test]
+fn a_projector_that_is_another_when_its_turn_comes() {
+    let fetching = |s: &Said| matches!(s, Said::Fetched { .. });
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+
+    // another file is put under its name while the model is fetched
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [first, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    let mut put = false;
+    let done = install::install(&env, &a, &mut |s| {
+        if fetching(&s) && !put {
+            put = true;
+            fs::write(&projector, b"of a person").unwrap();
+        }
+    })
+    .unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].starts_with("the model was not installed, and one is chosen in the window: ")
+            && done.notes[0].contains("is there already and is not the model that is fetched"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(
+        (
+            first.1.lock().unwrap().len(),
+            second.1.lock().unwrap().len()
+        ),
+        (1, 0)
+    );
+    assert_eq!(fs::read(&projector).unwrap(), b"of a person");
+    assert!(
+        !done
+            .manifest
+            .entries
+            .contains(&Entry::Kept(projector.clone()))
+    );
+    assert!(!a.settings.as_ref().unwrap().exists());
+    install::uninstall(&env, None).unwrap();
+    assert_eq!(fs::read(&projector).unwrap(), b"of a person");
+    assert!(!models(&home).join(model::PICTURE_FILE).exists());
+
+    // and while the projector itself is fetched: the file that was
+    // fetched does not take the name
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [_, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    let mut its_turn = false;
+    let done = install::install(&env, &a, &mut |s| {
+        its_turn |= s == Said::Part("Fetching the projector of the model");
+        if its_turn && fetching(&s) {
+            fs::write(&projector, b"of a person").unwrap();
+        }
+    })
+    .unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("is there already and is no file that was fetched here"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(second.1.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(&projector).unwrap(), b"of a person");
+    assert!(
+        !done
+            .manifest
+            .entries
+            .contains(&Entry::Kept(projector.clone()))
+    );
+    assert!(!a.settings.as_ref().unwrap().exists());
+    install::uninstall(&env, None).unwrap();
+    assert_eq!(fs::read(&projector).unwrap(), b"of a person");
+    assert!(!fetch::part(&projector).exists());
+
+    // the projector of someone else, which is the one of the model,
+    // is moved away while the model is fetched: it is fetched then,
+    // and the window is told of a file that is there
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [first, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    fs::create_dir_all(models(&home)).unwrap();
+    fs::write(&projector, PROJECTOR).unwrap();
+    let away = top.path().join("away");
+    let mut moved = false;
+    let done = install::install(&env, &a, &mut |s| {
+        if fetching(&s) && !moved {
+            moved = true;
+            fs::rename(&projector, &away).unwrap();
+        }
+    })
+    .unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(
+        (
+            first.1.lock().unwrap().len(),
+            second.1.lock().unwrap().len()
+        ),
+        (1, 1)
+    );
+    assert_eq!(fs::read(&projector).unwrap(), PROJECTOR);
+    assert!(
+        done.manifest
+            .entries
+            .contains(&Entry::Kept(projector.clone()))
+    );
+    assert_eq!(
+        settings(a.settings.as_ref().unwrap())["model"]["projector"],
+        projector.to_str().unwrap()
+    );
+
+    // and one that is moved away once its turn has come and gone, by
+    // the end of the fetch of nothing: the window is told no model
+    // whose projector is not there
+    let top = tempfile::tempdir().unwrap();
+    let (offered, _) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let (file, projector) = (
+        models(&home).join(model::PICTURE_FILE),
+        models(&home).join(model::PICTURE_PROJECTOR),
+    );
+    fs::create_dir_all(models(&home)).unwrap();
+    fs::write(&file, PICTURES).unwrap();
+    fs::write(&projector, PROJECTOR).unwrap();
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part("Fetching the projector of the model") {
+            fs::rename(&file, top.path().join("away")).unwrap();
+        }
+    })
+    .unwrap();
+    assert!(
+        done.notes[0].contains("is not the file of the model any more"),
+        "{:?}",
+        done.notes
+    );
+    assert!(!a.settings.as_ref().unwrap().exists());
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {
