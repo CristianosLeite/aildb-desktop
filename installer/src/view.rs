@@ -12,7 +12,7 @@ use iced::{Alignment, Element, Font, Length, Padding};
 
 use crate::install::PROCESSOR;
 use crate::licences::{self, Licence};
-use crate::wizard::{Chosen, Message, Step, Wizard};
+use crate::wizard::{Chosen, Message, Other, Step, Wizard};
 
 type El<'a> = Element<'a, Message>;
 
@@ -211,22 +211,33 @@ impl Wizard {
         )
     }
 
-    /// What the step of the options says of each model that it can
-    /// fetch, before one is: the model of texts of the variant, and
-    /// the one that embeds pictures as well, each with about what is
-    /// fetched for it.
-    pub fn model_offers(&self) -> [String; 2] {
+    /// What the step of the options says is fetched, before it is,
+    /// with about how much it is: the model that the answers choose,
+    /// or, while an answer is missing, the model of either answer, so
+    /// that a person answers knowing both. Nothing where a file or no
+    /// model was taken in the place of an answer.
+    pub fn download_line(&self) -> Option<String> {
+        if self.other.is_some() {
+            return None;
+        }
         let texts = self.offered_model();
         let pictures = &self.setup.picture_model;
-        [
-            format!("Texts: {}, a download of {}.", texts.name, texts.size()),
-            format!(
-                "Texts and pictures: {}, a download of {}. It embeds pictures of PNG and \
-                 JPEG as well as texts, and is larger and slower than the model of texts.",
+        Some(match self.chosen() {
+            Some(Chosen::Pictures) => format!(
+                "Download: {}, {}. It embeds texts too, and is larger and slower than the \
+                 model of texts.",
                 pictures.name,
                 pictures.size()
             ),
-        ]
+            Some(_) => format!("Download: {}, {}.", texts.name, texts.size()),
+            None => format!(
+                "Without pictures: {}, {}. With pictures: {}, {}.",
+                texts.name,
+                texts.size(),
+                pictures.name,
+                pictures.size()
+            ),
+        })
     }
 
     pub fn view(&self) -> El<'_> {
@@ -338,6 +349,10 @@ impl Wizard {
                     Some(Message::Back),
                 ));
                 buttons = buttons.push(space().width(Length::Fill));
+                // why the button gives nothing, where it does not
+                if let Some(waits) = self.waits() {
+                    buttons = buttons.push(text(waits).size(12).style(theme::accent_text));
+                }
                 buttons = buttons.push(action(Icon::Play, "Install", true, next));
             }
             Step::Installing => {
@@ -724,32 +739,79 @@ impl Wizard {
             ));
         }
 
-        let [texts, pictures] = self.model_offers();
-        let chip = |label: String, chosen: Chosen| -> El<'_> {
-            button(text(label).size(13))
-                .padding([7, 12])
-                .style(theme::chip_button(self.model == chosen))
-                .on_press(Message::Model(chosen))
-                .into()
+        // a small button of a line: an answer, or what is taken in
+        // its place
+        let small = |label: &'static str, taken: bool, message: Option<Message>| {
+            button(text(label).size(12))
+                .padding([4, 12])
+                .style(theme::chip_button(taken))
+                .on_press_maybe(message)
         };
         let mut model = column![
-            text("Embedding model").size(15),
-            text("aildb turns text into vectors with a model file, which the window asks for before it indexes.")
-                .size(12)
-                .style(theme::secondary_text),
+            text("What will you index?").size(15),
+            // every model embeds these: the line is no question
             row![
-                chip("Texts".to_string(), Chosen::Fetch),
-                chip("Texts and pictures".to_string(), Chosen::Pictures),
-                chip("A file on this disk".to_string(), Chosen::File),
-                chip("No model".to_string(), Chosen::Nothing),
+                icon(Icon::Check, 14.0, Tone::Accent),
+                text("Texts and documents").size(13),
+                text("text, PDF, Excel and Word")
+                    .size(12)
+                    .style(theme::secondary_text),
             ]
-            .spacing(8),
-            text(texts).size(12),
-            text(pictures).size(12),
+            .spacing(10)
+            .align_y(Alignment::Center),
         ]
         .spacing(10);
-        match self.model {
-            Chosen::Fetch | Chosen::Pictures => {
+        // a line for each kind that a model is chosen by, which a
+        // person answers; with a file or no model taken, the question
+        // is put aside and its buttons give nothing
+        for (kind, answer) in &self.answers {
+            let asked = self.other.is_none();
+            let says = |said: bool| asked.then_some(Message::Answer(*kind, said));
+            let name = kind.name().to_lowercase();
+            model = model.push(
+                row![
+                    // under the mark of the line over it
+                    space().width(14),
+                    text(kind.name()).size(13),
+                    text(kind.formats()).size(12).style(theme::secondary_text),
+                    space().width(Length::Fill),
+                    container(small("Yes", asked && *answer == Some(true), says(true)))
+                        .id(Id::from(format!("{name}-yes"))),
+                    container(small("No", asked && *answer == Some(false), says(false)))
+                        .id(Id::from(format!("{name}-no"))),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            );
+        }
+        let mut other = row![
+            text("Other:").size(12).style(theme::secondary_text),
+            small(
+                "use a model file that is on this disk",
+                self.other == Some(Other::File),
+                Some(Message::Other(Some(Other::File)))
+            ),
+            small(
+                "fetch no model now",
+                self.other == Some(Other::Nothing),
+                Some(Message::Other(Some(Other::Nothing)))
+            ),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if self.other.is_some() {
+            other = other.push(small(
+                "back to the question",
+                false,
+                Some(Message::Other(None)),
+            ));
+        }
+        model = model.push(other);
+        if let Some(line) = self.download_line() {
+            model = model.push(text(line).size(12));
+        }
+        match self.chosen() {
+            Some(Chosen::Fetch | Chosen::Pictures) => {
                 // the agreement stands over the note of the model, so
                 // that it is in the window without a scroll where a
                 // card over this one took its place
@@ -767,7 +829,7 @@ impl Wizard {
                         .style(theme::secondary_text),
                 );
             }
-            Chosen::File => {
+            Some(Chosen::File) => {
                 model = model.push(
                     row![
                         field(
@@ -783,7 +845,16 @@ impl Wizard {
                     .align_y(Alignment::End),
                 );
             }
-            Chosen::Nothing => {}
+            Some(Chosen::Nothing) => {
+                model = model.push(
+                    text(
+                        "No model is fetched: the window asks for a model file before it indexes.",
+                    )
+                    .size(12)
+                    .style(theme::secondary_text),
+                );
+            }
+            None => {}
         }
         content = content.push(card(model));
 

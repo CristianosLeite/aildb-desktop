@@ -224,3 +224,14 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   pair is agreed to apart, and `gui.json` names the model with its
   projector, which the Index view offers a directory that has no
   index (`docs/install.md`, `docs/desktop.md`).
+- [x] The model asked for as what will be indexed (2026-12-16): the
+  step of the options had the models as a row of four badges with
+  the model of texts taken, so a person went on without saying what
+  they would index, and a row grows too wide with a further kind.
+  The step asks `What will you index?`: texts and documents always,
+  and pictures as a question that is answered yes or no, from which
+  the model follows; a line says what is fetched and about how much,
+  for both models before the answer; `Install` waits for the answer
+  and a line beside it says what is missing; a file on the disk and
+  no model are a small line under the question, with a way back
+  (`docs/install.md`).

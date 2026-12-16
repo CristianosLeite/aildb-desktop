@@ -15,12 +15,21 @@ use aildb_installer::install::Said;
 use aildb_installer::model::{self, Model, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
-use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
+use aildb_installer::wizard::{Chosen, Kind, Message, Other, Setup, Step, Wizard};
 use common::{
     Answer, CARD, CLIENT, PROCESSOR, SMALL, aildb, payload_of, script, serve, sha256, tree,
 };
 
 const MODEL: &[u8] = b"a model of GGUF, as far as a test goes";
+
+/// What the buttons of the model send: the two answers to whether
+/// pictures will be indexed, the two things that are taken in the
+/// place of an answer, and the way back to the question.
+const YES: Message = Message::Answer(Kind::Pictures, true);
+const NO: Message = Message::Answer(Kind::Pictures, false);
+const FILE: Message = Message::Other(Some(Other::File));
+const NOTHING: Message = Message::Other(Some(Other::Nothing));
+const BACK: Message = Message::Other(None);
 const PICTURES: &[u8] = b"a model that embeds pictures too";
 const PROJECTOR: &[u8] = b"and the projector of that model";
 
@@ -181,7 +190,7 @@ fn the_steps_of_an_installation() {
     // the model that is offered follows the variant, and the licence
     // of one is not the agreement to that of the other
     assert_eq!(w.offered_model().file, model::CARD_FILE);
-    send(&mut w, [Message::AgreeModel(true)]);
+    send(&mut w, [NO, Message::AgreeModel(true)]);
     // the installation is given the model of the processor beside it,
     // for a variant that turns out not to compute on a card
     let asked = w.asked().unwrap();
@@ -197,27 +206,39 @@ fn the_steps_of_an_installation() {
     );
     assert_eq!(w.step, Step::Options);
 
-    // the options: the model that is fetched has a licence of its own
-    assert_eq!(w.model, Chosen::Fetch);
+    // the options: the model of texts, since pictures are not to be
+    // indexed, and the step says what it waits for
+    assert_eq!(w.chosen(), Some(Chosen::Fetch));
     assert!(!w.can_next());
-    send(&mut w, [Message::Model(Chosen::Nothing)]);
-    assert!(w.can_next());
-    send(&mut w, [Message::Model(Chosen::File)]);
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model.")
+    );
+    send(&mut w, [NOTHING]);
+    assert!(w.can_next() && w.waits().is_none());
+    send(&mut w, [FILE]);
     assert!(!w.can_next());
+    assert_eq!(w.waits().as_deref(), Some("Name the model file."));
     send(&mut w, [Message::ModelFile("/models/m.gguf".to_string())]);
     assert!(w.can_next());
     send(&mut w, [Message::Dir("  ".to_string())]);
     assert!(!w.can_next());
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Name the directory of the files.")
+    );
     let dir = home.join(".local/share/aildb");
+    // back at the question, with the answer it had: the model that
+    // is fetched has a licence of its own
     send(
         &mut w,
-        [
-            Message::Dir(dir.display().to_string()),
-            Message::Model(Chosen::Fetch),
-            Message::Next,
-        ],
+        [Message::Dir(dir.display().to_string()), BACK, Message::Next],
     );
-    assert_eq!(w.step, Step::Options);
+    assert_eq!((w.step, w.chosen()), (Step::Options, Some(Chosen::Fetch)));
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model.")
+    );
     send(&mut w, [Message::AgreeModel(true)]);
     assert!(w.can_next());
 
@@ -331,11 +352,7 @@ fn an_installation_that_fails_is_said() {
     look(&mut w);
     send(
         &mut w,
-        [
-            Message::Variant("cpu".to_string()),
-            Message::Next,
-            Message::Model(Chosen::Nothing),
-        ],
+        [Message::Variant("cpu".to_string()), Message::Next, NOTHING],
     );
     install(&mut w);
     assert_eq!(w.step, Step::Failed);
@@ -408,7 +425,7 @@ fn a_card_of_little_memory_is_chosen_and_not_taken() {
         [
             Message::Variant("vulkan".to_string()),
             Message::Next,
-            Message::Model(Chosen::Nothing),
+            NOTHING,
             Message::Path(false),
             Message::Shortcut(false),
         ],
@@ -459,7 +476,7 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
 
     send(&mut w, [Message::AgreeCuda(true), Message::Next]);
     assert_eq!(w.step, Step::Options);
-    send(&mut w, [Message::Model(Chosen::Nothing)]);
+    send(&mut w, [NOTHING]);
     let said = install(&mut w);
     assert_eq!(w.step, Step::Done, "{:?}", w.error);
     assert_eq!(said[0], Said::Part("Fetching the variant of CUDA"));
@@ -538,14 +555,7 @@ fn a_variant_of_cuda_that_is_not_fetched_leads_back_to_the_card() {
     send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
     look(&mut w);
     assert_eq!(w.variant, "cuda");
-    send(
-        &mut w,
-        [
-            Message::AgreeCuda(true),
-            Message::Next,
-            Message::Model(Chosen::Nothing),
-        ],
-    );
+    send(&mut w, [Message::AgreeCuda(true), Message::Next, NOTHING]);
     assert!(!w.cuda_not_fetched());
     install(&mut w);
     assert_eq!(w.step, Step::Failed);
@@ -577,7 +587,7 @@ fn the_removal_is_of_the_installation_it_was_started_for() {
         let mut w = Wizard::new(m.setup(None), false);
         send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
         look(&mut w);
-        send(&mut w, [Message::Next, Message::Model(Chosen::Nothing)]);
+        send(&mut w, [Message::Next, NOTHING]);
         if let Some(dir) = dir {
             // the links and the shortcut are those of the first, and
             // a second installation does not write over them
@@ -662,7 +672,7 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
     // the one variant it has, which is the one it installs whatever
     // the look at the machine said of it
     w.variant = "vulkan".to_string();
-    drop(w.update(Message::Model(Chosen::Fetch)));
+    send(&mut w, [NO]);
     assert_eq!(w.offered_model().name, "Qwen3-Embedding-0.6B");
     // the step of the options says the other model, and nothing of an
     // executable of the processor, which this installer has not
@@ -748,60 +758,89 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     send(&mut w, [Message::Next]);
     assert_eq!(w.step, Step::Options);
 
-    // the model of texts is the one that is chosen until a person
-    // chooses the other
-    assert_eq!(w.model, Chosen::Fetch);
-    assert_eq!(w.fetched_model().unwrap().file, model::CARD_FILE);
-    // what each is, and about what is fetched for it, is said before
-    // one is chosen: the sizes are those of the files of the test
+    // nothing is chosen at first: the model is the one of what a
+    // person says will be indexed, and the step waits for it
+    assert_eq!(w.answers, [(Kind::Pictures, None)]);
+    assert_eq!(w.chosen(), None);
+    assert!(w.fetched_model().is_none() && !w.can_next());
     assert_eq!(
-        w.model_offers(),
-        [
-            "Texts: Qwen3-Embedding-0.6B, a download of less than 1 MB.".to_string(),
-            "Texts and pictures: Qwen3-VL-Embedding-2B, a download of less than 1 MB, in two \
-             files. It embeds pictures of PNG and JPEG as well as texts, and is larger and \
-             slower than the model of texts."
-                .to_string()
-        ]
+        w.waits().as_deref(),
+        Some("Say whether you will index pictures, or take another model.")
     );
-    // the licence of one is not the agreement to that of the other,
-    // from the one to the other and by way of a file
-    send(
-        &mut w,
-        [Message::AgreeModel(true), Message::Model(Chosen::Pictures)],
+    // an agreement before the answer is to no model, and installs
+    // nothing
+    send(&mut w, [Message::AgreeModel(true), Message::Next]);
+    assert_eq!(w.step, Step::Options);
+    // what either answer fetches is said before it is given, and
+    // about how much: the sizes are those of the files of the test
+    assert_eq!(
+        w.download_line().as_deref(),
+        Some(
+            "Without pictures: Qwen3-Embedding-0.6B, less than 1 MB. With pictures: \
+             Qwen3-VL-Embedding-2B, less than 1 MB, in two files."
+        )
+    );
+
+    // no: the model of texts of the variant
+    send(&mut w, [NO]);
+    assert_eq!(w.chosen(), Some(Chosen::Fetch));
+    assert_eq!(w.fetched_model().unwrap().file, model::CARD_FILE);
+    assert_eq!(
+        w.download_line().as_deref(),
+        Some("Download: Qwen3-Embedding-0.6B, less than 1 MB.")
+    );
+    // the agreement of before the answer was to no model
+    assert!(!w.agreed.model && !w.can_next());
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model.")
+    );
+    send(&mut w, [Message::AgreeModel(true)]);
+    assert!(w.can_next() && w.waits().is_none());
+    // the same answer again changes nothing
+    send(&mut w, [NO]);
+    assert!(w.agreed.model);
+
+    // yes: the model that embeds pictures, whose licence is another
+    send(&mut w, [YES]);
+    assert_eq!(w.chosen(), Some(Chosen::Pictures));
+    assert_eq!(w.fetched_model().unwrap().file, model::PICTURE_FILE);
+    assert_eq!(
+        w.download_line().as_deref(),
+        Some(
+            "Download: Qwen3-VL-Embedding-2B, less than 1 MB, in two files. It embeds texts \
+             too, and is larger and slower than the model of texts."
+        )
     );
     assert!(!w.agreed.model && !w.can_next());
-    send(
-        &mut w,
-        [Message::AgreeModel(true), Message::Model(Chosen::Pictures)],
-    );
+    send(&mut w, [Message::AgreeModel(true)]);
+    assert!(w.can_next());
+    // and back to no asks again
+    send(&mut w, [NO]);
+    assert!(!w.agreed.model);
+    send(&mut w, [YES, Message::AgreeModel(true)]);
+
+    // a file, or no model, in the place of the answer: the question
+    // is put aside, nothing is said to be fetched, and the answer
+    // and its agreement are there again on the way back
+    send(&mut w, [FILE]);
+    assert_eq!(w.chosen(), Some(Chosen::File));
+    assert!(w.download_line().is_none() && w.fetched_model().is_none());
+    assert_eq!(w.waits().as_deref(), Some("Name the model file."));
+    send(&mut w, [NOTHING]);
+    assert_eq!(w.chosen(), Some(Chosen::Nothing));
+    assert!(w.can_next());
+    assert!(w.asked().unwrap().model.is_none());
+    send(&mut w, [BACK]);
+    assert_eq!(w.chosen(), Some(Chosen::Pictures));
     assert!(w.agreed.model && w.can_next());
-    send(
-        &mut w,
-        [Message::Model(Chosen::File), Message::Model(Chosen::Fetch)],
-    );
-    assert!(!w.agreed.model);
-    send(
-        &mut w,
-        [
-            Message::AgreeModel(true),
-            Message::Model(Chosen::Nothing),
-            Message::Model(Chosen::Pictures),
-        ],
-    );
-    assert!(!w.agreed.model);
-    // a file and back to the model of texts keeps what was agreed to
-    send(
-        &mut w,
-        [
-            Message::Model(Chosen::Fetch),
-            Message::AgreeModel(true),
-            Message::Model(Chosen::File),
-            Message::Model(Chosen::Fetch),
-        ],
-    );
-    assert!(w.agreed.model);
-    send(&mut w, [Message::Model(Chosen::Pictures)]);
+    // from a question that was not answered they are taken too, and
+    // the way back leads to it as it was
+    let mut other = Wizard::new(w.setup.clone(), false);
+    send(&mut other, [NOTHING]);
+    assert_eq!(other.chosen(), Some(Chosen::Nothing));
+    send(&mut other, [BACK]);
+    assert_eq!(other.chosen(), None);
 
     // the note of the model that is chosen says its two files, where
     // they are from and who made them, and nothing of a video
@@ -821,9 +860,6 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     let asked = w.asked().unwrap();
     assert!(matches!(&asked.model, Some(Model::Fetch(m)) if m.file == model::PICTURE_FILE));
     assert!(asked.processor_model.is_none());
-    send(&mut w, [Message::Next]);
-    assert_eq!(w.step, Step::Options);
-    send(&mut w, [Message::AgreeModel(true)]);
     assert!(w.can_next());
 
     let said = install(&mut w);

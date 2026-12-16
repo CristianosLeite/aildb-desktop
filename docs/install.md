@@ -30,10 +30,15 @@ gives no message.
    the place of the fetch.
 4. **Options.** The directory of the files, whether the commands
    are found by their names, whether a shortcut is made, and the
-   model: the one of texts that is fetched for the variant that was
-   chosen, the one that embeds pictures as well as texts, each with
-   about what is fetched for it and with its licence to agree to, a
-   file on the disk, or none. A program that has the name of a
+   model, which is asked for as what will be indexed: texts and
+   documents always, and pictures as a question that a person
+   answers with yes or no. The answer chooses the model that is
+   fetched, the one of texts of the variant or the one that embeds
+   pictures as well, which is said with about what is fetched for
+   it and has its licence to agree to; a file on the disk, or no
+   model, is taken in the place of an answer. The step installs
+   once the question is answered, and says beside its button what
+   it still waits for. A program that has the name of a
    command already is said there, with the choice to give it
    another name.
 5. **Install.** The part that is running, and for a fetch a bar and
@@ -76,9 +81,8 @@ server, while one that the installation needs is missing.
 The first three are one agreement, the second step of the window;
 the others are asked where the variant and the model are chosen.
 The agreement to the licence of a model is to that of the model
-that is chosen then: it is asked again when the model that embeds
-pictures is chosen in the place of the one of texts, or the other
-way.
+that the answer chooses then: it is asked again when the answer is
+another, since the model is.
 `--silent` installs only with `--accept-licences`, which agrees to
 all of them, and `--licences` prints every text.
 
@@ -313,11 +317,11 @@ Since 2026-12-16 a person may take, in the place of the model of
 texts of the variant, one that embeds pictures as well as texts:
 Qwen3-VL-Embedding-2B, which is two files, the model and its
 projector (`docs/embedding.md` of aildb). Nothing fetches it but
-that choice: the model that is chosen when the step opens, and the
-one of `--silent`, is the one of texts of the variant, as before.
+the word of a person: in the window the answer that pictures will
+be indexed, and without a window the option `--picture-model`.
 Whoever takes it fetches that pair and no model of texts, since it
-embeds texts too. The engine reads pictures of PNG and of JPEG and
-no video, and the step says so.
+embeds texts too. The engine reads pictures of PNG and of JPEG, and
+the step names those two.
 
 | File | Bytes | SHA-256 |
 |---|---|---|
@@ -338,22 +342,62 @@ answered with `x-linked-size: 1107410656` and that sum as
 fetched from that address by the installer: the tests fetch from
 servers of their own.
 
-What is fetched is said before it is. The step of the options has a
-line for each model it can fetch, whichever is chosen:
+Since 2026-12-16 the step of the options does not offer the models
+by their names: it asks what will be indexed, as lines one under
+another.
 
 ```
-Texts: nomic-embed-text v1.5, a download of about 84 MB.
-Texts and pictures: Qwen3-VL-Embedding-2B, a download of about 1.9 GB, in two files. It embeds pictures of PNG and JPEG as well as texts, and is larger and slower than the model of texts.
+What will you index?
+✓ Texts and documents   text, PDF, Excel and Word
+  Pictures              PNG and JPEG                        [Yes] [No]
+Other: [use a model file that is on this disk] [fetch no model now]
 ```
 
-and with a variant for a card the first is `Texts:
-Qwen3-Embedding-0.6B, a download of about 0.6 GB.` The figures are
+The first line is no question, since every model embeds texts. The
+line of pictures is one, and neither answer is taken when the step
+opens, also over an installation that is there: the step takes
+nothing else from such an installation either, and a model that it
+fetched is found by its sum and not fetched again. No to pictures
+is the model of texts of the variant, and yes is
+Qwen3-VL-Embedding-2B with its projector. A line under them says
+what is fetched and about how much, before the answer for both and
+after it for the model it chose, here with a variant for a card:
+
+```
+Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.
+Download: Qwen3-Embedding-0.6B, about 0.6 GB.
+Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts too, and is larger and slower than the model of texts.
+```
+
+and with the variant of the processor the model of texts is
+`nomic-embed-text v1.5, about 84 MB`. Under that line are the
+agreement to the licence of the model that the answer chose, which
+is asked again when the answer is another, and then the note of
+that model. `Install` gives nothing until the question is answered
+and the licence agreed to, and a line beside it says which is
+missing: `Say whether you will index pictures, or take another
+model.`, `Agree to the licence of the model.`, and for the other
+things the step needs `Name the model file.` and `Name the directory
+of the files.`
+
+A file on the disk and no model are the small line `Other:`. One
+that is taken puts the question aside: its buttons give nothing, no
+answer is needed, and nothing is said to be fetched; a third button,
+`back to the question`, leads back to it with the answer and the
+agreement it had. What each of the two does is as it was.
+
+The question is of the window alone. A command line says what it
+means by its options: `--silent` fetches the model of texts of the
+variant unless `--picture-model`, `--model` or `--no-model` is
+named, and asks nothing.
+
+The figures are
 computed from the bytes of the files that are fetched
 (`model::about`): megabytes without a fraction below a hundred of
 them and gigabytes with one decimal from there on, of powers of
 ten, and the sum of the two files for the pair. That the pair is
 slower is said without a figure: none was measured beside the
-models of texts. The note under the choice names the two files
+models of texts. The note under the agreement names the two files
 with their sizes, the repository and who made the conversion.
 `--help` says the three models with those sizes, and `--silent`
 prints `the model <name> is fetched: <size>` before it fetches one.
@@ -792,9 +836,11 @@ compiled without the window. `wizard.rs` gives the state of the
 window the messages that clicks send and does the work of each as
 its thread does: the steps of an installation, with each button
 that waits, an installation that fails, the removal, the variant of
-CUDA fetched once its licence is agreed to, the model of pictures
-chosen in the place of the one of texts, with its licence asked
-again, and the settings read by the code of aildb-desktop. `window.rs` draws every step without
+CUDA fetched once its licence is agreed to, the question of the
+pictures not answered, answered with no and with yes, the reason
+the step waits for and the licence asked again at each, a file and
+no model taken in the place of an answer and the way back, and the
+settings read by the code of aildb-desktop. `window.rs` draws every step without
 a display at 900x720 with the simulator of iced and clicks through
 them; `make shots` writes each as a PNG file.
 
@@ -950,14 +996,16 @@ read. In those runs the window of the installer was not opened, and
 neither was the window it installed.
 
 On 2026-12-16, on Linux x86-64, `make test` passed at the commit
-that has this paragraph, and `make shots` wrote the fifteen pictures
-of the steps of the installer. Of them the step of the options was
-looked at, with the model of texts and with the one of pictures
-chosen and the card of a program that has the name of a command
-over the model: the four choices are in one row, the line of each
-model that is fetched says about how much it is, and the agreement
-to the licence is in the window of 900 by 720 without a scroll,
-with the note of the model cut under it. The two files of the model
+that has this paragraph, and `make shots` wrote the seventeen
+pictures of the steps of the installer. Of them the step of the
+options was looked at, with the card of a program that has the name
+of a command over the model: with the question not answered, the
+two lines, the line `Other:`, the sizes of both models and, beside
+`Install`, what the step waits for; answered with yes and with no,
+the answer marked, the line of what is fetched and the agreement
+to the licence in the window of 900 by 720 without a scroll, with
+the note of the model cut under it; and with a file taken, the
+buttons of the question dimmed and the way back. The two files of the model
 of pictures were not fetched from their address, by the installer
 or by hand: the tests fetch from servers of their own, and what was
 asked of the address is its headers. The window was not opened on a

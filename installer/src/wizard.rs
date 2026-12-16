@@ -77,7 +77,46 @@ impl Step {
     ];
 }
 
-/// The model of an installation, as it is chosen.
+/// A kind of file that is indexed only with a model that embeds it,
+/// which the step of the options asks a person about. Texts and
+/// documents are no kind: every model embeds them. A further kind is
+/// a further line of the step, and a further question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Pictures,
+}
+
+impl Kind {
+    /// The kinds that are asked about, in the order of their lines.
+    pub const ALL: [Kind; 1] = [Kind::Pictures];
+
+    /// What a person reads of it: its name, and the formats of it
+    /// that the engine reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Pictures => "Pictures",
+        }
+    }
+
+    pub fn formats(self) -> &'static str {
+        match self {
+            Kind::Pictures => "PNG and JPEG",
+        }
+    }
+}
+
+/// What a person takes in the place of an answer: the question is
+/// put aside then, and no model is chosen from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Other {
+    /// A file that is on the disk.
+    File,
+    /// No model is fetched: the window asks for one.
+    Nothing,
+}
+
+/// The model of an installation, as the answers and what was taken
+/// in their place come to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chosen {
     /// The model of texts that is offered with the variant is
@@ -113,7 +152,11 @@ pub enum Message {
     Path(bool),
     Shortcut(bool),
     Replace(bool),
-    Model(Chosen),
+    /// Whether a kind of file will be indexed, as a person says.
+    Answer(Kind, bool),
+    /// A file or no model is taken in the place of an answer, or the
+    /// question is come back to.
+    Other(Option<Other>),
     ModelFile(String),
     PickModel,
     /// The directory of the MCP server.
@@ -150,7 +193,11 @@ pub struct Wizard {
     pub cuda_file: Option<PathBuf>,
     pub dir: String,
     pub wanted: Wanted,
-    pub model: Chosen,
+    /// Whether each kind will be indexed: nothing until a person
+    /// says, since the model is chosen from it.
+    pub answers: Vec<(Kind, Option<bool>)>,
+    /// What was taken in the place of an answer.
+    pub other: Option<Other>,
     pub model_file: String,
     /// The clients of MCP that are on the machine, those that are
     /// given the server, and the directory it is of: none while it
@@ -198,7 +245,8 @@ impl Wizard {
                 shortcut: true,
                 replace: false,
             },
-            model: Chosen::Fetch,
+            answers: Kind::ALL.iter().map(|kind| (*kind, None)).collect(),
+            other: None,
             model_file: String::new(),
             mcp_clients: clients.clone(),
             clients,
@@ -289,7 +337,7 @@ impl Wizard {
     /// Whether the installation that was made named a model to the
     /// window.
     pub fn model_is_there(&self) -> bool {
-        self.model != Chosen::Nothing
+        self.chosen() != Some(Chosen::Nothing)
             && self.done.as_ref().is_some_and(|done| {
                 !done
                     .notes
@@ -312,10 +360,66 @@ impl Wizard {
     /// texts of the variant, the one that embeds pictures where that
     /// was chosen, and none where a file or nothing was.
     pub fn fetched_model(&self) -> Option<&Offered> {
-        match self.model {
+        match self.chosen()? {
             Chosen::Fetch => Some(self.offered_model()),
             Chosen::Pictures => Some(&self.setup.picture_model),
             Chosen::File | Chosen::Nothing => None,
+        }
+    }
+
+    /// What a person said of a kind, or nothing while they did not.
+    pub fn answer(&self, kind: Kind) -> Option<bool> {
+        self.answers
+            .iter()
+            .find(|(of, _)| *of == kind)
+            .and_then(|(_, answer)| *answer)
+    }
+
+    /// The model as the step has it: what was taken in the place of
+    /// an answer, and otherwise what the answers come to, which is
+    /// nothing while one is missing. The model that embeds pictures
+    /// is for whoever will index them, and the model of texts of the
+    /// variant for whoever will not.
+    pub fn chosen(&self) -> Option<Chosen> {
+        match self.other {
+            Some(Other::File) => return Some(Chosen::File),
+            Some(Other::Nothing) => return Some(Chosen::Nothing),
+            None => {}
+        }
+        if self.answers.iter().any(|(_, answer)| answer.is_none()) {
+            return None;
+        }
+        Some(match self.answer(Kind::Pictures) {
+            Some(true) => Chosen::Pictures,
+            _ => Chosen::Fetch,
+        })
+    }
+
+    /// What the step of the options still waits for before it
+    /// installs, as a person is told beside the button, or nothing.
+    pub fn waits(&self) -> Option<String> {
+        if self.dir.trim().is_empty() {
+            return Some("Name the directory of the files.".to_string());
+        }
+        match self.chosen() {
+            None => {
+                let missing = self
+                    .answers
+                    .iter()
+                    .find(|(_, answer)| answer.is_none())
+                    .map(|(kind, _)| kind.name().to_lowercase())
+                    .unwrap_or_default();
+                Some(format!(
+                    "Say whether you will index {missing}, or take another model."
+                ))
+            }
+            Some(Chosen::Fetch | Chosen::Pictures) if !self.agreed.model => {
+                Some("Agree to the licence of the model.".to_string())
+            }
+            Some(Chosen::File) if self.model_file.trim().is_empty() => {
+                Some("Name the model file.".to_string())
+            }
+            Some(_) => None,
         }
     }
 
@@ -328,14 +432,7 @@ impl Wizard {
                 self.choices().iter().any(|c| c.variant == self.variant)
                     && (self.variant != "cuda" || self.agreed.cuda)
             }
-            Step::Options => {
-                !self.dir.trim().is_empty()
-                    && match self.model {
-                        Chosen::Fetch | Chosen::Pictures => self.agreed.model,
-                        Chosen::File => !self.model_file.trim().is_empty(),
-                        Chosen::Nothing => true,
-                    }
-            }
+            Step::Options => self.waits().is_none(),
             _ => false,
         }
     }
@@ -362,12 +459,14 @@ impl Wizard {
             wanted: self.wanted,
             uninstaller: self.setup.uninstaller.clone(),
             fallback: self.payload(PROCESSOR).cloned(),
-            model: match (self.fetched_model(), self.model) {
+            model: match (self.fetched_model(), self.chosen()) {
                 (Some(offered), _) => Some(Model::Fetch(offered.clone())),
-                (None, Chosen::File) => Some(Model::File(PathBuf::from(self.model_file.trim()))),
+                (None, Some(Chosen::File)) => {
+                    Some(Model::File(PathBuf::from(self.model_file.trim())))
+                }
                 (None, _) => None,
             },
-            processor_model: matches!(self.model, Chosen::Fetch)
+            processor_model: matches!(self.chosen(), Some(Chosen::Fetch))
                 .then(|| Model::Fetch(self.setup.model.clone())),
             settings: self.setup.settings.clone(),
             stop: self.stop.clone(),
@@ -538,17 +637,17 @@ impl Wizard {
             Message::Path(on) => self.wanted.path = on,
             Message::Shortcut(on) => self.wanted.shortcut = on,
             Message::Replace(on) => self.wanted.replace = on,
-            Message::Model(chosen) => {
-                // the licence that was agreed to is that of the
-                // model that was to be fetched: the one that embeds
-                // pictures has another
-                if chosen != self.model
-                    && (chosen == Chosen::Pictures || self.model == Chosen::Pictures)
-                {
-                    self.agreed.model = false;
+            Message::Answer(kind, said) => {
+                for (of, answer) in &mut self.answers {
+                    if *of == kind && *answer != Some(said) {
+                        *answer = Some(said);
+                        // the licence that was agreed to is that of
+                        // the model of the answers of before
+                        self.agreed.model = false;
+                    }
                 }
-                self.model = chosen;
             }
+            Message::Other(other) => self.other = other,
             Message::ModelFile(text) => self.model_file = text,
             Message::PickModel => {
                 let picked = rfd::FileDialog::new()
@@ -556,7 +655,7 @@ impl Wizard {
                     .pick_file();
                 if let Some(path) = picked {
                     self.model_file = path.display().to_string();
-                    self.model = Chosen::File;
+                    self.other = Some(Other::File);
                 }
             }
             Message::McpDir(text) => self.mcp_dir = text,

@@ -159,8 +159,9 @@ follows was chosen on 2026-12-13 and waits for review.
   decided, and nothing refuses it. Waits for review.
 - **What is fetched is said before it is** (2026-12-16). The step
   named the model that is chosen with its bytes, and nothing of the
-  other. It has a line for each model it can fetch, whichever is
-  chosen, with about what is fetched: megabytes without a fraction
+  other. It says of each model it can fetch, whichever is
+  chosen, about what is fetched, in one line since the model is
+  asked for as what will be indexed: megabytes without a fraction
   below a hundred, gigabytes with one decimal from there on, of
   powers of ten, computed from the bytes of the files
   (`model::about`, `Offered::size`), and the sum for the pair, said
@@ -174,6 +175,34 @@ follows was chosen on 2026-12-13 and waits for review.
   the agreement out of a window of 900 by 720. Rejected: the size
   on the button of each choice, which made a row wider than the
   window.
+- **The model is asked for as what will be indexed** (2026-12-16).
+  The step had a row of four badges, `Texts`, `Texts and pictures`,
+  `A file on this disk` and `No model`, with the first taken: a
+  person agreed and went on without saying what they meant to work
+  with, and a row of badges grows wider than the window with each
+  further kind of file. The card asks `What will you index?` in
+  lines one under another, built from a list of kinds
+  (`wizard::Kind`), of which there is one, pictures: texts and
+  documents are a line that is always so, and each kind is a line
+  with `Yes` and `No`, neither taken at first. A box that is ticked
+  was not taken for it, since one that is not ticked does not tell
+  no from no answer. The model follows from the answers
+  (`Wizard::chosen`): the one of texts of the variant, or the pair
+  that embeds pictures. One line says what is fetched and about how
+  much, for both models before the answer, so that it is given
+  knowing them. `Install` waits for the answer and for the licence,
+  which is asked again when the answer is another, and a line
+  beside the button says what is missing (`Wizard::waits`): the
+  step said nothing of why its button gave nothing before, so the
+  line is for every reason of the step, and beside the button it is
+  in the window however far the step is scrolled. A file on the
+  disk and no model are a small line under the question, `Other:`,
+  which puts the question aside and has a way back that keeps the
+  answer. Nothing is answered from an installation that is there:
+  the step takes nothing else from one, the variant neither. The
+  command line asks nothing and is as it was. Rejected: the row of
+  badges; and to answer no for a person, which is the row again.
+  The wording waits for review.
 - **A model of two files is installed when both are there**
   (2026-12-16). Each file is fetched as the one file of a model of
   texts is, with its part, its sum and its entry of the manifest,
