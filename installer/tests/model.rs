@@ -1045,6 +1045,130 @@ fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
     assert_eq!(fs::read(&file).unwrap(), b"of a person");
 }
 
+/// A fetch that leaves no part lists none: where the server has no
+/// such file, or other bytes than the sum says, the name of the part
+/// is not in the manifest that is saved, and a file that someone
+/// puts under it later stays when the installation goes. The part of
+/// a fetch that was stopped is listed, and goes with it.
+#[test]
+fn a_fetch_that_leaves_no_part_lists_none() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let saved = |home: &Path| {
+        Manifest::load(&home.join(".local/share/aildb").join(Manifest::NAME))
+            .unwrap()
+            .entries
+    };
+    // what an installation leaves of a model whose fetch failed so:
+    // `fetched` is the files of it that came before the one that did
+    let left = |a: &Asked, env: &Env, home: &Path, failed: &str, fetched: &[&str], why: &str| {
+        let done = install::install(env, a, &mut |_| {}).unwrap();
+        assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+        assert!(done.notes[0].contains(why), "{:?}", done.notes);
+        assert!(!a.settings.as_ref().unwrap().exists());
+        let part = fetch::part(&models(home).join(failed));
+        assert!(!part.exists());
+        for entries in [&done.manifest.entries, &saved(home)] {
+            assert!(!entries.contains(&Entry::Kept(part.clone())), "{why}");
+            assert!(!entries.contains(&Entry::Kept(models(home).join(failed))));
+            for name in fetched {
+                assert!(entries.contains(&Entry::Kept(models(home).join(name))));
+            }
+        }
+        // a fetch of someone else under that name, begun later
+        fs::write(&part, b"of a person").unwrap();
+        assert!(install::uninstall(env, None).unwrap().is_empty());
+        assert_eq!(fs::read(&part).unwrap(), b"of a person");
+        for name in fetched {
+            assert!(!models(home).join(name).exists());
+        }
+    };
+
+    // the one file of a model of texts
+    for (answer, why) in [
+        (Answer::Missing, "status 404"),
+        (Answer::File, "is not the file that is expected"),
+    ] {
+        let top = tempfile::tempdir().unwrap();
+        let (url, _, _) = serve(b"other bytes than the sum says".to_vec(), answer);
+        let remote = Remote {
+            url,
+            sha256: sha256(BODY),
+            bytes: BODY.len() as u64,
+        };
+        let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
+        left(&a, &env, &home, model::FILE, &[], why);
+    }
+
+    // the projector, after a model that was fetched
+    for (answer, projector, why) in [
+        (Answer::Missing, PROJECTOR, "status 404"),
+        (
+            Answer::File,
+            &b"the projector of another model"[..],
+            "is not the file that is expected",
+        ),
+    ] {
+        let top = tempfile::tempdir().unwrap();
+        let (offered, [_, second]) = pictures(projector);
+        *second.2.lock().unwrap() = answer;
+        let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+        left(
+            &a,
+            &env,
+            &home,
+            model::PICTURE_PROJECTOR,
+            &[model::PICTURE_FILE],
+            why,
+        );
+    }
+
+    // a fetch that was stopped leaves its part, which is listed and
+    // goes with the installation
+    let top = tempfile::tempdir().unwrap();
+    let big = vec![7u8; 1 << 20];
+    let (offered, _) = pictures(PROJECTOR);
+    let (url, _, answer) = serve(big.clone(), Answer::File);
+    let offered = model::Offered {
+        projector: Some((
+            model::PICTURE_PROJECTOR.to_string(),
+            Remote {
+                url,
+                sha256: sha256(&big),
+                bytes: big.len() as u64,
+            },
+        )),
+        ..offered
+    };
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let stop = a.stop.clone();
+    let mut projector = false;
+    let done = install::install(&env, &a, &mut |s| {
+        projector |= s == Said::Part(install::FETCHING[1]);
+        if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert!(
+        done.notes[0].ends_with("its fetch was stopped"),
+        "{:?}",
+        done.notes
+    );
+    let part = fetch::part(&models(&home).join(model::PICTURE_PROJECTOR));
+    assert!(part.is_file());
+    assert!(saved(&home).contains(&Entry::Kept(part.clone())));
+    // and stays listed when the server then has no such file: what
+    // came before is there, and is of this installation
+    stop.store(false, std::sync::atomic::Ordering::Relaxed);
+    *answer.lock().unwrap() = Answer::Missing;
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes[0].contains("status 404"), "{:?}", done.notes);
+    assert!(part.is_file());
+    assert!(saved(&home).contains(&Entry::Kept(part.clone())));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

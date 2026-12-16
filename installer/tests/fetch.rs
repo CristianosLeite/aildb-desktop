@@ -204,3 +204,79 @@ fn a_file_fetched_where_none_is() {
     assert!(!fetch::part(&to).exists());
     assert_eq!(asked.lock().unwrap().len(), 1);
 }
+
+/// A fetch says whether the part of its file is there when it ends:
+/// what lists the part as its own lists none that is not there.
+#[test]
+fn the_part_that_a_fetch_leaves() {
+    let top = tempfile::tempdir().unwrap();
+    let to = top.path().join("model.gguf");
+    let part = fetch::part(&to);
+    let (url, _, answer) = serve(body(), Answer::Missing);
+    let remote = Remote {
+        url: url.clone(),
+        sha256: sha256(&body()),
+        bytes: 300_000,
+    };
+    let stop = AtomicBool::new(false);
+    let tried = |remote: &Remote, new: bool, stop: &AtomicBool| {
+        let tried = fetch::tried(remote, &to, new, stop, &mut |done, _| {
+            if done > 0 && new {
+                stop.store(true, Ordering::Relaxed);
+            }
+        });
+        // what it says is what is so
+        assert_eq!(tried.part, part.exists(), "{tried:?}");
+        tried
+    };
+    for new in [false, true] {
+        // a server that has no such file, and one that is not there:
+        // nothing was written
+        let none = tried(&remote, new, &stop);
+        assert!(none.ended.is_err() && !none.part, "{none:?}");
+        let gone = Remote {
+            url: "http://127.0.0.1:1/file".to_string(),
+            ..remote.clone()
+        };
+        let none = tried(&gone, new, &stop);
+        assert!(none.ended.is_err() && !none.part, "{none:?}");
+    }
+    // other bytes than the sum says: what came is taken away
+    *answer.lock().unwrap() = Answer::File;
+    let other = Remote {
+        sha256: sha256(b"another file"),
+        ..remote.clone()
+    };
+    let none = tried(&other, false, &stop);
+    assert!(none.ended.is_err() && !none.part, "{none:?}");
+    // a connection that ends early, and a fetch that is stopped: what
+    // came stays
+    *answer.lock().unwrap() = Answer::Cut(100_000);
+    let cut = tried(&remote, false, &stop);
+    assert!(cut.ended.is_err() && cut.part, "{cut:?}");
+    fs::remove_file(&part).unwrap();
+    *answer.lock().unwrap() = Answer::File;
+    let stopped = tried(&remote, true, &stop);
+    assert!(matches!(stopped.ended, Ok(false)) && stopped.part);
+    stop.store(false, Ordering::Relaxed);
+    // and stays when the server then has no such file
+    *answer.lock().unwrap() = Answer::Missing;
+    let still = tried(&remote, false, &stop);
+    assert!(still.ended.is_err() && still.part, "{still:?}");
+    // a name that is taken once the file is whole leaves the part
+    // beside it, and a file that takes its name leaves none
+    *answer.lock().unwrap() = Answer::File;
+    fs::remove_file(&part).unwrap();
+    let mut put = false;
+    let taken = fetch::tried(&remote, &to, true, &stop, &mut |done, _| {
+        if done > 0 && !put {
+            put = true;
+            fs::write(&to, b"of a person").unwrap();
+        }
+    });
+    assert!(taken.ended.is_err() && taken.part && part.is_file());
+    fs::remove_file(&to).unwrap();
+    let whole = tried(&remote, true, &stop);
+    assert!(matches!(whole.ended, Ok(true)) && !whole.part);
+    assert_eq!(fs::read(&to).unwrap(), body());
+}

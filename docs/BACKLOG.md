@@ -255,6 +255,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   gone or is another is taken out of the manifest before it is
   saved; one that is still the file that was fetched stays
   (`docs/install.md`).
+- [x] The part of a fetch that left none is not listed
+  (2026-12-16): the name `<name>.part` was put in the manifest
+  before a file was fetched and stayed there when the fetch failed,
+  also where the server answered 404 before anything was written or
+  the bytes were not the file and were taken away: a file that
+  someone wrote under that name later went with the installation.
+  A fetch says whether its part is there when it ends
+  (`fetch::tried`), and the name is taken out of the manifest where
+  it is not; the part of a fetch that was stopped or interrupted
+  stays listed (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

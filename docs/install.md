@@ -488,7 +488,21 @@ In both cases it is in no manifest, and the removal leaves it. The
 same holds for a part of a fetch that no installation began. The
 model is listed in the manifest once it is whole, and not before: a
 fetch that fails lists nothing that the removal would take away
-later.
+later. Its part, `<name>.part`, is listed before it is written and
+stays listed only while a fetch left it: one that was stopped or
+whose connection ended has what came, which the next installation
+goes on from and the removal takes away. A fetch that the server
+refused before a byte came, where no part was, and one whose bytes
+were not the file that is expected, which takes them away, leave no
+part, and its name is taken out of the manifest, for the one file
+of a model as for a projector: a file that someone writes under
+that name later is not removed with the installation.
+`installer/tests/model.rs` has a server answer 404 and one send
+other bytes, for both, writes a file under the name of the part
+afterwards and finds it after the removal, and has the part of a
+fetch that was stopped listed and removed;
+`installer/tests/fetch.rs` has what a fetch says of its part
+beside what is on the disk.
 
 ## On Linux
 

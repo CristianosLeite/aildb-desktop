@@ -283,6 +283,25 @@ follows was chosen on 2026-12-13 and waits for review.
   removal, as every file of the manifest is, and a name that an
   installation listed is still written over by the next one where
   its file is another, without a look at whose it is.
+- **The part of a fetch is listed only while the fetch left it**
+  (2026-12-16). The part is put in the manifest before it is
+  written, so that an installer that is ended leaves nothing
+  unlisted, and the entry stayed when the fetch returned an error.
+  A server that answers 404 before the part is opened and a sum
+  that is another, after which the part is removed, left the name
+  listed with no file under it, and a removal took away what
+  someone wrote there later. `fetch::tried` returns, beside what
+  `fetch` and `fetch_new` return, whether the part is there by what
+  the fetch itself did: it was there when the fetch began or the
+  fetch opened it, and the fetch neither gave it the name of the
+  file nor removed it. The installation releases the entry where
+  that says no. Rejected: to look whether a file has the name of
+  the part once the fetch returned, which takes a file that someone
+  put there in between for the part; and an error of a type of its
+  own that carries it, which every caller of `fetch` would unpack.
+  The part that was there when the fetch began is taken for the
+  installation's, since `ours` refused one that no manifest listed
+  a moment before.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

@@ -3,6 +3,8 @@
 //! expected. A fetch that was interrupted goes on from where it was.
 //! A file that is fetched as a new one takes its name only where no
 //! file has it: one that another program put there meanwhile stays.
+//! A fetch says whether the file it writes until the other is whole
+//! is there when it ends.
 
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -49,13 +51,62 @@ pub fn fetch(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<bool> {
+    tried(remote, to, false, stop, progress).ended
+}
+
+/// How a fetch ended, and what it left.
+#[derive(Debug)]
+pub struct Tried {
+    /// What `fetch` returns, or `fetch_new`.
+    pub ended: Result<bool>,
+    /// Whether the part of the file is there, as far as this fetch
+    /// knows: one that was there when it began, or that it wrote,
+    /// and that it neither gave the name of the file nor took away.
+    /// A fetch that the server refused before a byte came, where no
+    /// part was, and one whose bytes were not the file that is
+    /// expected leave none; one that was stopped or interrupted
+    /// leaves what came.
+    pub part: bool,
+}
+
+/// The file at `to` fetched as `fetch` does it, or with `new` as
+/// `fetch_new` does, and whether its part is there after it: what
+/// lists the part as its own asks that, and no file for it.
+pub fn tried(
+    remote: &Remote,
+    to: &Path,
+    new: bool,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Tried {
+    let mut left = there(&part(to));
+    let ended = match new {
+        true => new_file(remote, to, stop, progress, &mut left),
+        false => again(remote, to, stop, progress, &mut left),
+    };
+    Tried { ended, part: left }
+}
+
+/// Whether something has this name, a link that leads nowhere too.
+fn there(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn again(
+    remote: &Remote,
+    to: &Path,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+    left: &mut bool,
+) -> Result<bool> {
     if to.is_file() && file_sha256(to)? == remote.sha256 {
         return Ok(true);
     }
-    if !whole(remote, to, stop, progress)? {
+    if !whole(remote, to, stop, progress, left)? {
         return Ok(false);
     }
     fs::rename(part(to), to).map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
+    *left = false;
     Ok(true)
 }
 
@@ -78,10 +129,20 @@ pub fn fetch_new(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<bool> {
-    if fs::symlink_metadata(to).is_ok() {
+    tried(remote, to, true, stop, progress).ended
+}
+
+fn new_file(
+    remote: &Remote,
+    to: &Path,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+    left: &mut bool,
+) -> Result<bool> {
+    if there(to) {
         return Err(taken(to));
     }
-    if !whole(remote, to, stop, progress)? {
+    if !whole(remote, to, stop, progress, left)? {
         return Ok(false);
     }
     let part = part(to);
@@ -91,7 +152,7 @@ pub fn fetch_new(
     // promise: the name of the part goes once the file has the other
     match fs::hard_link(&part, to) {
         Ok(()) => {
-            let _ = fs::remove_file(&part);
+            *left = fs::remove_file(&part).is_err();
             Ok(true)
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken(to)),
@@ -99,22 +160,25 @@ pub fn fetch_new(
         // looked at and the file renamed, which a file that is put
         // there between the two does not stop
         Err(_) => {
-            if fs::symlink_metadata(to).is_ok() {
+            if there(to) {
                 return Err(taken(to));
             }
             fs::rename(&part, to).map_err(wrote)?;
+            *left = false;
             Ok(true)
         }
     }
 }
 
 /// The part of `to` made whole, with the SHA-256 that is expected.
-/// It returns false when `stop` ended it.
+/// It returns false when `stop` ended it. `left` is set once the
+/// part is written, and not set once it is taken away.
 fn whole(
     remote: &Remote,
     to: &Path,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
+    left: &mut bool,
 ) -> Result<bool> {
     let part = part(to);
     let wrote = |e| Error::io(format!("cannot write {}", part.display()), e);
@@ -154,6 +218,7 @@ fn whole(
             .truncate(have == 0)
             .open(&part)
             .map_err(wrote)?;
+        *left = true;
         let mut body = response.body_mut().as_reader();
         let mut buffer = vec![0u8; 1 << 16];
         progress(have, all);
@@ -173,7 +238,7 @@ fn whole(
     }
     let sha256 = file_sha256(&part)?;
     if sha256 != remote.sha256 {
-        let _ = fs::remove_file(&part);
+        *left = fs::remove_file(&part).is_err() && there(&part);
         return Err(Error::invalid(format!(
             "{} is not the file that is expected: its SHA-256 is {sha256}, not {}",
             remote.url, remote.sha256
