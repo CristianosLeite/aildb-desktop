@@ -60,6 +60,13 @@ fn indexed(top: &Path, name: &str, store: bool) -> PathBuf {
         wide.push((1..=60).map(|c| format!("r{r}c{c}")).collect());
     }
     std::fs::write(dir.join("wide.xlsx"), common::xlsx(&[("Measures", wide)])).unwrap();
+    // a sheet with a cell of 75 lines, more than a tip has room for
+    let lines: Vec<String> = (1..=75).map(|n| format!("row {n}")).collect();
+    let long = vec![
+        vec!["Part".to_string(), "Remarks".to_string()],
+        vec!["flange".to_string(), lines.join("\n")],
+    ];
+    std::fs::write(dir.join("long.xlsx"), common::xlsx(&[("Parts", long)])).unwrap();
     let document = common::docx(&[
         "# The tools",
         "Each tool hangs on the wall of the workshop, at the height of the hand that takes it.",
@@ -176,6 +183,44 @@ fn the_previews_drawn() {
     drop(ui);
     shot(&app, "preview-grid-wide");
 
+    // a cell of more lines than a tip has room for: a press of it
+    // has its whole text under the grid, in a pane that is scrolled,
+    // and the record of another file puts it away
+    let remarks: Vec<String> = (1..=75).map(|n| format!("row {n}")).collect();
+    ask(
+        &mut app,
+        &dir,
+        &format!("Part Remarks flange {}", remarks.join(" ")),
+    );
+    let long = app
+        .results
+        .iter()
+        .position(|r| r.name.starts_with("long.xlsx:"))
+        .unwrap();
+    send(&mut app, [Message::Select(long)]);
+    let Shown::Grid(parts) = read(&mut app, &file) else {
+        panic!("the cells of a sheet are a grid");
+    };
+    let whole = parts.cell(2, 1).unwrap().to_string();
+    assert!(whole.starts_with("row 1\n") && whole.ends_with("\nrow 75"));
+    assert!(work::tip(&whole).unwrap().ends_with("row 8…"));
+    let mut ui = sim(&app);
+    assert!(ui.find("Close cell").is_err());
+    ui.click(whole.as_str()).unwrap();
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert!(matches!(messages[..], [Message::Cell(2, 1)]));
+    send(&mut app, messages);
+    assert_eq!(app.cell, Some((2, 1)));
+    let mut ui = sim(&app);
+    assert!(ui.find("B2").is_ok());
+    assert!(ui.find(iced_test::selector::id("grid-cell")).is_ok());
+    ui.click("Close cell").unwrap();
+    let messages: Vec<Message> = ui.into_messages().collect();
+    send(&mut app, messages);
+    assert_eq!(app.cell, None);
+    send(&mut app, [Message::Cell(2, 1)]);
+    shot(&app, "preview-grid-cell");
+
     // one result after another: what was read for the first comes
     // after the second was selected, and the second is drawn
     ask(
@@ -255,7 +300,12 @@ fn the_previews_drawn() {
         send(&mut app, messages);
         assert_eq!(app.zoomed, zoomed);
     }
-    let cells = at(&app, Kind::Cells);
+    let cells = app
+        .browsed
+        .records
+        .iter()
+        .position(|r| r.name.starts_with("wide.xlsx:"))
+        .unwrap();
     send(&mut app, [Message::SelectRecord(cells)]);
     assert!(!app.zoomed);
     assert!(matches!(read(&mut app, &moved), Shown::Grid(_)));

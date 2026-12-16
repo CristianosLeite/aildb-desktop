@@ -29,7 +29,8 @@ view without opening another program.
   `pictures-and-short-chunks`.
 - [ ] Look at the previews in a window on a screen: the wheel and
   the pointer on a zoomed picture, the two scroll bars of a grid, the
-  tip of a cell that is cut, a picture of a camera of JPEG.
+  tip of a cell that is cut and the scroll bar of the pane of a cell
+  that was pressed, a picture of a camera of JPEG.
 
 - [ ] Release 0.2.0, which is the owner's: the engine named by the
   tag `v0.4.0`, the merge, the tag `v0.2.0` and the installers of

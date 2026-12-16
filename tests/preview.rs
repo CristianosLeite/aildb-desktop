@@ -1295,4 +1295,51 @@ fn a_cell_that_may_be_cut_has_a_tip() {
     assert_eq!(work::tip(&most).as_deref(), Some(most.as_str()));
     let more = work::tip(&format!("{most}é")).unwrap();
     assert_eq!(more, format!("{most}…"));
+    // and up to the most lines of one: a tip is not scrolled, so a
+    // cell of many lines says its first ones and that it goes on
+    let lines: Vec<String> = (1..=75).map(|n| format!("row {n}")).collect();
+    let said = work::tip(&lines.join("\n")).unwrap();
+    assert_eq!(said, format!("{}…", lines[..work::TIP_LINES].join("\n")));
+    let fits = lines[..work::TIP_LINES].join("\n");
+    assert_eq!(work::tip(&fits).as_deref(), Some(fits.as_str()));
+}
+
+#[test]
+fn a_cell_that_is_pressed_has_its_whole_text() {
+    let lines: Vec<String> = (1..=75).map(|n| format!("row {n}")).collect();
+    let long = lines.join("\n");
+    let sheet = work::Grid {
+        columns: vec!["A".into(), "B".into()],
+        head: Some((1, vec!["Name".into(), "Notes".into()])),
+        rows: vec![(7, vec!["bolt".into(), long.clone()])],
+        ..Default::default()
+    };
+    // a cell is found by the number of its row and its column, among
+    // the headings and the rows, and named as a sheet names it
+    assert_eq!(sheet.cell(7, 1), Some(long.as_str()));
+    assert!(sheet.cell(7, 1).unwrap().ends_with("row 75"));
+    assert_eq!(sheet.cell(1, 0), Some("Name"));
+    assert_eq!(sheet.cell(7, 2), None);
+    assert_eq!(sheet.cell(8, 0), None);
+    assert_eq!(sheet.named(7, 1), "B7");
+    // a table of a document has no letters
+    let table = work::Grid {
+        columns: Vec::new(),
+        ..sheet.clone()
+    };
+    assert_eq!(table.named(7, 1), "Row 7, column 2");
+
+    // the window keeps the cell that was pressed, lets it go when
+    // it is pressed again or closed, and with the preview of
+    // another record
+    let top = top();
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(&mut app, [Message::Cell(7, 1)]);
+    assert_eq!(app.cell, Some((7, 1)));
+    send(&mut app, [Message::Cell(7, 1)]);
+    assert_eq!(app.cell, None);
+    send(&mut app, [Message::Cell(7, 1), Message::Cell(1, 0)]);
+    assert_eq!(app.cell, Some((1, 0)));
+    send(&mut app, [Message::CloseCell]);
+    assert_eq!(app.cell, None);
 }

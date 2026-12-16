@@ -3,8 +3,8 @@
 //! clean icon-driven tool views for Index, Browser, Build and MCP.
 
 use iced::widget::{
-    Column, Id, button, checkbox, column, container, image, pick_list, progress_bar, row,
-    scrollable, space, text, text_input, tooltip,
+    Column, Id, button, checkbox, column, container, image, mouse_area, pick_list, progress_bar,
+    row, scrollable, space, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Font, Length, Padding};
 
@@ -250,6 +250,8 @@ struct Read<'a> {
     /// whether it is zoomed and panned.
     picture: Option<&'a image::Handle>,
     zoomed: bool,
+    /// The cell of a grid whose whole text is shown under it.
+    cell: Option<(u64, usize)>,
 }
 
 /// The most height of the list of the files that a run could not
@@ -261,14 +263,19 @@ const CELL: f32 = 150.0;
 const GUTTER: f32 = 46.0;
 /// The most width of the tip of a cell, in which its text is wrapped.
 const TIP_WIDTH: f32 = 420.0;
+/// The most height of the text of a cell that was pressed, under its
+/// grid, which is scrolled where the cell says more.
+const WHOLE: f32 = 180.0;
 /// The height of a line of a grid, whatever its cells say.
 const LINE: f32 = 26.0;
 
 /// The cells of a sheet or of a table: the letters of the columns
 /// and the headings, which stay in view, over the rows, which are
 /// scrolled, those of the record marked. The whole is scrolled
-/// sideways, so the headings stay over their columns.
-fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
+/// sideways, so the headings stay over their columns. A cell that may
+/// be cut says its beginning under the pointer, and a press of it has
+/// its whole text under the grid, in a pane that is scrolled.
+fn grid_view<'a>(grid: &'a work::Grid, pressed: Option<(u64, usize)>) -> El<'a> {
     let wide = grid
         .head
         .iter()
@@ -280,7 +287,8 @@ fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
     let total = GUTTER + CELL * wide as f32;
     // a line of the grid: what is at its left, its cells, and how
     // they are drawn
-    let line = |left: String, cells: &'a [String], head: bool, marked: bool| -> El<'a> {
+    let line = |number: Option<u64>, cells: &'a [String], head: bool, marked: bool| -> El<'a> {
+        let left = number.map(|n| n.to_string()).unwrap_or_default();
         let style = move |t: &iced::Theme| match (head, marked) {
             (true, _) => theme::grid_head(t),
             (false, true) => theme::grid_marked(t),
@@ -311,33 +319,35 @@ fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
                 .into();
             // a cell that may be cut says the whole of it under the
             // pointer
-            line = line.push(match work::tip(said) {
-                Some(whole) => tooltip(
+            line = line.push(match (work::tip(said), number) {
+                (Some(begins), Some(number)) => mouse_area(tooltip(
                     cell,
-                    container(text(whole).size(12).wrapping(text::Wrapping::WordOrGlyph))
+                    container(text(begins).size(12).wrapping(text::Wrapping::WordOrGlyph))
                         .max_width(TIP_WIDTH)
                         .padding([5, 9])
                         .style(theme::tooltip_box),
                     tooltip::Position::FollowCursor,
-                )
+                ))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .on_press(Message::Cell(number, i))
                 .into(),
-                None => cell,
+                _ => cell,
             });
         }
         line.into()
     };
     let mut over = column![];
     if !grid.columns.is_empty() {
-        over = over.push(line(String::new(), &grid.columns, true, false));
+        over = over.push(line(None, &grid.columns, true, false));
     }
     if let Some((number, cells)) = &grid.head {
         let marked = (grid.marked.0..=grid.marked.1).contains(number);
-        over = over.push(line(number.to_string(), cells, !marked, marked));
+        over = over.push(line(Some(*number), cells, !marked, marked));
     }
     let mut rows = column![];
     for (number, cells) in &grid.rows {
         let marked = (grid.marked.0..=grid.marked.1).contains(number);
-        rows = rows.push(line(number.to_string(), cells, false, marked));
+        rows = rows.push(line(Some(*number), cells, false, marked));
     }
     let table = column![
         over,
@@ -364,6 +374,43 @@ fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
     ]
     .spacing(8)
     .height(Length::Fill);
+    // the whole text of the cell that was pressed, which a tip has
+    // no room for and does not scroll
+    let whole = pressed.and_then(|(row, column)| Some((row, column, grid.cell(row, column)?)));
+    if let Some((row, column, said)) = whole {
+        all = all.push(
+            container(
+                column![
+                    row![
+                        text(grid.named(row, column))
+                            .size(12)
+                            .style(theme::secondary_text),
+                        space().width(Length::Fill),
+                        button(text("Close cell").size(11))
+                            .padding([2, 8])
+                            .style(theme::ghost_button(false))
+                            .on_press(Message::CloseCell),
+                    ]
+                    .align_y(Alignment::Center),
+                    container(
+                        scrollable(
+                            container(text(said).size(12).wrapping(text::Wrapping::WordOrGlyph))
+                                .width(Length::Fill)
+                                .padding(Padding::ZERO.right(14)),
+                        )
+                        .width(Length::Fill)
+                        .style(theme::subtle_scrollable)
+                        .id(Id::new("grid-cell")),
+                    )
+                    .max_height(WHOLE),
+                ]
+                .spacing(6),
+            )
+            .padding([8, 12])
+            .width(Length::Fill)
+            .style(theme::card),
+        );
+    }
     if grid.cut {
         all = all.push(
             text("The file has more rows or columns than are shown here.")
@@ -495,7 +542,9 @@ fn document_preview<'a>(
             let content: El = match (read.picture, r.shown()) {
                 // the cells of a sheet or of a table, once they
                 // were read: the text of the record until then
-                _ if grid.is_some() => grid.map_or_else(|| space().into(), grid_view),
+                _ if grid.is_some() => {
+                    grid.map_or_else(|| space().into(), |g| grid_view(g, read.cell))
+                }
                 // a passage of a document under its heading, its
                 // paragraphs wrapped at the width of the pane
                 _ if r.passage().is_some() => {
@@ -705,6 +754,7 @@ impl App {
             shown: self.shown(),
             picture: self.picture(),
             zoomed: self.zoomed,
+            cell: self.cell,
         }
     }
 

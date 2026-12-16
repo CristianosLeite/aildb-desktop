@@ -157,3 +157,15 @@ the executable of aildb, and holds here. It waits for review.
   for one long cell. The numbers were chosen and not measured, and
   the simulator of the tests moves no pointer, so the tip was drawn
   by no test. Waits for review.
+- **A cell that is pressed has its whole text under the grid**
+  (2026-12-16). A tip is drawn within the window and is not
+  scrolled: of a cell of 75 lines it ended at the edge of the window
+  with no sign, well under its 1200 characters. A tip now says the
+  first 8 lines and 600 characters and then `…`, and a press of a
+  cell that has a tip shows its whole text under the grid, under the
+  name of the cell (`B2`, or the row and the column of a table), in
+  a pane of 180 points at the most that is scrolled. The window
+  keeps the cell by the number of its row and its column, and lets
+  it go with the preview of another record. Rejected: a tip that is
+  scrolled, which the pointer cannot reach since the tip follows it.
+  The numbers were chosen and not measured. Waits for review.

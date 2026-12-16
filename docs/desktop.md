@@ -206,8 +206,12 @@ of the sheet, the headings, stay in view while the rows under them
 are scrolled, and go sideways with them; each row has its number at
 its left, the rows of the record are marked, a cell is 150 points
 wide and its text is cut at that, a cell of more than 10 characters
-or of more than one line says the whole of it in a tip under the
-pointer, up to 1200 characters, and a line says so where the
+or of more than one line says its beginning in a tip under the
+pointer, up to 8 lines and 600 characters, and a press of such a
+cell has its whole text under the grid, under the name of the cell,
+in a pane of 180 points at the most that is scrolled, until the
+cell is pressed again, **Close cell** is, or another record is in
+view, and a line says so where the
 sheet has more rows or columns than are shown. Until the cells are
 read, and where they cannot be, the pane has the text of the
 record. A passage of a document of Word is drawn under the heading
@@ -391,8 +395,9 @@ and the views that `make shots` wrote were looked at, those of the
 previews among them. No preview was looked at in a window on a
 screen: the wheel and the pointer on a zoomed picture, and the two
 scroll bars of a grid, were moved by nobody, and the tip of a cell,
-which is of 2026-12-16, was shown by no test, since the simulator
-moves no pointer over one. The native
+which is of 2026-12-16, was shown by no test of the repository. The
+pane of a cell that was pressed is drawn by `make shots`, and was
+looked at there on 2026-12-16; its scroll bar was moved by nobody. The native
 dialogs of the system were not opened by a test, `Open file` started
 no program in one, and nothing was run on Windows or macOS.
 

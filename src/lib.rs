@@ -212,6 +212,12 @@ pub enum Message {
     /// What the preview of a record shows beside its text, read from
     /// the index: the record it was read for, and what was read.
     Previewed(Previewing, Shown),
+    /// A cell of the grid of the preview pressed, by the number of
+    /// its row and its column from 0: its whole text is shown under
+    /// the grid, and no more when it is pressed again.
+    Cell(u64, usize),
+    /// The text of that cell put away.
+    CloseCell,
     /// The picture of the preview zoomed and panned, or fitted to
     /// the pane again.
     Zoom(bool),
@@ -319,6 +325,9 @@ pub struct App {
     /// whether it is zoomed and panned and not fitted to the pane.
     picture: Option<iced::widget::image::Handle>,
     pub zoomed: bool,
+    /// The cell of the grid of the preview whose whole text is shown
+    /// under it, by the number of its row and its column from 0.
+    pub cell: Option<(u64, usize)>,
     /// The pictures of the results that are drawn small on their
     /// cards, by their path, those that were asked for, and the
     /// state of the index they were read from.
@@ -465,6 +474,7 @@ impl App {
             shown: None,
             picture: None,
             zoomed: false,
+            cell: None,
             thumbs: Default::default(),
             thumbs_asked: Default::default(),
             thumbs_of: 0,
@@ -922,6 +932,7 @@ impl App {
             self.shown = None;
             self.picture = None;
             self.zoomed = false;
+            self.cell = None;
         }
         // one is read at a time: the record in view when that one
         // ends is read then, and those between the two never are
@@ -1431,6 +1442,11 @@ impl App {
                 }
             }
             Message::Zoom(zoomed) => self.zoomed = zoomed,
+            Message::Cell(row, column) => {
+                let pressed = Some((row, column));
+                self.cell = (self.cell != pressed).then_some(pressed).flatten();
+            }
+            Message::CloseCell => self.cell = None,
             // the pictures of a target that is not open any more are
             // let go
             Message::Thumbs(seen, made) => {

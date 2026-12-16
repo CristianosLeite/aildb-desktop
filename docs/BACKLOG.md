@@ -185,6 +185,12 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   of more than 10 characters, or of more than one line, says the
   whole of it in a tip under the pointer, up to 1200 characters
   (`docs/desktop.md`).
+- [x] The whole of a cell of many lines (2026-12-16): a tip is drawn
+  within the window and is not scrolled, so a cell of 75 lines ended
+  at the edge of the window with no sign. A tip says the first 8
+  lines and 600 characters of a cell and then `…`, and a press of
+  the cell has its whole text under the grid, in a pane that is
+  scrolled (`docs/desktop.md`).
 - [x] The files that a run could not read, said with why
   (2026-12-16): since the engine goes on after a picture that it
   cannot read, a run that ended well said nothing of the file. The

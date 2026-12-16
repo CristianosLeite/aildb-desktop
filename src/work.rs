@@ -323,22 +323,50 @@ pub struct Grid {
 /// a cell is as wide as about that many of the widest letters, so
 /// one that is cut has more.
 pub const FITS: usize = 10;
-/// The most characters that the tip of a cell says.
-pub const TIP: usize = 1200;
+/// The most characters and the most lines that the tip of a cell
+/// says: a tip is drawn within the window and is not scrolled, so it
+/// says the beginning of a long cell, and the whole is read in the
+/// pane that a press of the cell opens.
+pub const TIP: usize = 600;
+pub const TIP_LINES: usize = 8;
 
 /// What the tip of a cell of a grid says, which the pointer over the
-/// cell shows: the whole of a cell that may say more than its width
-/// shows, up to `TIP` characters and then `…`; nothing for a cell
-/// that is short and of one line, which is read as it is drawn.
+/// cell shows: a cell that may say more than its width shows, up to
+/// `TIP_LINES` lines and `TIP` characters, and then `…` where the
+/// cell has more; nothing for a cell that is short and of one line,
+/// which is read as it is drawn.
 pub fn tip(cell: &str) -> Option<String> {
     if cell.chars().count() <= FITS && !cell.contains('\n') {
         return None;
     }
-    let mut said: String = cell.chars().take(TIP).collect();
+    let lines: Vec<&str> = cell.split('\n').take(TIP_LINES).collect();
+    let mut said: String = lines.join("\n").chars().take(TIP).collect();
     if said.len() < cell.len() {
         said.push('…');
     }
     Some(said)
+}
+
+impl Grid {
+    /// What the cell of this row, by its number, and of this column,
+    /// from 0, says, among the headings and the rows that are shown.
+    pub fn cell(&self, row: u64, column: usize) -> Option<&str> {
+        self.head
+            .iter()
+            .chain(&self.rows)
+            .find(|(number, _)| *number == row)
+            .and_then(|(_, cells)| cells.get(column))
+            .map(String::as_str)
+    }
+
+    /// The name of a cell over its text: `B12` in a sheet, whose
+    /// columns have letters, and the row and the column in a table.
+    pub fn named(&self, row: u64, column: usize) -> String {
+        match self.columns.get(column) {
+            Some(letters) => format!("{letters}{row}"),
+            None => format!("Row {row}, column {}", column + 1),
+        }
+    }
 }
 
 /// The rows about those of a record that a grid shows, before and
