@@ -318,6 +318,25 @@ fn a_run_of_the_window_keeps_the_pictures_of_an_index() {
     let ran = work::index(&dir, &other, None, &work::Stop::default(), &mut |_| {}).unwrap();
     assert!(ran.summary.rebuilt);
     assert_eq!(ran.summary.images_skipped, 1);
+    // a search of the directory says the picture too, on its turn,
+    // which finds the text alone
+    let found = work::search_directory(
+        &work::Engines::default(),
+        &dir,
+        &work::Asked {
+            query: "sunset beach waves".into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(found.images_skipped, 1);
+    assert!(found.rows.iter().all(|r| r.kind() != Kind::Picture));
+    assert_eq!(
+        work::pictures_left_out(found.images_skipped),
+        "1 picture was left out: the model was given no projector, by which it would embed \
+         a picture."
+    );
     let said = ran.sentences().join(" ");
     assert!(
         said.contains(

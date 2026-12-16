@@ -1728,6 +1728,30 @@ impl App {
             );
         }
 
+        // the pictures that the index has no record of for the lack
+        // of a projector: said on the turn, which may have found
+        // nothing for that
+        if found.images_skipped > 0 {
+            block = block.push(
+                container(
+                    row![
+                        icon(Icon::Alert, 13.0, Tone::Danger),
+                        text(format!(
+                            "{} Name one in the field of the projector of the Index view, \
+                             and index the directory again.",
+                            work::pictures_left_out(found.images_skipped)
+                        ))
+                        .size(12),
+                    ]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
         // how a score is read, once: under the turn that is last
         if shown > 0 && turn_idx + 1 == self.turns.len() {
             let model = match found.model.as_str() {

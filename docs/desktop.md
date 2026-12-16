@@ -265,7 +265,10 @@ index says them, and a file that is read again is listed no more.
 A search of a directory refreshes its index first, and may meet such
 a file with no run of this view: its turn says the same count and
 list, read from the index that was searched, where it found nothing
-too. What the last run of this view said is put away when a search
+too. The turn says as well how many pictures the refresh left out
+because the model of the index was given no projector, and that one
+is named in this view; a search that was told not to refresh says
+neither count. What the last run of this view said is put away when a search
 wrote the index since, or failed and may have, since the index is
 not as that run left it.
 **Stop** ends a run before its next part: a

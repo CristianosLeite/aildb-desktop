@@ -704,6 +704,23 @@ pub struct Found {
     /// Whether the refresh before the search wrote the index: a file
     /// was new, changed or gone, or the index was made anew.
     pub wrote: bool,
+    /// The pictures of the directory that the index has no record
+    /// of because its model was given no projector, as the refresh
+    /// before the search counted them; none where no refresh was
+    /// done.
+    pub images_skipped: u64,
+}
+
+/// How many pictures were left out for the lack of a projector, as
+/// a sentence begins that says where one is named.
+pub fn pictures_left_out(pictures: u64) -> String {
+    format!(
+        "{} left out: the model was given no projector, by which it would embed a picture.",
+        match pictures {
+            1 => "1 picture was".to_string(),
+            n => format!("{n} pictures were"),
+        }
+    )
 }
 
 /// How many files could not be read, as the sentence over their
@@ -963,6 +980,7 @@ pub fn search_directory(
             return Err(Error::Embedding("the model is not loaded".into()));
         };
         let mut wrote = false;
+        let mut images_skipped = 0;
         let refresh = if asked.stale {
             texts.reload(dir, &options)?;
             Refresh::LeftOut
@@ -970,6 +988,7 @@ pub fn search_directory(
             match texts.refresh(dir, &options) {
                 Ok(s) => {
                     wrote = s.rebuilt || s.added + s.changed + s.removed > 0;
+                    images_skipped = s.images_skipped;
                     Refresh::Done
                 }
                 Err(Error::Busy(_)) => {
@@ -1000,6 +1019,7 @@ pub fn search_directory(
             partial,
             skipped,
             wrote,
+            images_skipped,
             ..rows(&index, &vector, asked)?
         })
     };
@@ -1366,12 +1386,8 @@ impl Ran {
         }
         if s.images_skipped > 0 {
             said.push(format!(
-                "{} left out: the model was given no projector, by which it would embed a \
-                 picture. Name one in the field of the projector over this, and run again.",
-                match s.images_skipped {
-                    1 => "1 picture was".to_string(),
-                    n => format!("{n} pictures were"),
-                }
+                "{} Name one in the field of the projector over this, and run again.",
+                pictures_left_out(s.images_skipped)
             ));
         }
         if s.passed_over > 0 {

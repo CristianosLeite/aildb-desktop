@@ -205,3 +205,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   run said. The turn of a search says the files and the reasons that
   the index it searched names, and the report of the Index view is
   put away when a search wrote the index since (`docs/desktop.md`).
+- [x] The pictures left out, said on a search (2026-12-16): a
+  directory of pictures indexed with a model of images and no
+  projector has no record, and a search of it said that nothing
+  matched and no more. The turn says how many pictures were left
+  out for the lack of a projector and where one is named
+  (`docs/desktop.md`).
