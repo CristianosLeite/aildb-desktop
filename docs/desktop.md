@@ -138,7 +138,17 @@ still. A line says that the preview is being read, and what was
 read for a record that is not in view any more is let go. Where the
 index keeps no copy, as one made with the store off, or the copy
 cannot be read, a line says why, over the text and the place that
-the record has in any case. `Copy` there copies the text under its file and its lines
+the record has in any case. A picture is drawn in the pane, fitted
+to it with its proportions and never larger than it is; `Zoom`
+makes it one that the wheel zooms, up to sixteen times, and the
+pointer pans, and `Fit` the fitted one again, as another record
+does. Its points are made on the thread that reads it, by the crate
+`image` with the readers of PNG and of JPEG alone, a side of more
+than 2048 points made smaller, and a picture that would take more
+than 512 MiB to make is not drawn, with a line that says so. The
+card of a result that is a picture has it small at its left, 96
+points a side at the most, made the same way once the results are
+there. `Copy` there copies the text under its file and its lines
 or page, and `Open file` opens the file with the program of the
 system, which is not told the line. Re-submitting with an empty
 composer after changing options re-runs the previous query. A
@@ -256,7 +266,10 @@ workbook, a document of Word and a picture that `tests/common`
 writes: the headings, the rows of a record and the twenty before
 and after them of a sheet of 61 rows, the rows of a table, the
 bytes of a picture, the same from an index that was moved and whose
-directory is gone, the line of an index that keeps no file, and a
+directory is gone, a picture made small with its proportions, the
+small pictures of a target that was closed let go, a picture zoomed
+and fitted again by another record, the line of an index that keeps
+no file, and a
 window that is given what was read for a record after another was
 selected or the preview was closed, in the search and in the
 browser. `tests/evidence.rs` has the questions that come back with their

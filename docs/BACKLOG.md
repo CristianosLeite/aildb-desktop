@@ -144,3 +144,11 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   and where the index keeps no copy or it cannot be read a line
   says why over the text and the place of the record
   (`docs/desktop.md`).
+- [x] A picture in the preview and on its card (2026-12-16): a
+  result of PNG or of JPEG is drawn in the pane by the image widget
+  of iced, fitted with its proportions, and `Zoom` makes it one
+  that the wheel zooms and the pointer pans, `Fit` the fitted one
+  again; its card has it small. The points are made by the crate
+  `image` on the thread that reads the copy of the index, a side of
+  at most 2048 points in the pane and 96 on a card
+  (`docs/desktop.md`).

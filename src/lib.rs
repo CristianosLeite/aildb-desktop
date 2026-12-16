@@ -206,6 +206,12 @@ pub enum Message {
     /// What the preview of a record shows beside its text, read from
     /// the index: the record it was read for, and what was read.
     Previewed(Previewing, Shown),
+    /// The picture of the preview zoomed and panned, or fitted to
+    /// the pane again.
+    Zoom(bool),
+    /// The pictures of the results made small, each by its path, for
+    /// the target of this opening.
+    Thumbs(u64, Vec<(String, work::Pixels)>),
     // a build
     BuildOut(String),
     BuildRecords(String),
@@ -287,12 +293,27 @@ pub struct App {
     /// text is its preview.
     previewing: Option<Previewing>,
     shown: Option<Shown>,
+    /// The picture of the preview as the renderer takes it, and
+    /// whether it is zoomed and panned and not fitted to the pane.
+    picture: Option<iced::widget::image::Handle>,
+    pub zoomed: bool,
+    /// The pictures of the results that are drawn small on their
+    /// cards, by their path, those that were asked for, and the
+    /// opening of the target they are of.
+    thumbs: std::collections::HashMap<String, iced::widget::image::Handle>,
+    thumbs_asked: std::collections::HashSet<String>,
+    thumbs_of: u64,
     pub building: Building,
     pub copied: Option<usize>,
     pub status: Status,
     /// The tool the status is of: what ended is said in its view
     /// alone, and what is under way in every view.
     pub status_of: Tab,
+}
+
+/// The points of a picture as the renderer takes them.
+fn handle(pixels: &work::Pixels) -> iced::widget::image::Handle {
+    iced::widget::image::Handle::from_rgba(pixels.width, pixels.height, pixels.rgba.to_vec())
 }
 
 /// `work` done on a thread of its own; its result is the message. The
@@ -369,6 +390,11 @@ impl App {
             record: None,
             previewing: None,
             shown: None,
+            picture: None,
+            zoomed: false,
+            thumbs: Default::default(),
+            thumbs_asked: Default::default(),
+            thumbs_of: 0,
             building: Building::default(),
             copied: None,
             status: Status::Idle,
@@ -654,10 +680,64 @@ impl App {
             self.status_of = of.unwrap_or(self.settings.tab);
         }
         // whatever the message did, the record in view may be another
-        match self.preview() {
-            Some(read) => Task::batch([task, read]),
-            None => task,
+        // and the results may have other pictures
+        let tasks: Vec<Task<Message>> = [Some(task), self.preview(), self.small()]
+            .into_iter()
+            .flatten()
+            .collect();
+        Task::batch(tasks)
+    }
+
+    /// The picture of the preview, as the renderer takes it.
+    pub fn picture(&self) -> Option<&iced::widget::image::Handle> {
+        self.picture.as_ref()
+    }
+
+    /// The picture of a result made small, by its path.
+    pub fn thumb(&self, path: &str) -> Option<&iced::widget::image::Handle> {
+        self.thumbs.get(path)
+    }
+
+    /// The paths of the pictures that are being made small, for a
+    /// test that does the work of the task itself.
+    pub fn thumbs_asked(&self) -> Vec<String> {
+        let mut asked: Vec<String> = self.thumbs_asked.iter().cloned().collect();
+        asked.sort();
+        asked
+    }
+
+    /// The pictures of the results in view that no card has yet,
+    /// made small on a thread of their own.
+    fn small(&mut self) -> Option<Task<Message>> {
+        if self.thumbs_of != self.opened {
+            self.thumbs.clear();
+            self.thumbs_asked.clear();
+            self.thumbs_of = self.opened;
         }
+        let mut wanted: Vec<String> = self
+            .turns
+            .iter()
+            .filter_map(|t| match &t.outcome {
+                TurnOutcome::Results(found) => Some(found),
+                _ => None,
+            })
+            .flat_map(|f| f.rows.iter().chain(f.below.iter()))
+            .filter(|r| r.kind() == Kind::Picture)
+            .filter_map(|r| r.path().map(str::to_string))
+            .filter(|p| !self.thumbs.contains_key(p) && !self.thumbs_asked.contains(p))
+            .collect();
+        wanted.sort();
+        wanted.dedup();
+        if wanted.is_empty() {
+            return None;
+        }
+        self.thumbs_asked.extend(wanted.iter().cloned());
+        let file = work::file_of(self.target()?);
+        let opened = self.opened;
+        Some(job(
+            move || Ok(work::thumbs(&file, &wanted)),
+            move |made| Message::Thumbs(opened, made.unwrap_or_default()),
+        ))
     }
 
     /// The record whose preview is in view: that of the search, or
@@ -696,6 +776,8 @@ impl App {
         }
         self.previewing = wanted.clone();
         self.shown = None;
+        self.picture = None;
+        self.zoomed = false;
         let key = wanted?;
         let file = work::file_of(self.target()?);
         let row = self.previewed_row()?.clone();
@@ -1136,7 +1218,21 @@ impl App {
             // is let go
             Message::Previewed(of, shown) => {
                 if Some(&of) == self.previewing.as_ref() {
+                    self.picture = match &shown {
+                        Shown::Picture(p) => Some(handle(p)),
+                        _ => None,
+                    };
                     self.shown = Some(shown);
+                }
+            }
+            Message::Zoom(zoomed) => self.zoomed = zoomed,
+            // the pictures of a target that is not open any more are
+            // let go
+            Message::Thumbs(opened, made) => {
+                if opened == self.opened {
+                    for (path, pixels) in made {
+                        self.thumbs.insert(path, handle(&pixels));
+                    }
                 }
             }
             Message::BuildOut(text) => self.building.out = text,

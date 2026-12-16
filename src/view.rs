@@ -3,8 +3,8 @@
 //! clean icon-driven tool views for Index, Browser, Build and MCP.
 
 use iced::widget::{
-    Column, Id, button, checkbox, column, container, pick_list, progress_bar, row, scrollable,
-    space, text, text_input, tooltip,
+    Column, Id, button, checkbox, column, container, image, pick_list, progress_bar, row,
+    scrollable, space, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Font, Length, Padding};
 
@@ -246,6 +246,10 @@ struct Read<'a> {
     reading: bool,
     /// What was read.
     shown: Option<&'a Shown>,
+    /// The picture that was read, as the renderer takes it, and
+    /// whether it is zoomed and panned.
+    picture: Option<&'a image::Handle>,
+    zoomed: bool,
 }
 
 /// Full document preview pane used in both Search and Browser views.
@@ -330,6 +334,15 @@ fn document_preview<'a>(
                         Message::CopyExcerpt,
                     ));
                 }
+                if read.picture.is_some() {
+                    meta = meta.push(chip(
+                        Icon::Search,
+                        if read.zoomed { "Fit" } else { "Zoom" },
+                        read.zoomed,
+                        "zoom-picture",
+                        Message::Zoom(!read.zoomed),
+                    ));
+                }
                 if e.opens {
                     meta = meta.push(chip(
                         Icon::Folder,
@@ -344,8 +357,24 @@ fn document_preview<'a>(
             // prose is wrapped at the width of the pane, and any
             // other text has its lines as its file has them, which
             // the pane scrolls sideways for
-            let content: El = match r.shown() {
-                Some((prose, true)) => scrollable(
+            let content: El = match (read.picture, r.shown()) {
+                // a picture fitted to the pane with its proportions,
+                // or zoomed by the wheel and panned by the pointer
+                (Some(picture), _) if read.zoomed => image::viewer(picture.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .max_scale(16.0)
+                    .into(),
+                (Some(picture), _) => container(
+                    image(picture.clone())
+                        .content_fit(iced::ContentFit::ScaleDown)
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                )
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into(),
+                (None, Some((prose, true))) => scrollable(
                     container(text(prose).size(14).line_height(1.5)).padding(Padding {
                         top: 4.0,
                         right: 14.0,
@@ -357,7 +386,12 @@ fn document_preview<'a>(
                 .width(Length::Fill)
                 .style(theme::subtle_scrollable)
                 .into(),
-                Some((code, false)) => scrollable(
+                // a picture has no text, and says so only if nothing
+                // is read or was said of it
+                (None, Some((none, _))) if none.is_empty() && r.kind() == work::Kind::Picture => {
+                    space().height(Length::Fill).into()
+                }
+                (None, Some((code, false))) => scrollable(
                     container(
                         text(code)
                             .font(Font::MONOSPACE)
@@ -380,7 +414,7 @@ fn document_preview<'a>(
                 .width(Length::Fill)
                 .style(theme::subtle_scrollable)
                 .into(),
-                None => container(
+                (None, None) => container(
                     text("The index keeps no text for this record.")
                         .size(13)
                         .style(theme::muted_text),
@@ -503,6 +537,8 @@ impl App {
         Read {
             reading: self.previewing().is_some() && self.shown().is_none(),
             shown: self.shown(),
+            picture: self.picture(),
+            zoomed: self.zoomed,
         }
     }
 
@@ -1530,6 +1566,8 @@ impl App {
             .align_y(Alignment::Center);
 
             let mut card_col = column![top].spacing(6);
+            // a picture drawn small, once it was made so
+            let thumb = r.path().and_then(|p| self.thumb(p));
 
             let mut tags = r.tags();
             if let Some(unread) = found.unread(r) {
@@ -1561,8 +1599,21 @@ impl App {
                 }
             }
 
+            let card: El = match thumb {
+                Some(small) => row![
+                    image(small.clone())
+                        .content_fit(iced::ContentFit::Contain)
+                        .width(Length::Fixed(64.0))
+                        .height(Length::Fixed(64.0)),
+                    card_col.width(Length::Fill),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+                None => card_col.into(),
+            };
             block = block.push(
-                button(card_col)
+                button(card)
                     .padding([11, 14])
                     .width(Length::Fill)
                     .style(theme::result_card_button(selected))

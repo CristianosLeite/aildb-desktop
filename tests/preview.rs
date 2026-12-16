@@ -94,14 +94,25 @@ fn what_a_preview_shows_is_read_from_the_index() {
     );
     assert!(!grid.cut);
 
-    // a picture: the bytes of its file
+    // a picture: its points, made from the bytes of its file
     let picture = first(&dir, "sunset beach waves");
     assert_eq!(picture.kind(), Kind::Picture);
-    let bytes = std::fs::read(dir.join("photos/sunset.png")).unwrap();
-    assert_eq!(
-        work::shown(&file, &picture),
-        Shown::Picture(std::sync::Arc::new(bytes.clone()))
-    );
+    let Shown::Picture(pixels) = work::shown(&file, &picture) else {
+        panic!("a picture is its points");
+    };
+    assert_eq!((pixels.width, pixels.height), (64, 48));
+    // the point of the column 10 of the row 5, as the test drew it
+    let at = (5 * 64 + 10) * 4;
+    assert_eq!(pixels.rgba[at..at + 4], [200, 30, 40, 255]);
+    // made small for a card, with its proportions
+    let small = work::thumbs(&file, &["photos/sunset.png".into(), "notes.txt".into()]);
+    // a file that is no picture is left out
+    assert_eq!(small.len(), 1);
+    assert_eq!(small[0].0, "photos/sunset.png");
+    assert_eq!((small[0].1.width, small[0].1.height), (64, 48));
+    let large = work::pixels(&common::png(400, 100, "", |_, _| [1, 2, 3]), work::THUMB).unwrap();
+    assert_eq!((large.width, large.height), (96, 24));
+    assert!(work::pixels(b"no picture", work::THUMB).is_err());
 
     // a text and a passage of a document have their text alone
     let text = first(&dir, "zebra giraffe elephant");
@@ -117,10 +128,7 @@ fn what_a_preview_shows_is_read_from_the_index() {
     let moved = top.path().join("moved.aildb");
     std::fs::rename(&file, &moved).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(
-        work::shown(&moved, &picture),
-        Shown::Picture(std::sync::Arc::new(bytes))
-    );
+    assert_eq!(work::shown(&moved, &picture), Shown::Picture(pixels));
     assert!(matches!(work::shown(&moved, &cells), Shown::Grid(_)));
     assert!(matches!(work::shown(&moved, &table), Shown::Grid(_)));
     // a file that is no index of it says so in a line
@@ -178,6 +186,27 @@ fn what_was_read_for_another_record_is_let_go() {
     let of_picture = app.previewing().unwrap().clone();
     assert_eq!(of_picture.2, picture.name);
     assert_eq!(app.shown(), None);
+
+    // the pictures of the results are made small for their cards,
+    // and those of a target that was closed are let go
+    assert_eq!(app.thumbs_asked(), ["photos/sunset.png"]);
+    assert!(app.thumb("photos/sunset.png").is_none());
+    let small = work::thumbs(&file, &app.thumbs_asked());
+    let opened = app.opened;
+    send(&mut app, [Message::Thumbs(opened + 1, small.clone())]);
+    assert!(app.thumb("photos/sunset.png").is_none());
+    send(&mut app, [Message::Thumbs(opened, small)]);
+    assert!(app.thumb("photos/sunset.png").is_some());
+    // the picture of the preview once it was read, fitted, then
+    // zoomed; another record has it fitted again
+    let read = work::shown(&file, &picture);
+    send(&mut app, [Message::Previewed(of_picture.clone(), read)]);
+    assert!(app.picture().is_some() && !app.zoomed);
+    send(&mut app, [Message::Zoom(true)]);
+    assert!(app.zoomed);
+    send(&mut app, [Message::Select(1), Message::Select(0)]);
+    assert!(app.picture().is_none() && !app.zoomed);
+    let of_picture = app.previewing().unwrap().clone();
 
     // another record is selected before the picture was read
     let other = app

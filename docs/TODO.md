@@ -30,10 +30,6 @@ view without opening another program.
   of the index that names a model there names no projector, so an
   index that was made with one by the command is made anew without
   it.
-- [ ] Show a thumbnail for a PNG or JPEG result and the image in the
-  preview panel. Try the image widget of iced, fitting the picture
-  to the panel without changing its proportions. Allow zooming,
-  panning and a return to the fitted view.
 - [ ] Draw the matching rows of an Excel workbook (`.xlsx`) as a
   scrollable grid. Show the sheet name and cell range, keep column
   headings visible and highlight the range that produced the result.

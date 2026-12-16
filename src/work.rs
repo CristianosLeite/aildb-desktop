@@ -299,13 +299,78 @@ pub const COLUMNS: usize = 40;
 pub enum Shown {
     /// Nothing: the text of the record is its preview.
     Text,
-    /// A picture: the bytes of its file, of PNG or of JPEG.
-    Picture(Arc<Vec<u8>>),
+    /// A picture: its points, made from the bytes of its file.
+    Picture(Pixels),
     /// The cells of a sheet or of a table.
     Grid(Grid),
     /// Nothing, and why: a line for the reader, who has the text and
     /// the place of the record still.
     Missing(String),
+}
+
+/// The points of a picture, four bytes each, red, green, blue and
+/// how opaque it is, row after row from the top.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Arc<Vec<u8>>,
+}
+
+impl std::fmt::Debug for Pixels {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Pixels({} by {})", self.width, self.height)
+    }
+}
+
+/// The most points a side of a picture has in the preview and on a
+/// card: a larger one is made smaller, with its proportions.
+pub const SIDE: u32 = 2048;
+pub const THUMB: u32 = 96;
+
+/// The most bytes that are taken to make the points of a picture: one
+/// of more is not drawn, and the preview says so.
+const DECODED: u64 = 512 << 20;
+
+/// The points of the picture that these bytes are, of PNG or of
+/// JPEG, with no side of more than `side` points.
+pub fn pixels(bytes: &[u8], side: u32) -> Result<Pixels, String> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(DECODED);
+    reader.limits(limits);
+    let picture = reader.decode().map_err(|e| e.to_string())?;
+    let picture = match picture.width() > side || picture.height() > side {
+        true => picture.resize(side, side, image::imageops::FilterType::Triangle),
+        false => picture,
+    };
+    let rgba = picture.into_rgba8();
+    Ok(Pixels {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: Arc::new(rgba.into_raw()),
+    })
+}
+
+/// The pictures among these records, each by its path and made small
+/// for a card, from the copies that the index of `file` keeps; one
+/// that the index keeps no copy of, or that cannot be drawn, is left
+/// out.
+pub fn thumbs(file: &Path, paths: &[String]) -> Vec<(String, Pixels)> {
+    let Ok(index) = Index::open(file) else {
+        return Vec::new();
+    };
+    paths
+        .iter()
+        .filter_map(|path| match index::original(&index, path) {
+            Ok(index::Original::Kept(bytes)) => {
+                pixels(bytes, THUMB).ok().map(|p| (path.clone(), p))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// A grid of these rows, each with its number and its cells from the
@@ -369,7 +434,10 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
             }
         };
         Ok(match &source.place {
-            Place::Picture { .. } => Shown::Picture(Arc::new(bytes.to_vec())),
+            Place::Picture { .. } => match pixels(bytes, SIDE) {
+                Ok(pixels) => Shown::Picture(pixels),
+                Err(e) => Shown::Missing(format!("The picture cannot be drawn: {e}.")),
+            },
             Place::Cells { sheet, cells, rows } => {
                 let found = index::xlsx::sheets(bytes)
                     .and_then(|all| all.into_iter().find(|s| &s.name == sheet));
