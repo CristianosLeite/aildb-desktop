@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "aildb-desktop"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "aildb 0.4.0",
  "iced",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "aildb-installer"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "aildb 0.3.2",
  "aildb-desktop",
@@ -129,7 +129,7 @@ dependencies = [
  "tar",
  "tempfile",
  "ureq",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "winreg",
 ]
 

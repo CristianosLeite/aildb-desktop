@@ -1,6 +1,6 @@
 [package]
 name = "aildb-installer"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.90"
 description = "The installer of aildb and of its desktop client"

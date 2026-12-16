@@ -36,6 +36,10 @@ view without opening another program.
   the pointer on a zoomed picture, the two scroll bars of a grid, a
   picture of a camera of JPEG.
 
+- [ ] Release 0.2.0, which is the owner's: the engine named by the
+  tag `v0.4.0`, the merge, the tag `v0.2.0` and the installers of
+  the workflow, tried by hand as `docs/desktop.md` says.
+
 ## File previews after v0.2.0
 
 - [ ] Add a local player for video and audio when aildb returns the
