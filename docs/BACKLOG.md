@@ -126,3 +126,12 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `Vulkan0` after an installation of the variant of the processor,
   is let go before a search and a run of the index, with a line
   that says why; one that it takes stays (`docs/desktop.md`).
+- [x] The preview of a record chosen by its source (2026-12-16): a
+  row has the file and the place that the library of aildb 0.4.0
+  says of its record (`index::source`), the lines of a text, the
+  page of a PDF file, the cells of a sheet, the blocks or the rows
+  of a table of a document of Word under their heading, or the size
+  of a picture, and `Row::kind` says which preview it has. The
+  title, the place and the tags of a card are written from it, and
+  the previews of prose, code and PDF passages are as they were
+  (`docs/desktop.md`).

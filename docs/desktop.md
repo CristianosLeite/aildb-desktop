@@ -104,7 +104,11 @@ there is shown as chips beside the button while the row is closed,
 with one `Clear`, and the button is named for what is set. Each
 submitted query appends a turn to the feed: the prompt bubble with
 what was set for it, and clickable result cards with rank, score, the
-file, its lines or its page and its language, and a text snippet.
+file, its place and its language, and a text snippet. The place is
+what the library says of the record (`index::source` of aildb): the
+lines of a text, the page of a PDF file, the sheet and the cells of
+a workbook, the heading and the blocks or the rows of a table of a
+document of Word, the width and the height of a picture.
 Under the last turn a line names the model and says how a score is
 read: a similarity, which compares the results of one model and one
 collection, and no probability; for the cosine, 1 is the most in
@@ -122,7 +126,10 @@ were not read says which. Clicking a card opens the preview panel at
 the right, with the file, the score, the lines and the text: the
 lines of prose that a file wrapped are joined, a line of 48
 characters or more going on in the next, and code is not wrapped but
-scrolled. `Copy` there copies the text under its file and its lines
+scrolled. Which preview a record has is chosen by that place
+(`Row::kind`): its text for a text and a page, a picture, the cells
+of a sheet, a passage of a document, whose paragraphs are wrapped
+and not joined, or the rows of a table. `Copy` there copies the text under its file and its lines
 or page, and `Open file` opens the file with the program of the
 system, which is not told the line. Re-submitting with an empty
 composer after changing options re-runs the previous query. A
@@ -232,7 +239,8 @@ whose cause is not known.
 `tests/settings.rs` tests `gui.json` and which model a new index is
 offered, and `tests/command.rs` starts the executable with an
 argument. `tests/work.rs` has what the window says of a record, of a
-run and of a number, the joined lines of a preview, and which
+run and of a number, the joined lines of a preview, the place and
+the kind of preview of a record of each format, and which
 devices an engine takes and why it has not another.
 `tests/evidence.rs` has the questions that come back with their
 source, a least score and what is below it, a refresh that another

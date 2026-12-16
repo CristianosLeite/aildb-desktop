@@ -24,11 +24,12 @@ Show what matched a search in the format of the source. Use the same
 preview in Search and Browser so a record can be inspected in either
 view without opening another program.
 
-- [ ] Choose the preview by the kind of content and its location in
-  the record. Ask the aildb library for the attachment or structured
-  cells of the selected result. This depends on the image and document
-  support planned for aildb v0.4.0. Keep the existing previews for
-  prose, code and PDF passages.
+- [ ] Name the engine by the tag `v0.4.0` once it is given: it is
+  named by the revision `87bf322` of the branch `version-0.4.0`.
+- [ ] Choose the projector of a model of images in the window: a run
+  of the index that names a model there names no projector, so an
+  index that was made with one by the command is made anew without
+  it.
 - [ ] Show a thumbnail for a PNG or JPEG result and the image in the
   preview panel. Try the image widget of iced, fitting the picture
   to the panel without changing its proportions. Allow zooming,

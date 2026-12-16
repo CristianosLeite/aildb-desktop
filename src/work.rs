@@ -10,6 +10,7 @@ use aildb::embed;
 use aildb::error::Error;
 use aildb::format::Measure;
 use aildb::format::record::{RecordRef, ValueRef};
+use aildb::index::source::{self, Place, Source};
 use aildb::index::{self, Progress, Texts};
 use aildb::search::filter::Filter;
 use aildb::search::{Query, at_least, search};
@@ -59,6 +60,25 @@ pub struct Row {
     pub name: String,
     pub fields: Vec<(String, String)>,
     pub text: Option<String>,
+    /// The file the record is of and its place in it, for a record
+    /// of the index of a directory, as the library says it.
+    pub source: Option<Source>,
+}
+
+/// What the preview of a record is drawn as: the text of a chunk as
+/// it always was, or what the format of its file asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The text of the record: prose, code, or a page of a PDF file.
+    Text,
+    /// A picture of PNG or of JPEG.
+    Picture,
+    /// Rows of a sheet of a workbook.
+    Cells,
+    /// Paragraphs of a document of Word under their heading.
+    Passage,
+    /// Rows of a table of a document of Word.
+    Table,
 }
 
 /// The characters of a line from which it is taken for one that was
@@ -76,8 +96,7 @@ impl Row {
     /// The file of a record of the index of a directory, as its
     /// directory names it.
     pub fn path(&self) -> Option<&str> {
-        self.field("start").and(self.field("end"))?;
-        self.field("path")
+        self.source.as_ref().map(|s| s.path.as_str())
     }
 
     /// What a reader takes the record for: the file of a record of
@@ -87,17 +106,47 @@ impl Row {
     }
 
     /// Where in its file a record of the index of a directory is:
-    /// its lines, or for a PDF file its page.
+    /// its lines, its page, the cells of its sheet, its blocks or
+    /// the rows of its table under their heading, or the size of a
+    /// picture.
     pub fn place(&self) -> Option<String> {
-        self.path()?;
-        let (start, end) = (self.field("start")?, self.field("end")?);
-        Some(
-            match (self.field("language") == Some("pdf"), start == end) {
-                (true, _) => format!("page {start}"),
-                (false, true) => format!("line {start}"),
-                (false, false) => format!("lines {start}\u{2013}{end}"),
-            },
-        )
+        let range = |what: &str, first: u64, last: u64| match first == last {
+            true => format!("{what} {first}"),
+            false => format!("{what}s {first}\u{2013}{last}"),
+        };
+        Some(match &self.source.as_ref()?.place {
+            Place::Lines { start, end } => range("line", *start, *end),
+            Place::Page(page) => format!("page {page}"),
+            Place::Cells { sheet, cells, .. } => format!("{sheet}, {cells}"),
+            Place::Blocks {
+                blocks,
+                heading,
+                table,
+            } => {
+                let at = match table {
+                    Some((number, first, last)) => {
+                        format!("{} of table {number}", range("row", *first, *last))
+                    }
+                    None => range("block", blocks.0, blocks.1),
+                };
+                match heading.is_empty() {
+                    true => at,
+                    false => format!("{heading}, {at}"),
+                }
+            }
+            Place::Picture { width, height } => format!("{width} \u{d7} {height}"),
+        })
+    }
+
+    /// What the preview of the record is drawn as.
+    pub fn kind(&self) -> Kind {
+        match self.source.as_ref().map(|s| &s.place) {
+            Some(Place::Picture { .. }) => Kind::Picture,
+            Some(Place::Cells { .. }) => Kind::Cells,
+            Some(Place::Blocks { table: Some(_), .. }) => Kind::Table,
+            Some(Place::Blocks { table: None, .. }) => Kind::Passage,
+            Some(Place::Lines { .. } | Place::Page(_)) | None => Kind::Text,
+        }
     }
 
     /// What is written under the title, in the order of reading and
@@ -109,7 +158,21 @@ impl Row {
             Some(place) => {
                 let mut tags = vec![place];
                 tags.extend(self.field("language").map(str::to_string));
-                let known = ["path", "start", "end", "language"];
+                // what the place says already
+                let known = [
+                    "path",
+                    "start",
+                    "end",
+                    "language",
+                    "sheet",
+                    "cells",
+                    "heading",
+                    "table",
+                    "first_row",
+                    "last_row",
+                    "width",
+                    "height",
+                ];
                 tags.extend(
                     self.fields
                         .iter()
@@ -151,6 +214,11 @@ impl Row {
     /// with no line of it wrapped.
     pub fn shown(&self) -> Option<(String, bool)> {
         let text = self.text.as_deref()?;
+        // a paragraph of a document of Word is a line, which the
+        // preview wraps and joins to no other
+        if self.kind() == Kind::Passage {
+            return Some((text.to_string(), true));
+        }
         let prose = matches!(self.field("language"), Some("markdown" | "text" | "pdf"))
             && self.path().is_some();
         if !prose {
@@ -349,7 +417,7 @@ pub fn pages(numbers: &[u64]) -> String {
     }
 }
 
-fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32) -> Row {
+fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32, sourced: bool) -> Row {
     let fields = record
         .fields
         .iter()
@@ -370,6 +438,12 @@ fn row(record: &RecordRef<'_>, data: Option<&[u8]>, rank: usize, score: f32) -> 
         text: data
             .and_then(|d| std::str::from_utf8(d).ok())
             .map(str::to_string),
+        // a record of an index that is of no directory is of no
+        // file, whatever its fields are
+        source: match sourced {
+            true => source::of(record),
+            false => None,
+        },
     }
 }
 
@@ -418,6 +492,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
         Some(least) => at_least(index, hits.clone(), least)?.len(),
     };
     let mut out = Vec::with_capacity(hits.len());
+    let sourced = index::of_directory(&index.root().sections);
     for (rank, hit) in hits.iter().enumerate() {
         let s = &index.segments()[hit.segment];
         let record = index.records(s)?.get(hit.record as usize)?;
@@ -425,7 +500,7 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
             Some(d) => Some(d.get(hit.record as usize)?),
             None => None,
         };
-        out.push(row(&record, data, rank + 1, hit.score));
+        out.push(row(&record, data, rank + 1, hit.score, sourced));
     }
     let below = out.split_off(kept);
     Ok(Found {
@@ -730,6 +805,8 @@ impl Indexing {
         };
         Ok(index::Options {
             model: Some(self.model.trim().to_string()).filter(|m| !m.is_empty()),
+            // a model of images is not chosen in the window yet
+            projector: None,
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,
@@ -1009,6 +1086,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
             report = checked(&index, path)?;
         }
         let mut records = Vec::new();
+        let sourced = index::of_directory(&index.root().sections);
         let mut before = 0;
         'all: for s in index.segments() {
             let all = index.records(s)?;
@@ -1030,7 +1108,7 @@ pub fn page(path: &Path, first: usize, check: bool) -> Result<Browsed, String> {
                         None => None,
                     };
                     let rank = first + records.len() + 1;
-                    records.push(row(&record, bytes, rank, 0.0));
+                    records.push(row(&record, bytes, rank, 0.0, sourced));
                 }
                 before += n;
             }
