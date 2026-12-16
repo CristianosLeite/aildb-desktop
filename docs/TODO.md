@@ -32,10 +32,9 @@ view without opening another program.
   it.
 - [ ] A cell of a grid that says more than its width shows: the
   whole of it, as by a wider column or a tip.
-- [ ] Exercise both views with `iced_test` and include them in
-  `make shots`. Check a wide table, a large image, a missing attachment
-  and a switch between results. Verify that stored previews still
-  work after moving the index away from the source files.
+- [ ] Look at the previews in a window on a screen: the wheel and
+  the pointer on a zoomed picture, the two scroll bars of a grid, a
+  picture of a camera of JPEG.
 
 ## File previews after v0.2.0
 

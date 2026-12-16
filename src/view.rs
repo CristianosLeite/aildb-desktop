@@ -255,6 +255,8 @@ struct Read<'a> {
 /// The width of a cell of a grid and of the number of its row.
 const CELL: f32 = 150.0;
 const GUTTER: f32 = 46.0;
+/// The height of a line of a grid, whatever its cells say.
+const LINE: f32 = 26.0;
 
 /// The cells of a sheet or of a table: the letters of the columns
 /// and the headings, which stay in view, over the rows, which are
@@ -286,7 +288,9 @@ fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
                     .style(theme::muted_text)
             )
             .width(Length::Fixed(GUTTER))
-            .padding([5, 8])
+            .height(Length::Fixed(LINE))
+            .align_y(Alignment::Center)
+            .padding([0, 8])
             .style(style)
         ];
         for i in 0..wide {
@@ -294,7 +298,9 @@ fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
             line = line.push(
                 container(text(said).size(12).wrapping(text::Wrapping::None))
                     .width(Length::Fixed(CELL))
-                    .padding([5, 8])
+                    .height(Length::Fixed(LINE))
+                    .align_y(Alignment::Center)
+                    .padding([0, 8])
                     .clip(true)
                     .style(style),
             );

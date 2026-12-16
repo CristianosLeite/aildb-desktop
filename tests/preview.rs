@@ -68,8 +68,10 @@ fn what_a_preview_shows_is_read_from_the_index() {
     assert!((from..=to).contains(&31), "{:?}", grid.marked);
     assert!(grid.title.starts_with("Stock, A"), "{}", grid.title);
     let numbers: Vec<u64> = grid.rows.iter().map(|(n, _)| *n).collect();
-    let about = |n: u64| n.saturating_sub(work::ABOUT).max(2);
-    assert_eq!(numbers.first(), Some(&about(from)));
+    assert_eq!(
+        numbers.first(),
+        Some(&from.saturating_sub(work::BEFORE).max(2))
+    );
     assert_eq!(numbers.last(), Some(&(to + work::ABOUT).min(61)));
     let row = grid.rows.iter().find(|(n, _)| *n == 31).unwrap();
     assert_eq!(row.1, ["A-030", "article30", "300"]);

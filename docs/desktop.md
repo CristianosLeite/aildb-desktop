@@ -278,8 +278,8 @@ the kind of preview of a record of each format, and which
 devices an engine takes and why it has not another.
 `tests/preview.rs` has what a preview reads from the index, with a
 workbook, a document of Word and a picture that `tests/common`
-writes: the headings, the rows of a record and the twenty before
-and after them of a sheet of 61 rows, the rows of a table, the
+writes: the headings, the rows of a record and the five before
+and the twenty after them of a sheet of 61 rows, the rows of a table, the
 bytes of a picture, the same from an index that was moved and whose
 directory is gone, a passage under its heading, a picture made small with its proportions, the
 small pictures of a target that was closed let go, a picture zoomed
@@ -287,7 +287,18 @@ and fitted again by another record, the line of an index that keeps
 no file, and a
 window that is given what was read for a record after another was
 selected or the preview was closed, in the search and in the
-browser. `tests/evidence.rs` has the questions that come back with their
+browser. `tests/window_preview.rs` draws them with the simulator: a picture
+of 2600 by 1300 points, which a line says is being read, then made
+2048 by 1024 and fitted, zoomed by its button and fitted again; a
+sheet of 60 columns and 81 rows, of which forty columns are shown
+with the line that says so; a passage that is drawn after what was
+read for the table before it came late; the table; the picture and
+the cells from an index that was moved and whose directory is gone,
+in the browser; and the line of an index that keeps no file. `make
+shots` writes each as a PNG file. A view is drawn twice there: the
+renderer gives a picture of 2 MiB of points or more to a thread of
+its own and draws it in the frame after, which a window is told to
+draw. `tests/evidence.rs` has the questions that come back with their
 source, a least score and what is below it, a refresh that another
 writer leaves no room for, a directory without an index, the status
 of each tool, the feed that follows a new turn from its end alone,
@@ -302,7 +313,10 @@ All but the two of `gui.json` and of the command use the engine of
 the tests.
 
 On 2026-12-15 `make test` and `make shots` passed on Linux (x86-64),
-and the views that `make shots` wrote were looked at. The native
+and the views that `make shots` wrote were looked at, those of the
+previews among them. No preview was looked at in a window on a
+screen: the wheel and the pointer on a zoomed picture, and the two
+scroll bars of a grid, were moved by nobody. The native
 dialogs of the system were not opened by a test, `Open file` started
 no program in one, and nothing was run on Windows or macOS.
 

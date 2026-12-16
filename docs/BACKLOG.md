@@ -126,7 +126,7 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `Vulkan0` after an installation of the variant of the processor,
   is let go before a search and a run of the index, with a line
   that says why; one that it takes stays (`docs/desktop.md`).
-- [x] The preview of a record chosen by its source (2026-12-16): a
+- [x] The preview of a record chosen by its source (2026-12-15): a
   row has the file and the place that the library of aildb 0.4.0
   says of its record (`index::source`), the lines of a text, the
   page of a PDF file, the cells of a sheet, the blocks or the rows
@@ -136,15 +136,15 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   the previews of prose, code and PDF passages are as they were
   (`docs/desktop.md`).
 - [x] What a preview shows read from the index, apart
-  (2026-12-16): the picture, the cells of a sheet and the rows of a
+  (2026-12-15): the picture, the cells of a sheet and the rows of a
   table of a record are read from the copy of its file that the
   index keeps, on a thread of their own, the rows of the record
-  with twenty before and after them and at most forty columns. What
+  with five before and twenty after them and at most forty columns. What
   was read for a record that is not in view any more is let go,
   and where the index keeps no copy or it cannot be read a line
   says why over the text and the place of the record
   (`docs/desktop.md`).
-- [x] A picture in the preview and on its card (2026-12-16): a
+- [x] A picture in the preview and on its card (2026-12-15): a
   result of PNG or of JPEG is drawn in the pane by the image widget
   of iced, fitted with its proportions, and `Zoom` makes it one
   that the wheel zooms and the pointer pans, `Fit` the fitted one
@@ -152,15 +152,24 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `image` on the thread that reads the copy of the index, a side of
   at most 2048 points in the pane and 96 on a card
   (`docs/desktop.md`).
-- [x] The rows of a workbook as a grid (2026-12-16): the preview of
-  a record of a sheet draws its rows and the twenty before and
+- [x] The rows of a workbook as a grid (2026-12-15): the preview of
+  a record of a sheet draws its rows and the five before and the twenty
   after them under the name of the sheet and the cells, with the
   letters of the columns and the headings kept in view over the
   rows that are scrolled, the number of each row, and the rows of
   the record marked (`docs/desktop.md`).
 - [x] A passage and a table of a document of Word in the preview
-  (2026-12-16): a passage is drawn under the heading of its
+  (2026-12-15): a passage is drawn under the heading of its
   section, each paragraph wrapped, and the rows of a table by the
   grid of a workbook, in the order of the document, under the
   heading and the number of the table, the rows of the record
   marked (`docs/desktop.md`).
+- [x] The previews drawn by the simulator and written by `make
+  shots` (2026-12-15): `tests/window_preview.rs` draws a picture of
+  more points than the pane, fitted and zoomed, a sheet of more
+  columns and rows than a grid shows, a passage and a table of a
+  document, one result after another, an index that was moved from
+  its directory, and an index that keeps no file. A grid has the
+  five rows before those of the record and not twenty, so that they
+  are in view when it is drawn, and its lines are of one height
+  (`docs/desktop.md`).

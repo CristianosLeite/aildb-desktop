@@ -312,6 +312,9 @@ pub struct Grid {
 /// The rows about those of a record that a grid shows, before and
 /// after them, and the most columns it has.
 pub const ABOUT: u64 = 20;
+/// The rows of a grid before those of the record: few, so that the
+/// rows of the record are in view when the grid is drawn.
+pub const BEFORE: u64 = 5;
 pub const COLUMNS: usize = 40;
 
 /// What the preview of a record shows beside its text, which is read
@@ -396,7 +399,7 @@ pub fn thumbs(file: &Path, paths: &[String]) -> Vec<(String, Pixels)> {
 
 /// A grid of these rows, each with its number and its cells from the
 /// first column on: the first of them is the headings, the rows
-/// `marked` and `ABOUT` before and after them are shown.
+/// `marked`, `BEFORE` before them and `ABOUT` after them are shown.
 fn grid(
     title: String,
     columns: Vec<String>,
@@ -410,7 +413,7 @@ fn grid(
         cells
     };
     let (from, to) = (
-        marked.0.saturating_sub(ABOUT),
+        marked.0.saturating_sub(BEFORE),
         marked.1.saturating_add(ABOUT),
     );
     let first = all.first().map(|(n, _)| *n);
