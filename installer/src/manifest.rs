@@ -7,6 +7,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use std::collections::BTreeMap;
+
 use aildb::error::{Error, Result};
 use serde_json::{Value as Json, json};
 
@@ -52,6 +54,20 @@ pub struct Manifest {
     pub agreed: Vec<String>,
     pub agreed_at: u64,
     pub entries: Vec<Entry>,
+    /// The SHA-256 of each file that is kept and whose bytes the
+    /// installation knew when it listed it: the files of a model,
+    /// and not the part of one that is being fetched. A file that
+    /// has another sum by the time it would be removed or written
+    /// over was changed since, and is someone's: it stays. The file
+    /// of the manifest has them as the member `sums`, which a
+    /// manifest of before 2026-12-16 has not and an installer of
+    /// before does not read.
+    pub sums: BTreeMap<PathBuf, String>,
+    /// The sums of the files of the models that this installer
+    /// offers, for a file that is kept and has no sum in a manifest
+    /// of before: it is taken away where it is one of them, and
+    /// stays otherwise. It is no part of the file.
+    pub offered: Vec<String>,
     /// The installation this one is written over, until it is
     /// whole and what is left of the other is taken away.
     over: Option<Over>,
@@ -274,6 +290,8 @@ impl Manifest {
             agreed: Vec::new(),
             agreed_at: 0,
             entries: Vec::new(),
+            sums: BTreeMap::new(),
+            offered: crate::model::sums(),
             over: None,
             at: None,
             root: None,
@@ -374,6 +392,10 @@ impl Manifest {
             })
             .cloned()
             .collect();
+        // every sum of the other, also of a file that is not there
+        // now: what is under its name when the rest of the other is
+        // taken away is compared with it
+        self.sums = old.sums.clone();
         self.over = Some(Over {
             owned: old.entries.clone(),
             journal: Some(Manifest::journal(at)),
@@ -432,6 +454,13 @@ impl Manifest {
             }
         };
         all(&mut self.entries);
+        self.sums = std::mem::take(&mut self.sums)
+            .into_iter()
+            .map(|(mut path, sum)| {
+                name(&mut path);
+                (path, sum)
+            })
+            .collect();
         if let Some(over) = &mut self.over {
             all(&mut over.owned);
             for (from, to) in &mut over.saved {
@@ -546,6 +575,9 @@ impl Manifest {
             return Ok(Vec::new());
         }
         let left = self.clean();
+        let entries = &self.entries;
+        self.sums
+            .retain(|path, _| entries.contains(&Entry::Kept(path.clone())));
         self.save(at)?;
         Ok(left)
     }
@@ -563,7 +595,7 @@ impl Manifest {
             }
             // a file that is kept and gone, and nothing else, is
             // not among the entries by now
-            if let Err(line) = undo(self.root.as_deref(), entry) {
+            if let Err(line) = undo(self.root.as_deref(), entry, self.known()) {
                 left.push(line);
             }
         }
@@ -601,7 +633,7 @@ impl Manifest {
             if over.owned.contains(entry) {
                 continue;
             }
-            if let Err(line) = undo(self.root.as_deref(), entry) {
+            if let Err(line) = undo(self.root.as_deref(), entry, self.known()) {
                 left.push(line);
             }
         }
@@ -689,6 +721,13 @@ impl Manifest {
                 .collect(),
             agreed_at: v["agreed"]["at"].as_u64().unwrap_or(0),
             entries: entries_of(&v["entries"])?,
+            sums: v["sums"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(path, sum)| Some((PathBuf::from(path), sum.as_str()?.to_string())))
+                .collect(),
+            offered: crate::model::sums(),
             over,
             at: None,
             root: None,
@@ -707,6 +746,13 @@ impl Manifest {
             "agreed": {"at": self.agreed_at, "licences": self.agreed},
             "entries": all(&self.entries)?,
         });
+        if !self.sums.is_empty() {
+            let mut sums = serde_json::Map::new();
+            for (path, sum) in &self.sums {
+                sums.insert(text(path)?.to_string(), json!(sum));
+            }
+            v["sums"] = Json::Object(sums);
+        }
         let mut path = path;
         if let Some(over) = &self.over {
             let mut saved = Vec::new();
@@ -810,15 +856,48 @@ impl Manifest {
         self.add(Entry::Kept(path.to_path_buf()))
     }
 
+    /// A file that is kept and whose bytes have this SHA-256, as
+    /// the installation just read them: it is taken away, or written
+    /// over, only while it has that sum.
+    pub fn kept_as(&mut self, path: &Path, sha256: &str) -> Result<()> {
+        text(path)?;
+        inside(self.root.as_deref(), path).map_err(Error::invalid)?;
+        let entry = Entry::Kept(path.to_path_buf());
+        let sum = self.sums.insert(path.to_path_buf(), sha256.to_string());
+        if sum.as_deref() != Some(sha256) || !self.entries.contains(&entry) {
+            self.entries.retain(|e| *e != entry);
+            self.entries.push(entry);
+            self.persist()?;
+        }
+        Ok(())
+    }
+
     /// A file that was kept is no file of this installation any
     /// more: what has its name is not taken away with it.
     pub fn release(&mut self, path: &Path) -> Result<()> {
         let entry = Entry::Kept(path.to_path_buf());
-        if self.entries.contains(&entry) {
+        let sum = self.sums.remove(path).is_some();
+        if sum || self.entries.contains(&entry) {
             self.entries.retain(|e| *e != entry);
             self.persist()?;
         }
         Ok(())
+    }
+
+    /// Whether the file that is kept under this name is the one
+    /// that an installation listed, as far as the manifest says:
+    /// it has the sum that was kept of it, or, in a manifest of
+    /// before, which kept none, the sum of a model that this
+    /// installer offers. A file that cannot be read is not.
+    pub fn same(&self, path: &Path) -> bool {
+        self.known().same(path)
+    }
+
+    fn known(&self) -> Known<'_> {
+        Known {
+            sums: &self.sums,
+            offered: &self.offered,
+        }
     }
 
     /// Everything the manifest lists taken away, the last entry
@@ -827,7 +906,7 @@ impl Manifest {
     pub fn undo(&self) -> Vec<String> {
         let mut left = Vec::new();
         for entry in self.entries.iter().rev() {
-            if let Err(line) = undo(self.root.as_deref(), entry) {
+            if let Err(line) = undo(self.root.as_deref(), entry, self.known()) {
                 left.push(line);
             }
         }
@@ -835,7 +914,35 @@ impl Manifest {
     }
 }
 
-fn undo(root: Option<&Path>, entry: &Entry) -> std::result::Result<(), String> {
+/// What a manifest knows of the bytes of the files it keeps.
+#[derive(Clone, Copy)]
+struct Known<'a> {
+    sums: &'a BTreeMap<PathBuf, String>,
+    offered: &'a [String],
+}
+
+impl Known<'_> {
+    fn same(&self, path: &Path) -> bool {
+        let Ok(sum) = aildb::embed::file_sha256(path) else {
+            return false;
+        };
+        match self.sums.get(path) {
+            Some(kept) => *kept == sum,
+            None => self.offered.contains(&sum),
+        }
+    }
+
+    /// Whether a file that is kept is taken away as every file is,
+    /// with no look at its bytes: the part of a file that is being
+    /// fetched, whose bytes no one knows, and what is no file.
+    fn unread(&self, path: &Path) -> bool {
+        let part = path.extension().is_some_and(|e| e == "part");
+        (part && !self.sums.contains_key(path))
+            || !fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+    }
+}
+
+fn undo(root: Option<&Path>, entry: &Entry, known: Known) -> std::result::Result<(), String> {
     match entry {
         Entry::Directory(path)
         | Entry::File(path)
@@ -855,6 +962,13 @@ fn undo(root: Option<&Path>, entry: &Entry) -> std::result::Result<(), String> {
         _ => Ok(()),
     };
     match entry {
+        // a file of a model is taken away while it is the file that
+        // was listed: one that was changed since, or that someone
+        // put under the name, stays, and a line says so
+        Entry::Kept(path) if !known.unread(path) && !known.same(path) => Err(format!(
+            "{} is not the file that was installed any more, or cannot be read: it was left where it is",
+            path.display()
+        )),
         Entry::File(path) | Entry::Kept(path) => gone(
             // the uninstaller is among the files, and on a system
             // that removes no program while it runs it is put aside

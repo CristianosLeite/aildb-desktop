@@ -316,11 +316,67 @@ fn the_files(
         if at > 0 {
             said(Said::Part(FETCHING[1]));
         }
-        if ours(done, to, remote)? {
-            fetched(asked, done, said, to, remote)?;
+        if !ours(done, to, remote)? {
+            continue;
+        }
+        if let Some(over) = held(done, to, remote)? {
+            fetched(asked, done, said, to, remote, over)?;
         }
     }
     Ok(())
+}
+
+/// How a file of a model that is this installation's to fetch takes
+/// its name: as a new file, or over the file that an installation
+/// listed, which has this SHA-256.
+enum Takes {
+    New,
+    Over(String),
+}
+
+/// What is to be done for the file `to` of a model, which is this
+/// installation's to fetch: nothing where the file that an
+/// installation listed is the one that would be fetched, and
+/// otherwise how the one that is fetched takes the name. A file
+/// that an installation listed is written over only while it is
+/// that file still, by the sum that the manifest kept of it. One
+/// that was changed since, or that a manifest of before lists with
+/// no sum and that is not the file of the model, is someone's: it
+/// is an error, the file stays and is listed no more.
+fn held(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<Option<Takes>> {
+    let listed = done
+        .manifest
+        .entries
+        .contains(&Entry::Kept(to.to_path_buf()));
+    if !listed {
+        return Ok(Some(Takes::New));
+    }
+    if fs::symlink_metadata(to).is_err() {
+        // gone: the name is taken again as any name that is free,
+        // and not over what someone may put there meanwhile
+        done.manifest.release(to)?;
+        return Ok(Some(Takes::New));
+    }
+    let now = match to.is_file() {
+        true => aildb::embed::file_sha256(to).ok(),
+        false => None,
+    };
+    if now.as_deref() == Some(remote.sha256.as_str()) {
+        done.manifest.kept_as(to, &remote.sha256)?;
+        return Ok(None);
+    }
+    match (now, done.manifest.sums.get(to)) {
+        // the file of another revision of the model, as it was
+        // fetched then
+        (Some(now), Some(kept)) if now == *kept => Ok(Some(Takes::Over(now))),
+        _ => {
+            done.manifest.release(to)?;
+            Err(Error::invalid(format!(
+                "{} is not the file that was installed any more, or cannot be read, and is no file of this installation now: it was left as it is",
+                to.display()
+            )))
+        }
+    }
 }
 
 /// The manifest lists a file of a model only while the file under
@@ -423,22 +479,22 @@ fn fetched(
     said: &mut dyn FnMut(Said),
     to: &Path,
     remote: &fetch::Remote,
+    takes: Takes,
 ) -> Result<()> {
     let part = fetch::part(to);
-    // a file that an installation listed is this one's to keep or to
-    // write again, and any other name is taken only while no file
-    // has it: what someone puts there while the file is fetched
-    // stays, and is not listed
-    let listed = done
-        .manifest
-        .entries
-        .contains(&Entry::Kept(to.to_path_buf()));
     // a part that an installation listed is this one's to go on
     // with, and any other is made by the fetch, which writes over
     // no file that is put under that name before its first byte
+    // and a name is taken only while no file has it, or while the
+    // file that has it is the one that an installation listed: what
+    // someone puts there while the file is fetched stays
     let how = fetch::How {
-        new: !listed,
+        new: matches!(takes, Takes::New),
         own: done.manifest.entries.contains(&Entry::Kept(part.clone())),
+        over: match &takes {
+            Takes::Over(sum) => Some(sum),
+            Takes::New => None,
+        },
     };
     // the part is listed before it is written, and the file only
     // once it is whole: a fetch that fails lists no file that
@@ -459,7 +515,8 @@ fn fetched(
     if !whole {
         return Err(Error::Usage("its fetch was stopped".to_string()));
     }
-    done.manifest.kept(to)
+    // with the sum that the fetch just read of it
+    done.manifest.kept_as(to, &remote.sha256)
 }
 
 /// What the window is told of a model beside its file.
@@ -649,6 +706,13 @@ fn undone(manifest: &mut Manifest, e: Error) -> Error {
 /// taken away by its manifest. It returns a line for each thing that
 /// could not be removed.
 pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
+    uninstall_knowing(env, dir, &model::sums())
+}
+
+/// `uninstall`, with other sums than those of the models that the
+/// installer offers for a file that a manifest of before lists with
+/// no sum: a test has no file with a sum that is pinned.
+pub fn uninstall_knowing(env: &Env, dir: Option<&Path>, offered: &[String]) -> Result<Vec<String>> {
     let places = system::places(env, dir)?;
     let at = places.files.join(Manifest::NAME);
     // before anything is asked of the directory: an installer that
@@ -661,7 +725,8 @@ pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
         )));
     }
     // an installation over it that was ended is settled first
-    let (manifest, mut left) = Manifest::open(&at)?;
+    let (mut manifest, mut left) = Manifest::open(&at)?;
+    manifest.offered = offered.to_vec();
     left.extend(manifest.undo());
     // a directory that only the file of the lock kept there goes
     // with the lock: of those the manifest lists, the ones the file

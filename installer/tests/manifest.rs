@@ -165,7 +165,9 @@ fn what_an_installation_over_another_keeps() {
         .file(&p("files/gone"), b"of the old one alone")
         .unwrap();
     manifest.directory(&p("files/models")).unwrap();
-    manifest.kept(&p("files/models/m.gguf")).unwrap();
+    manifest
+        .kept_as(&p("files/models/m.gguf"), &common::sha256(b"a model"))
+        .unwrap();
     fs::write(p("files/models/m.gguf"), b"a model").unwrap();
     manifest.file(&p("other/shortcut"), b"x").unwrap();
     manifest.line(&p("profile"), "a line").unwrap();
@@ -543,4 +545,70 @@ fn what_is_of_windows_is_left_elsewhere_and_said() {
     assert!(left[0].contains("only on Windows"), "{left:?}");
     assert!(left[1].contains("only on Windows"), "{left:?}");
     assert!(!top.path().join("d").exists());
+}
+
+/// A file that is kept with the sum of its bytes is taken away
+/// while it has that sum, and stays, with a line, once it has
+/// another. One that a manifest of before keeps with no sum is
+/// taken away where its sum is one of a model that the installer
+/// offers, and the part of a fetch as every file is.
+#[test]
+fn a_file_that_is_kept_and_is_another_by_now_stays() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let at = p("installed.json");
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
+    for name in ["same.gguf", "edited.gguf", "gone.gguf"] {
+        fs::write(p(name), b"a model").unwrap();
+        manifest
+            .kept_as(&p(name), &common::sha256(b"a model"))
+            .unwrap();
+    }
+    for name in ["offered.gguf", "other.gguf", "m.gguf.part"] {
+        fs::write(p(name), name.as_bytes()).unwrap();
+        manifest.kept(&p(name)).unwrap();
+    }
+    manifest.save(&at).unwrap();
+    // the sums are a member of their own, beside entries that are
+    // as an installer of before wrote and reads them
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    assert_eq!(json["sums"].as_object().unwrap().len(), 3);
+    assert_eq!(
+        json["sums"][p("same.gguf").to_str().unwrap()],
+        common::sha256(b"a model")
+    );
+    assert!(
+        json["entries"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!({"kept": p("same.gguf").to_str().unwrap()}))
+    );
+    let mut read = Manifest::load(&at).unwrap();
+    assert_eq!(read.sums, manifest.sums);
+    assert_eq!(read.entries, manifest.entries);
+    read.offered = vec![common::sha256(b"offered.gguf")];
+
+    fs::write(p("edited.gguf"), b"a model, and a line of a person").unwrap();
+    fs::remove_file(p("gone.gguf")).unwrap();
+    assert!(read.same(&p("same.gguf")) && read.same(&p("offered.gguf")));
+    assert!(!read.same(&p("edited.gguf")) && !read.same(&p("other.gguf")));
+    let mut left = read.undo();
+    left.sort();
+    assert_eq!(left.len(), 2, "{left:?}");
+    for (line, name) in left.iter().zip(["edited.gguf", "other.gguf"]) {
+        assert!(
+            line.starts_with(&format!(
+                "{} is not the file that was installed any more",
+                p(name).display()
+            )),
+            "{line}"
+        );
+    }
+    assert_eq!(names(top.path()), ["edited.gguf", "other.gguf"]);
+    assert_eq!(
+        fs::read(p("edited.gguf")).unwrap(),
+        b"a model, and a line of a person"
+    );
+    assert_eq!(fs::read(p("other.gguf")).unwrap(), b"other.gguf");
 }

@@ -1341,6 +1341,190 @@ fn a_model_that_cannot_be_read_is_named_when_it_is_released() {
     assert_eq!(fs::read(&file).unwrap(), PICTURES);
 }
 
+/// The manifest keeps the SHA-256 of a model that was fetched, and
+/// the file is taken away, or written over by a later installation,
+/// only while it has that sum: one that was changed since stays,
+/// is listed no more, and a line names it. A manifest of before,
+/// which has no sum, is read: its model is taken away where it is a
+/// model that the installer offers, and stays otherwise.
+#[test]
+fn a_model_that_was_changed_since_it_was_installed_stays() {
+    const EDITED: &[u8] = b"a model of GGUF, and a line of a person";
+    const NEXT: &[u8] = b"another revision of that model";
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let file = |home: &Path| home.join(".local/share/aildb/models").join(model::FILE);
+    let remote_of = |url: &str, body: &[u8]| Remote {
+        url: url.to_string(),
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    // an installation of the model, and what its server was asked
+    let installed = |top: &Path| {
+        let server = serve(BODY.to_vec(), Answer::File);
+        let (env, a, home) = asked(top, Model::Fetch(offered(remote_of(&server.0, BODY))));
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert!(done.notes.is_empty(), "{:?}", done.notes);
+        let saved = Manifest::load(&at(&home)).unwrap();
+        assert_eq!(saved.sums.get(&file(&home)), Some(&sha256(BODY)));
+        assert_eq!(saved.sums.len(), 1);
+        (env, a, home, server)
+    };
+    // a manifest as an installer of before wrote it
+    let before = |home: &Path| {
+        let mut json = settings(&at(home));
+        json.as_object_mut().unwrap().remove("sums").unwrap();
+        fs::write(at(home), format!("{json:#}\n")).unwrap();
+    };
+    let stays = |left: &[String], home: &Path| {
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(
+            left[0].starts_with(&format!(
+                "{} is not the file that was installed any more",
+                file(home).display()
+            )),
+            "{left:?}"
+        );
+    };
+    let left_by = |done: &install::Done, home: &Path| {
+        assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+        assert!(
+            done.notes[0].contains(&format!(
+                "{} is not the file that was installed any more",
+                file(home).display()
+            )),
+            "{:?}",
+            done.notes
+        );
+        assert!(!done.manifest.entries.contains(&Entry::Kept(file(home))));
+        let saved = Manifest::load(&at(home)).unwrap();
+        assert!(!saved.entries.contains(&Entry::Kept(file(home))));
+        assert!(saved.sums.is_empty());
+        assert_eq!(fs::read(file(home)).unwrap(), EDITED);
+        assert!(!fetch::part(&file(home)).exists());
+    };
+
+    // changed, and removed: it stays
+    let top = tempfile::tempdir().unwrap();
+    let (env, _, home, _) = installed(top.path());
+    fs::write(file(&home), EDITED).unwrap();
+    stays(&install::uninstall(&env, None).unwrap(), &home);
+    assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
+
+    // as it was: it goes, and an installation over it keeps it and
+    // fetches nothing
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server) = installed(top.path());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+    assert_eq!(done.manifest.sums.get(&file(&home)), Some(&sha256(BODY)));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
+
+    // changed, and installed over: it is not written over, by the
+    // same model or by another revision of it, and the removal
+    // leaves it
+    for next in [BODY, NEXT] {
+        let top = tempfile::tempdir().unwrap();
+        let (env, mut a, home, server) = installed(top.path());
+        fs::write(file(&home), EDITED).unwrap();
+        let other = serve(next.to_vec(), Answer::File);
+        a.model = Some(Model::Fetch(offered(remote_of(&other.0, next))));
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        left_by(&done, &home);
+        assert_eq!(server.1.lock().unwrap().len(), 1);
+        assert!(other.1.lock().unwrap().is_empty());
+        assert!(install::uninstall(&env, None).unwrap().is_empty());
+        assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
+    }
+
+    // as it was, and another revision is installed over it: that
+    // one is fetched and has the name, with its sum
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, home, _) = installed(top.path());
+    let other = serve(NEXT.to_vec(), Answer::File);
+    a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(fs::read(file(&home)).unwrap(), NEXT);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(saved.sums.get(&file(&home)), Some(&sha256(NEXT)));
+    // and the same when the file is changed while the other is
+    // fetched: it stays, with what was fetched beside it
+    let (env, mut a, home, _) = installed(&top.path().join("while"));
+    let other = serve(NEXT.to_vec(), Answer::File);
+    a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
+    let mut changed = false;
+    let done = install::install(&env, &a, &mut |s| {
+        if !changed && matches!(s, Said::Fetched { done, .. } if done > 0) {
+            changed = true;
+            fs::write(file(&home), EDITED).unwrap();
+        }
+    })
+    .unwrap();
+    assert!(changed);
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("is there already"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(!saved.entries.contains(&Entry::Kept(file(&home))));
+    assert!(
+        saved
+            .entries
+            .contains(&Entry::Kept(fetch::part(&file(&home))))
+    );
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
+    assert!(!fetch::part(&file(&home)).exists());
+
+    // a manifest of before, whose model is one that is offered: it
+    // goes with the installation
+    let top = tempfile::tempdir().unwrap();
+    let (env, _, home, _) = installed(top.path());
+    before(&home);
+    assert!(Manifest::load(&at(&home)).unwrap().sums.is_empty());
+    assert!(
+        install::uninstall_knowing(&env, None, &[sha256(BODY)])
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!home.join(".local/share/aildb").exists());
+    // and whose model is another file: it stays, as it does with
+    // the sums that the installer has
+    for knowing in [true, false] {
+        let top = tempfile::tempdir().unwrap();
+        let (env, _, home, _) = installed(top.path());
+        before(&home);
+        fs::write(file(&home), EDITED).unwrap();
+        let left = match knowing {
+            true => install::uninstall_knowing(&env, None, &[sha256(BODY)]),
+            false => install::uninstall(&env, None),
+        };
+        stays(&left.unwrap(), &home);
+        assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
+    }
+    // an installation over a manifest of before keeps the model that
+    // is the one it fetches, with its sum from then on, and leaves
+    // one that is another
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server) = installed(top.path());
+    before(&home);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(saved.sums.get(&file(&home)), Some(&sha256(BODY)));
+    before(&home);
+    fs::write(file(&home), EDITED).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    left_by(&done, &home);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

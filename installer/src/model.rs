@@ -103,6 +103,21 @@ pub struct Offered {
     pub card: bool,
 }
 
+/// The sums of the files of every model that the installer offers,
+/// by which a file that an installer of before listed with no sum is
+/// known for one of them.
+pub fn sums() -> Vec<String> {
+    [
+        remote(),
+        card_remote(),
+        picture_remote(),
+        picture_projector_remote(),
+    ]
+    .into_iter()
+    .map(|remote| remote.sha256)
+    .collect()
+}
+
 /// nomic-embed-text v1.5, for the processor.
 pub fn nomic() -> Offered {
     Offered {

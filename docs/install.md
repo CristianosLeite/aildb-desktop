@@ -635,6 +635,45 @@ or another file of that kind that an installation would write. A
 directory that has other names in it is installed into, and the
 removal leaves them.
 
+Since 2026-12-16 the manifest keeps, in a member `sums`, the SHA-256
+of each file of a model that an installation fetched, or found to
+be the file of the model under a name that an installation listed:
+the model and, where it has one, its projector. No other entry has
+a sum. The files of the payload are written again by every
+installation and are not kept across one, and the part of a file
+that is being fetched has no bytes that are known before it is
+whole. A file of a model is taken away by the removal, and written
+over by an installation that fetches another revision of it, only
+while it has the sum that was kept: one that was changed since, or
+that someone put under the name, or that cannot be read, stays
+where it is, is listed no more, and a line names it. An
+installation that finds such a file under the name of its model
+installs no model, as it does for a file of someone else, and the
+window asks for one. The file that is written over is read once
+more when the other is whole, since a fetch takes minutes, and one
+that was changed meanwhile stays with what was fetched beside it.
+A file that an installation listed and that is gone is fetched as
+a new one, which takes the name only while no file has it. That is
+a read of every file of the model, 1.9 GB for the model of
+pictures, in a removal and in an installation over another.
+
+A manifest that an installer of before 2026-12-16 wrote has no sum.
+A file that it keeps is taken away where its SHA-256 is that of a
+file of a model that this installer offers, and stays otherwise,
+with the same line; an installation over it keeps the file that is
+the one it would fetch, and writes its sum from then on, and leaves
+any other. A part that such a manifest lists, by its name
+`<name>.part`, is taken away as before. An installer of 0.1.0
+reads a manifest with the member `sums` and does not look at it:
+its removal takes every file that is kept away, and an installation
+by it over this one writes a manifest without sums.
+`installer/tests/model.rs` changes a model after its installation
+and removes it, installs over it with the same model and with
+another revision, changes it while the other revision is fetched,
+and does the same with a manifest whose sums the test took out;
+`installer/tests/manifest.rs` has the file of the manifest and
+each kind of file that is kept.
+
 An installation over another takes nothing of the other away before
 it is whole itself, and leaves the manifest of the other as it is
 until then: its own is written beside it, as

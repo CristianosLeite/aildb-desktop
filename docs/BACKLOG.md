@@ -293,6 +293,18 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   stayed that no removal takes away, and nothing said where. A
   line names the file and says that a removal leaves it
   (`docs/install.md`).
+- [x] A model that was changed since it was installed stays
+  (2026-12-16): the removal took away whatever file was under the
+  name of a model that the manifest listed, and an installation
+  over another wrote over it where it was not the file that is
+  fetched, so a model that a person had changed, or put there in
+  the place of the other, was lost. The manifest keeps the SHA-256
+  of each file of a model (`sums`), and the file is removed or
+  written over only while it has that sum; otherwise it stays, is
+  listed no more, and a line names it. A manifest of before, which
+  has no sum, has its model taken away where it is one that the
+  installer offers, and an installer of 0.1.0 reads the new
+  manifest as it read its own (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

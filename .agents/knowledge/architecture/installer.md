@@ -282,11 +282,46 @@ follows was chosen on 2026-12-13 and waits for review.
   time of a file do not say what is in it. Rejected: to remember the size and the time of the
   file that was published and compare those, which another file can
   have; and to release nothing and have the removal compare sums,
-  which the manifest has no sum for. What stays: a file that is
-  changed after the installation ended is still taken away by the
-  removal, as every file of the manifest is, and a name that an
-  installation listed is still written over by the next one where
-  its file is another, without a look at whose it is.
+  which the manifest had no sum for then. What stayed, a file that
+  is changed after the installation ended and a name that the next
+  installation writes over, is the next decision.
+- **The manifest keeps the sum of a file of a model** (2026-12-16).
+  A file that is kept was taken away by the removal, and written
+  over by an installation whose model has other bytes under that
+  name, whatever was in it: a model that a person changed after the
+  installation, or put there, was lost, and the installer had
+  nothing to know it by. The manifest has a member `sums`, the
+  SHA-256 by the path of each file that `Manifest::kept_as` lists:
+  a file of a model once its fetch read its sum, and one that an
+  installation listed and that is found to be the file that would
+  be fetched. `undo`, which the removal, the end of an installation
+  over another and a failed installation all take a file away by,
+  reads a file that is kept and leaves it where its sum is another
+  or it cannot be read, with a line. An installation reads a listed
+  file when its turn comes (`held`): the file that would be fetched
+  is kept, one with the sum of the manifest is fetched over, and
+  any other is released and stops the model. The fetch is given
+  that sum (`fetch::How::over`) and reads the file again before it
+  renames the part over it. A listed file that is gone is released
+  and fetched as a new one. The sums are a member beside the
+  entries, and not a field of the entry `kept`, so that the entries
+  are as an installer of 0.1.0 wrote and compares them: it reads
+  the file and ignores the member. Only the files of a model have a
+  sum: the payload is written again by every installation, and a
+  part has no known bytes. A manifest without sums is one of
+  before: its file that is kept is the installation's where it has
+  the sum of a model that the installer offers (`model::sums`,
+  which `uninstall_knowing` replaces for a test, since no test has
+  a file with a pinned sum), and a part, known by the end of its
+  name, goes as before. A model that an older installer fetched
+  from another revision than is offered now stays, with the line:
+  the safe way. Rejected: the size and the time of the file, which
+  another file can have; and to take a file of a manifest of before
+  for the installation's whatever it is, which is what lost a
+  changed file. What stays: the part of a fetch that an
+  installation listed is taken away, and gone on with, by its name
+  alone, since nothing is known of its bytes; and a file of the
+  payload is written over and removed as every installer did.
 - **The part of a fetch is listed only while the fetch left it**
   (2026-12-16). The part is put in the manifest before it is
   written, so that an installer that is ended leaves nothing
