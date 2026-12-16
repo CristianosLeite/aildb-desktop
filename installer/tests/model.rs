@@ -1169,6 +1169,72 @@ fn a_fetch_that_leaves_no_part_lists_none() {
     assert_eq!(tree(&home), []);
 }
 
+/// A part that no installation listed is made by the fetch, and
+/// only where no file has its name: one that someone puts there
+/// while the server takes its time to answer is theirs. It is not
+/// written over, not listed, and no removal takes it away.
+#[test]
+fn a_part_that_is_put_there_before_the_first_byte_is_left() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let saved = |home: &Path| {
+        Manifest::load(&home.join(".local/share/aildb").join(Manifest::NAME))
+            .unwrap()
+            .entries
+    };
+    // the installation, with the answer of `server` held back until
+    // a file of someone else is under the name of the part
+    let run = |env: &Env, a: &Asked, home: &Path, server: &common::Served, name: &str| {
+        let part = fetch::part(&models(home).join(name));
+        let held = server.2.lock().unwrap();
+        let done = std::thread::scope(|scope| {
+            let installing = scope.spawn(|| install::install(env, a, &mut |_| {}).unwrap());
+            while server.1.lock().unwrap().is_empty() {
+                assert!(!installing.is_finished());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!part.exists());
+            fs::write(&part, b"of a person").unwrap();
+            drop(held);
+            installing.join().unwrap()
+        });
+        assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+        assert!(
+            done.notes[0].contains("is there already and is no file that was fetched here"),
+            "{:?}",
+            done.notes
+        );
+        assert_eq!(fs::read(&part).unwrap(), b"of a person");
+        assert!(!models(home).join(name).exists());
+        assert!(!a.settings.as_ref().unwrap().exists());
+        for entries in [&done.manifest.entries, &saved(home)] {
+            assert!(!entries.contains(&Entry::Kept(part.clone())));
+            assert!(!entries.contains(&Entry::Kept(models(home).join(name))));
+        }
+        assert_eq!(server.1.lock().unwrap().len(), 1);
+        assert!(install::uninstall(env, None).unwrap().is_empty());
+        assert_eq!(fs::read(&part).unwrap(), b"of a person");
+    };
+
+    // the one file of a model of texts
+    let top = tempfile::tempdir().unwrap();
+    let server = serve(BODY.to_vec(), Answer::File);
+    let remote = Remote {
+        url: server.0.clone(),
+        sha256: sha256(BODY),
+        bytes: BODY.len() as u64,
+    };
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
+    run(&env, &a, &home, &server, model::FILE);
+
+    // the projector, after a model that was fetched and goes with
+    // the installation
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [_, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    run(&env, &a, &home, &second, model::PICTURE_PROJECTOR);
+    assert!(!models(&home).join(model::PICTURE_FILE).exists());
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

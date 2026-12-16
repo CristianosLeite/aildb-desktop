@@ -421,16 +421,25 @@ fn fetched(
         .manifest
         .entries
         .contains(&Entry::Kept(to.to_path_buf()));
+    // a part that an installation listed is this one's to go on
+    // with, and any other is made by the fetch, which writes over
+    // no file that is put under that name before its first byte
+    let how = fetch::How {
+        new: !listed,
+        own: done.manifest.entries.contains(&Entry::Kept(part.clone())),
+    };
     // the part is listed before it is written, and the file only
     // once it is whole: a fetch that fails lists no file that
     // someone may put there later
     done.manifest.kept(&part)?;
-    let tried = fetch::tried(remote, to, !listed, &asked.stop, &mut |done, of| {
+    let tried = fetch::tried(remote, to, how, &asked.stop, &mut |done, of| {
         said(Said::Fetched { done, of })
     });
-    // nor a part that is not there: a fetch that the server refused,
-    // or whose bytes were not the file, leaves none, and one that
-    // someone puts under that name later is theirs
+    // nor a part that is not there, or that is not the file that
+    // was written: a fetch that the server refused, or whose bytes
+    // were not the file, leaves none, one that found the name taken
+    // made none, and one whose part was moved away has none under
+    // that name. What someone puts there, then or later, is theirs
     if !tried.part {
         done.manifest.release(&part)?;
     }

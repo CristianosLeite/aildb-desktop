@@ -485,7 +485,15 @@ and that no installation fetched, is someone else's. If it is the
 model, by its SHA-256, nothing is fetched and the settings name it;
 otherwise the installer says in a line that it was left as it is.
 In both cases it is in no manifest, and the removal leaves it. The
-same holds for a part of a fetch that no installation began. The
+same holds for a part of a fetch that no installation began, also
+one that is begun while this installation waits for its server: a
+part that no installation listed is made by the fetch when the first
+byte comes, and only where no file has its name
+(`OpenOptions::create_new`), so a file that was put there since the
+names were looked at is not written over. The installer says in a
+line that it was left as it is, and lists neither it nor the file. A
+part that an installation listed, one of no bytes too, is the one
+the fetch goes on with. The
 model is listed in the manifest once it is whole, and not before: a
 fetch that fails lists nothing that the removal would take away
 later. Its part, `<name>.part`, is listed before it is written and
@@ -502,7 +510,9 @@ other bytes, for both, writes a file under the name of the part
 afterwards and finds it after the removal, and has the part of a
 fetch that was stopped listed and removed;
 `installer/tests/fetch.rs` has what a fetch says of its part
-beside what is on the disk.
+beside what is on the disk. Both have a server that is asked and
+held back while a file is written under the name of the part: the
+file has its bytes after the installation and after the removal.
 
 ## On Linux
 

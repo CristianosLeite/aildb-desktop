@@ -220,11 +220,17 @@ fn the_part_that_a_fetch_leaves() {
     };
     let stop = AtomicBool::new(false);
     let tried = |remote: &Remote, new: bool, stop: &AtomicBool| {
-        let tried = fetch::tried(remote, &to, new, stop, &mut |done, _| {
-            if done > 0 && new {
-                stop.store(true, Ordering::Relaxed);
-            }
-        });
+        let tried = fetch::tried(
+            remote,
+            &to,
+            fetch::How { new, own: true },
+            stop,
+            &mut |done, _| {
+                if done > 0 && new {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            },
+        );
         // what it says is what is so
         assert_eq!(tried.part, part.exists(), "{tried:?}");
         tried
@@ -268,7 +274,7 @@ fn the_part_that_a_fetch_leaves() {
     *answer.lock().unwrap() = Answer::File;
     fs::remove_file(&part).unwrap();
     let mut put = false;
-    let taken = fetch::tried(&remote, &to, true, &stop, &mut |done, _| {
+    let taken = fetch::tried(&remote, &to, fetch::How::NEW, &stop, &mut |done, _| {
         if done > 0 && !put {
             put = true;
             fs::write(&to, b"of a person").unwrap();
@@ -279,4 +285,70 @@ fn the_part_that_a_fetch_leaves() {
     let whole = tried(&remote, true, &stop);
     assert!(matches!(whole.ended, Ok(true)) && !whole.part);
     assert_eq!(fs::read(&to).unwrap(), body());
+}
+
+/// A fetch that is told that the part is not its own makes it, and
+/// writes over no file that has its name, when it begins or when the
+/// first byte comes. One that is told it is its own goes on with a
+/// part of no bytes too.
+#[test]
+fn a_part_that_is_not_of_the_fetch() {
+    let top = tempfile::tempdir().unwrap();
+    let to = top.path().join("model.gguf");
+    let part = fetch::part(&to);
+    let (url, asked, answer) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: 300_000,
+    };
+    let stop = AtomicBool::new(false);
+    let taken = |tried: fetch::Tried| {
+        assert!(!tried.part, "{tried:?}");
+        match tried.ended {
+            Err(e) => assert!(e.to_string().contains(".part is there already"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+    };
+    for new in [false, true] {
+        let how = fetch::How { new, own: false };
+        // there when the fetch begins: the server is not asked
+        fs::write(&part, b"of a person").unwrap();
+        let before = asked.lock().unwrap().len();
+        taken(fetch::tried(&remote, &to, how, &stop, &mut |_, _| {
+            panic!("fetched")
+        }));
+        assert_eq!(asked.lock().unwrap().len(), before);
+        assert_eq!(fs::read(&part).unwrap(), b"of a person");
+        fs::remove_file(&part).unwrap();
+        // put there while the server waits to answer
+        let held = answer.lock().unwrap();
+        let tried = std::thread::scope(|scope| {
+            let fetching = scope
+                .spawn(|| fetch::tried(&remote, &to, how, &stop, &mut |_, _| panic!("fetched")));
+            while asked.lock().unwrap().len() == before {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            fs::write(&part, b"of a person").unwrap();
+            drop(held);
+            fetching.join().unwrap()
+        });
+        taken(tried);
+        assert_eq!(fs::read(&part).unwrap(), b"of a person");
+        assert!(!to.exists());
+        fs::remove_file(&part).unwrap();
+        // and with none it is made
+        let whole = fetch::tried(&remote, &to, how, &stop, &mut |_, _| {});
+        assert!(matches!(whole.ended, Ok(true)) && !whole.part, "{whole:?}");
+        assert_eq!(fs::read(&to).unwrap(), body());
+        fs::remove_file(&to).unwrap();
+    }
+    // a part of no bytes that is the fetch's own
+    for how in [fetch::How::AGAIN, fetch::How::NEW] {
+        fs::write(&part, b"").unwrap();
+        let whole = fetch::tried(&remote, &to, how, &stop, &mut |_, _| {});
+        assert!(matches!(whole.ended, Ok(true)) && !whole.part, "{whole:?}");
+        assert_eq!(fs::read(&to).unwrap(), body());
+        fs::remove_file(&to).unwrap();
+    }
 }

@@ -265,6 +265,17 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   (`fetch::tried`), and the name is taken out of the manifest where
   it is not; the part of a fetch that was stopped or interrupted
   stays listed (`docs/install.md`).
+- [x] A part that someone began before the first byte is left
+  (2026-12-16): the name of the part was looked at before the server
+  was asked, and the part was opened to be made or emptied once the
+  server answered, so a fetch of someone else that began under that
+  name in between was written over, given the name of the file and
+  said to be installed. A fetch is told whether a part that is there
+  is its own (`fetch::How`), which the installation says of one that
+  a manifest lists; any other part is made with `create_new`, and a
+  name that is taken is an error that leaves the file and lists
+  nothing, for the one file of a model as for a projector
+  (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

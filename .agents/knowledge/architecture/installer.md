@@ -302,6 +302,27 @@ follows was chosen on 2026-12-13 and waits for review.
   The part that was there when the fetch began is taken for the
   installation's, since `ours` refused one that no manifest listed
   a moment before.
+- **A part that no installation listed is made, never opened**
+  (2026-12-16). `ours` refuses a part that is there and that no
+  manifest lists, and the fetch then asked the server and opened
+  the part with `create` and `truncate` once the answer came: a
+  file that another program put under that name while the server
+  took its time was emptied, written, given the name of the model
+  and listed. The installation tells the fetch whether the part is
+  its own (`fetch::How::own`, a part that the manifest listed
+  before this fetch). One that is its own is opened when the fetch
+  begins, before the server is asked, and written through that
+  handle, from where it ended or from its start; one of no bytes is
+  as any other. Without it a part that is there when the fetch
+  begins is an error before the server is asked, and the part is
+  made with `create_new` when the first byte is to be written, which
+  fails where a file has the name: the error says that the file was
+  left as it is, the fetch says that it left no part, and the entry
+  is released. `fetch` and `fetch_new`, which the payload of CUDA
+  is fetched with into a directory of the installer's own, take a
+  part that is there as theirs, as before. Rejected: to make the
+  part before the server is asked, which leaves a file of no bytes
+  to take away again after a 404, by its name.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

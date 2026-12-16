@@ -4,10 +4,12 @@
 //! A file that is fetched as a new one takes its name only where no
 //! file has it: one that another program put there meanwhile stays.
 //! A fetch says whether the file it writes until the other is whole
-//! is there when it ends.
+//! is there when it ends. That file is one that the fetch made, where
+//! no file had its name, or one that it was told is its to go on
+//! with.
 
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -51,7 +53,34 @@ pub fn fetch(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<bool> {
-    tried(remote, to, false, stop, progress).ended
+    tried(remote, to, How::AGAIN, stop, progress).ended
+}
+
+/// How a file is fetched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct How {
+    /// The file takes its name only where no file has it, as
+    /// `fetch_new` does it.
+    pub new: bool,
+    /// A part that is there when the fetch begins is the one of a
+    /// fetch before this one, which goes on from it. Without it the
+    /// part is made, and one that is there, or that is put there
+    /// before the first byte comes, is someone else's: an error, and
+    /// it stays as it is.
+    pub own: bool,
+}
+
+impl How {
+    /// As `fetch` does it.
+    pub const AGAIN: How = How {
+        new: false,
+        own: true,
+    };
+    /// As `fetch_new` does it.
+    pub const NEW: How = How {
+        new: true,
+        own: true,
+    };
 }
 
 /// How a fetch ended, and what it left.
@@ -59,32 +88,48 @@ pub fn fetch(
 pub struct Tried {
     /// What `fetch` returns, or `fetch_new`.
     pub ended: Result<bool>,
-    /// Whether the part of the file is there, as far as this fetch
-    /// knows: one that was there when it began, or that it wrote,
-    /// and that it neither gave the name of the file nor took away.
-    /// A fetch that the server refused before a byte came, where no
-    /// part was, and one whose bytes were not the file that is
-    /// expected leave none; one that was stopped or interrupted
+    /// Whether the part of the file is there and is this fetch's: the
+    /// one it went on with or made, which it neither gave the name
+    /// of the file nor took away. A fetch that the server refused
+    /// before a byte came, where no part was, one whose bytes were
+    /// not the file that is expected, and one that found a part of
+    /// someone else leave none; one that was stopped or interrupted
     /// leaves what came.
     pub part: bool,
 }
 
-/// The file at `to` fetched as `fetch` does it, or with `new` as
-/// `fetch_new` does, and whether its part is there after it: what
-/// lists the part as its own asks that, and no file for it.
+/// The part of a file while it is fetched.
+struct Part {
+    path: PathBuf,
+    /// The file that was opened under that name, or made.
+    file: Option<File>,
+    /// Whether the part is there, as far as the fetch did it.
+    left: bool,
+}
+
+/// The file at `to` fetched as `how` says, and whether its part is
+/// there after it: what lists the part as its own asks that, and no
+/// file for it.
 pub fn tried(
     remote: &Remote,
     to: &Path,
-    new: bool,
+    how: How,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Tried {
-    let mut left = there(&part(to));
-    let ended = match new {
-        true => new_file(remote, to, stop, progress, &mut left),
-        false => again(remote, to, stop, progress, &mut left),
+    let mut part = Part {
+        path: part(to),
+        file: None,
+        left: false,
     };
-    Tried { ended, part: left }
+    let ended = begin(&mut part, how.own).and_then(|()| match how.new {
+        true => new_file(remote, to, stop, progress, &mut part),
+        false => again(remote, to, stop, progress, &mut part),
+    });
+    Tried {
+        ended,
+        part: part.left,
+    }
 }
 
 /// Whether something has this name, a link that leads nowhere too.
@@ -92,25 +137,44 @@ fn there(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
+/// The part that is there opened, where it is this fetch's to go on
+/// with. One that is someone else's is an error.
+fn begin(part: &mut Part, own: bool) -> Result<()> {
+    if !there(&part.path) {
+        return Ok(());
+    }
+    if !own {
+        return Err(taken(&part.path));
+    }
+    part.left = true;
+    let file = OpenOptions::new()
+        .write(true)
+        .open(&part.path)
+        .map_err(|e| Error::io(format!("cannot write {}", part.path.display()), e))?;
+    part.file = Some(file);
+    Ok(())
+}
+
 fn again(
     remote: &Remote,
     to: &Path,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
-    left: &mut bool,
+    part: &mut Part,
 ) -> Result<bool> {
     if to.is_file() && file_sha256(to)? == remote.sha256 {
         return Ok(true);
     }
-    if !whole(remote, to, stop, progress, left)? {
+    if !whole(remote, stop, progress, part)? {
         return Ok(false);
     }
-    fs::rename(part(to), to).map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
-    *left = false;
+    fs::rename(&part.path, to)
+        .map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
+    part.left = false;
     Ok(true)
 }
 
-/// What `fetch_new` says of a name that a file has.
+/// What is said of a name that a file has and that was to be made.
 fn taken(to: &Path) -> Error {
     Error::invalid(format!(
         "{} is there already and is no file that was fetched here: it was left as it is",
@@ -129,7 +193,7 @@ pub fn fetch_new(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<bool> {
-    tried(remote, to, true, stop, progress).ended
+    tried(remote, to, How::NEW, stop, progress).ended
 }
 
 fn new_file(
@@ -137,22 +201,21 @@ fn new_file(
     to: &Path,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
-    left: &mut bool,
+    part: &mut Part,
 ) -> Result<bool> {
     if there(to) {
         return Err(taken(to));
     }
-    if !whole(remote, to, stop, progress, left)? {
+    if !whole(remote, stop, progress, part)? {
         return Ok(false);
     }
-    let part = part(to);
     let wrote = |e| Error::io(format!("cannot write {}", to.display()), e);
     // a second name of the file is made only where nothing has that
     // name, on every system, which a file that is renamed does not
     // promise: the name of the part goes once the file has the other
-    match fs::hard_link(&part, to) {
+    match fs::hard_link(&part.path, to) {
         Ok(()) => {
-            *left = fs::remove_file(&part).is_err();
+            part.left = fs::remove_file(&part.path).is_err();
             Ok(true)
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken(to)),
@@ -163,26 +226,29 @@ fn new_file(
             if there(to) {
                 return Err(taken(to));
             }
-            fs::rename(&part, to).map_err(wrote)?;
-            *left = false;
+            fs::rename(&part.path, to).map_err(wrote)?;
+            part.left = false;
             Ok(true)
         }
     }
 }
 
-/// The part of `to` made whole, with the SHA-256 that is expected.
-/// It returns false when `stop` ended it. `left` is set once the
-/// part is written, and not set once it is taken away.
+/// The part made whole, with the SHA-256 that is expected. It returns false when `stop` ended it. A part
+/// that was not opened is made, and never written over: a file that
+/// was put under its name since the fetch began is an error, and
+/// stays as it is.
 fn whole(
     remote: &Remote,
-    to: &Path,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
-    left: &mut bool,
+    part: &mut Part,
 ) -> Result<bool> {
-    let part = part(to);
-    let wrote = |e| Error::io(format!("cannot write {}", part.display()), e);
-    let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let path = part.path.clone();
+    let wrote = |e| Error::io(format!("cannot write {}", path.display()), e);
+    let mut have = match &part.file {
+        Some(file) => file.metadata().map_err(wrote)?.len(),
+        None => 0,
+    };
     if have == 0 || have != remote.bytes {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(30)))
@@ -211,14 +277,32 @@ fn whole(
             (0, Some(rest)) => have + rest,
             (bytes, _) => bytes,
         };
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(have > 0)
-            .truncate(have == 0)
-            .open(&part)
-            .map_err(wrote)?;
-        *left = true;
+        let file = match &mut part.file {
+            // the part of a fetch before this one, from where it
+            // ended or from its start
+            Some(file) => {
+                if have == 0 {
+                    file.set_len(0).map_err(wrote)?;
+                }
+                file.seek(SeekFrom::Start(have)).map_err(wrote)?;
+                file
+            }
+            // a new one, which is made only where no file has its
+            // name: the server took its time to answer, and what
+            // someone put there meanwhile is theirs
+            None => {
+                let made = OpenOptions::new().write(true).create_new(true).open(&path);
+                let file = match made {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        return Err(taken(&path));
+                    }
+                    Err(e) => return Err(wrote(e)),
+                };
+                part.left = true;
+                part.file.insert(file)
+            }
+        };
         let mut body = response.body_mut().as_reader();
         let mut buffer = vec![0u8; 1 << 16];
         progress(have, all);
@@ -236,9 +320,9 @@ fn whole(
         }
         file.sync_all().map_err(wrote)?;
     }
-    let sha256 = file_sha256(&part)?;
+    let sha256 = file_sha256(&path)?;
     if sha256 != remote.sha256 {
-        *left = fs::remove_file(&part).is_err() && there(&part);
+        part.left = fs::remove_file(&path).is_err() && there(&path);
         return Err(Error::invalid(format!(
             "{} is not the file that is expected: its SHA-256 is {sha256}, not {}",
             remote.url, remote.sha256
