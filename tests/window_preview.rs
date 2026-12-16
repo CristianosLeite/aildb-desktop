@@ -65,6 +65,8 @@ fn indexed(top: &Path, name: &str, store: bool) -> PathBuf {
     let long = vec![
         vec!["Part".to_string(), "Remarks".to_string()],
         vec!["flange".to_string(), lines.join("\n")],
+        // a cell of ten characters, eight of them tabs
+        vec!["gasket".to_string(), "A\t\t\t\t\t\t\t\tZ".to_string()],
     ];
     std::fs::write(dir.join("long.xlsx"), common::xlsx(&[("Parts", long)])).unwrap();
     let document = common::docx(&[
@@ -220,6 +222,23 @@ fn the_previews_drawn() {
     assert_eq!(app.cell, None);
     send(&mut app, [Message::Cell(2, 1)]);
     shot(&app, "preview-grid-cell");
+    send(&mut app, [Message::CloseCell]);
+    // a cell of few characters with tabs, which is drawn cut: a
+    // press of it has its whole text too, to its last letter
+    let tabs = parts.cell(3, 1).unwrap().to_string();
+    assert_eq!(tabs, "A\t\t\t\t\t\t\t\tZ");
+    let mut ui = sim(&app);
+    ui.click(tabs.as_str()).unwrap();
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert!(matches!(messages[..], [Message::Cell(3, 1)]));
+    send(&mut app, messages);
+    let mut ui = sim(&app);
+    assert!(ui.find("B3").is_ok());
+    assert!(ui.find(iced_test::selector::id("grid-cell")).is_ok());
+    drop(ui);
+    assert!(parts.cell(3, 1).unwrap().ends_with('Z'));
+    shot(&app, "preview-grid-cell-tabs");
+    send(&mut app, [Message::CloseCell]);
 
     // one result after another: what was read for the first comes
     // after the second was selected, and the second is drawn

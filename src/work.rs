@@ -333,10 +333,13 @@ pub const TIP_LINES: usize = 8;
 /// What the tip of a cell of a grid says, which the pointer over the
 /// cell shows: a cell that may say more than its width shows, up to
 /// `TIP_LINES` lines and `TIP` characters, and then `…` where the
-/// cell has more; nothing for a cell that is short and of one line,
-/// which is read as it is drawn.
+/// cell has more; nothing for a cell that is short, of one line and
+/// without a tab or another control character, which is read as it
+/// is drawn.
 pub fn tip(cell: &str) -> Option<String> {
-    if cell.chars().count() <= FITS && !cell.contains('\n') {
+    // a tab or a line feed is drawn wider than a letter, or as
+    // another line
+    if cell.chars().count() <= FITS && !cell.chars().any(char::is_control) {
         return None;
     }
     let lines: Vec<&str> = cell.split('\n').take(TIP_LINES).collect();

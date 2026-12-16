@@ -208,7 +208,9 @@ of the sheet, the headings, stay in view while the rows under them
 are scrolled, and go sideways with them; each row has its number at
 its left, the rows of the record are marked, a cell is 150 points
 wide and its text is cut at that, a cell of more than 10 characters
-or of more than one line says its beginning in a tip under the
+or of more than one line, or with a tab or another control
+character, which is drawn wider than a letter, says its beginning in
+a tip under the
 pointer, up to 8 lines and 600 characters, and a press of such a
 cell has its whole text under the grid, under the name of the cell,
 in a pane of 180 points at the most that is scrolled, until the

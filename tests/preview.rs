@@ -1423,6 +1423,10 @@ fn a_cell_that_may_be_cut_has_a_tip() {
     // one of more says the whole of it, and so does one of two lines
     assert_eq!(work::tip("01234567890").as_deref(), Some("01234567890"));
     assert_eq!(work::tip("a\nb").as_deref(), Some("a\nb"));
+    // and a short one with tabs, which are drawn wide
+    let tabs = "A\t\t\t\t\t\t\t\tZ";
+    assert_eq!(tabs.chars().count(), work::FITS);
+    assert_eq!(work::tip(tabs).as_deref(), Some(tabs));
     // up to the most characters of a tip, and then a sign that it
     // goes on
     let most = "é".repeat(work::TIP);
