@@ -245,6 +245,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   a file that is fetched as a new one takes its name only while no
   file has it, and both are read for their sums before the settings
   are written (`docs/install.md`).
+- [x] A file of a model that is another by the end is not listed
+  (2026-12-16): the model that was fetched was listed in the
+  manifest at once, and stayed listed when the last look at the two
+  files found another file under its name, put there while the
+  projector was fetched: no settings were written, and the removal
+  took that file of someone else away. When a model is not installed
+  each file of it that the manifest lists is read, and one that is
+  gone or is another is taken out of the manifest before it is
+  saved; one that is still the file that was fetched stays
+  (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

@@ -810,6 +810,17 @@ impl Manifest {
         self.add(Entry::Kept(path.to_path_buf()))
     }
 
+    /// A file that was kept is no file of this installation any
+    /// more: what has its name is not taken away with it.
+    pub fn release(&mut self, path: &Path) -> Result<()> {
+        let entry = Entry::Kept(path.to_path_buf());
+        if self.entries.contains(&entry) {
+            self.entries.retain(|e| *e != entry);
+            self.persist()?;
+        }
+        Ok(())
+    }
+
     /// Everything the manifest lists taken away, the last entry
     /// first. It goes on after an entry that cannot be undone, and
     /// returns a line for each of those.

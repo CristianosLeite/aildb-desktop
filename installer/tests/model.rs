@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use aildb_installer::fetch::{self, Remote};
 use aildb_installer::install::{self, Asked, Said};
-use aildb_installer::manifest::Entry;
+use aildb_installer::manifest::{Entry, Manifest};
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{Env, Wanted};
@@ -930,6 +930,119 @@ fn a_projector_that_is_another_when_its_turn_comes() {
         done.notes
     );
     assert!(!a.settings.as_ref().unwrap().exists());
+}
+
+/// A file of the model that this installation fetched and that is
+/// another file, or gone, by the time the model is whole is no file
+/// of the installation any more: the manifest that is saved does not
+/// list it, and a removal leaves what has its name. The files that
+/// are still the ones that were fetched stay listed.
+#[test]
+fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let saved = |home: &Path| {
+        Manifest::load(&home.join(".local/share/aildb").join(Manifest::NAME))
+            .unwrap()
+            .entries
+    };
+
+    // another file is put under the name of the model while the
+    // projector is fetched
+    let top = tempfile::tempdir().unwrap();
+    let (offered, _) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let (file, projector) = (
+        models(&home).join(model::PICTURE_FILE),
+        models(&home).join(model::PICTURE_PROJECTOR),
+    );
+    let away = top.path().join("away");
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part(install::FETCHING[1]) {
+            fs::rename(&file, &away).unwrap();
+            fs::write(&file, b"of a person").unwrap();
+        }
+    })
+    .unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("is not the file of the model any more: it was left as it is"),
+        "{:?}",
+        done.notes
+    );
+    assert!(!a.settings.as_ref().unwrap().exists());
+    assert_eq!(fs::read(&away).unwrap(), PICTURES);
+    // the projector is the one that was fetched, and stays listed
+    assert_eq!(fs::read(&projector).unwrap(), PROJECTOR);
+    for entries in [&done.manifest.entries, &saved(&home)] {
+        assert!(!entries.contains(&Entry::Kept(file.clone())));
+        assert!(entries.contains(&Entry::Kept(projector.clone())));
+    }
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&file).unwrap(), b"of a person");
+    assert!(!projector.exists());
+
+    // the same, and the projector is not fetched either: the error
+    // is the one of the projector, and the model is not listed
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [_, second]) = pictures(PROJECTOR);
+    *second.2.lock().unwrap() = Answer::Missing;
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let file = models(&home).join(model::PICTURE_FILE);
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part(install::FETCHING[1]) {
+            fs::write(&file, b"of a person").unwrap();
+        }
+    })
+    .unwrap();
+    assert!(done.notes[0].contains("status 404"), "{:?}", done.notes);
+    assert!(!saved(&home).contains(&Entry::Kept(file.clone())));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&file).unwrap(), b"of a person");
+
+    // a model that is gone by then is not listed, so that a file
+    // that someone puts under its name later is not taken away
+    let top = tempfile::tempdir().unwrap();
+    let (offered, _) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let file = models(&home).join(model::PICTURE_FILE);
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part(install::FETCHING[1]) {
+            fs::remove_file(&file).unwrap();
+        }
+    })
+    .unwrap();
+    assert!(
+        done.notes[0].contains("is not the file of the model any more"),
+        "{:?}",
+        done.notes
+    );
+    assert!(!saved(&home).contains(&Entry::Kept(file.clone())));
+    fs::write(&file, b"of a person").unwrap();
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&file).unwrap(), b"of a person");
+
+    // the model of an installation before, which this one did not
+    // fetch, is held to the same: another file under its name is not
+    // listed by the installation over it
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [_, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let file = models(&home).join(model::PICTURE_FILE);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert!(saved(&home).contains(&Entry::Kept(file.clone())));
+    *second.2.lock().unwrap() = Answer::Missing;
+    fs::remove_file(models(&home).join(model::PICTURE_PROJECTOR)).unwrap();
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part(install::FETCHING[1]) {
+            fs::write(&file, b"of a person").unwrap();
+        }
+    })
+    .unwrap();
+    assert!(done.notes[0].contains("status 404"), "{:?}", done.notes);
+    assert!(!saved(&home).contains(&Entry::Kept(file.clone())));
+    install::uninstall(&env, None).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"of a person");
 }
 
 /// The first file of the model that an installation was asked for.

@@ -244,37 +244,26 @@ fn the_model(
             });
             said(Said::Part(FETCHING[0]));
             done.manifest.directory(&done.places.models)?;
-            // every file is looked at before one is fetched, so that
-            // nothing is fetched for a model whose other file cannot
-            // be written
-            let mut files = Vec::new();
-            for (name, remote) in offered.files() {
-                let to = done.places.models.join(name);
-                ours(done, &to, remote)?;
-                files.push((to, remote));
+            let files: Vec<(PathBuf, &fetch::Remote)> = offered
+                .files()
+                .into_iter()
+                .map(|(name, remote)| (done.places.models.join(name), remote))
+                .collect();
+            let fetched = the_files(asked, done, said, &files);
+            // whatever came of it, the manifest lists no file that
+            // is not the one of the model by now: when nothing
+            // failed every file is read, and the window is told of
+            // files that are there and are the ones of the model,
+            // whoever put them there
+            let lost = claims(done, &files, fetched.is_ok())?;
+            fetched?;
+            if let Some(to) = lost {
+                return Err(Error::invalid(format!(
+                    "{} is not the file of the model any more: it was left as it is",
+                    to.display()
+                )));
             }
-            // and again when its turn comes, since the fetch of the
-            // file before it takes minutes: what is under its name by
-            // then is what is used, fetched or left
-            for (at, (to, remote)) in files.iter().enumerate() {
-                if at > 0 {
-                    said(Said::Part(FETCHING[1]));
-                }
-                if ours(done, to, remote)? {
-                    fetched(asked, done, said, to, remote)?;
-                }
-            }
-            // the window is told of files that are there and are the
-            // ones of the model, whoever put them there
-            for (to, remote) in &files {
-                let same = to.is_file() && aildb::embed::file_sha256(to)? == remote.sha256;
-                if !same {
-                    return Err(Error::invalid(format!(
-                        "{} is not the file of the model any more: it was left as it is",
-                        to.display()
-                    )));
-                }
-            }
+            let mut files = files;
             let named = Named {
                 document_prefix: offered.document_prefix.clone(),
                 query_prefix: offered.query_prefix.clone(),
@@ -305,6 +294,65 @@ fn the_model(
         Some(at) => name_the_model(at, &file, &named),
         None => Ok(()),
     }
+}
+
+/// The files of a model fetched, each where it is this
+/// installation's to fetch.
+fn the_files(
+    asked: &Asked,
+    done: &mut Done,
+    said: &mut dyn FnMut(Said),
+    files: &[(PathBuf, &fetch::Remote)],
+) -> Result<()> {
+    // every file is looked at before one is fetched, so that nothing
+    // is fetched for a model whose other file cannot be written
+    for (to, remote) in files {
+        ours(done, to, remote)?;
+    }
+    // and again when its turn comes, since the fetch of the file
+    // before it takes minutes: what is under its name by then is
+    // what is used, fetched or left
+    for (at, (to, remote)) in files.iter().enumerate() {
+        if at > 0 {
+            said(Said::Part(FETCHING[1]));
+        }
+        if ours(done, to, remote)? {
+            fetched(asked, done, said, to, remote)?;
+        }
+    }
+    Ok(())
+}
+
+/// The manifest lists a file of a model only while the file under
+/// that name is the one of the model: one that is gone, or that is
+/// another file by now, was taken away or put there by someone else
+/// since it was fetched, and is no file of this installation any
+/// more, so that no removal takes it away. A file that cannot be
+/// read is as one that is another. With `all` the files that are not
+/// listed are read as well. It returns the first file that is not
+/// the one of the model.
+fn claims(
+    done: &mut Done,
+    files: &[(PathBuf, &fetch::Remote)],
+    all: bool,
+) -> Result<Option<PathBuf>> {
+    let mut lost = None;
+    for (to, remote) in files {
+        let listed = done.manifest.entries.contains(&Entry::Kept(to.clone()));
+        if !all && !listed {
+            continue;
+        }
+        let same = fs::symlink_metadata(to).is_ok_and(|m| m.is_file())
+            && aildb::embed::file_sha256(to).is_ok_and(|sum| sum == remote.sha256);
+        if same {
+            continue;
+        }
+        if listed {
+            done.manifest.release(to)?;
+        }
+        lost.get_or_insert_with(|| to.clone());
+    }
+    Ok(lost)
 }
 
 /// Whether the file `to` of a model is this installation's to fetch.

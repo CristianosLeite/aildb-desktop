@@ -258,6 +258,31 @@ follows was chosen on 2026-12-13 and waits for review.
   needs its own call on the two others; and a file made with
   `create_new` and copied into, which shows the name before its
   1 GB is whole. The publication was run on Linux alone.
+- **The manifest lists a file of a model only while it is that
+  file** (2026-12-16). A file was listed as kept once it was
+  fetched, and the manifest was saved as it was when the model
+  failed later: the last look at the pair found another file under
+  the name of the model, put there while the projector was fetched,
+  wrote no settings, and the removal then took that file away. When
+  the files of a model were not all fetched, or the last look finds
+  one that is not the file of the model, every file of it that the
+  manifest lists is read, and one that is gone, is no regular file,
+  cannot be read or has another sum is released
+  (`Manifest::release`) before the manifest is saved. That holds
+  for a file that an installation before this one listed as well.
+  A file that is still the one of the model stays listed, so the
+  model whose projector failed is found by the next installation
+  and taken away by a removal. A file that cannot be read is
+  released and not kept: a removal that leaves a gigabyte of the
+  installation is the lesser harm beside one that takes a file of
+  someone else. Rejected: to remember the size and the time of the
+  file that was published and compare those, which another file can
+  have; and to release nothing and have the removal compare sums,
+  which the manifest has no sum for. What stays: a file that is
+  changed after the installation ended is still taken away by the
+  removal, as every file of the manifest is, and a name that an
+  installation listed is still written over by the next one where
+  its file is another, without a look at whose it is.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

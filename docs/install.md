@@ -309,7 +309,20 @@ name is looked at and the part renamed, which does not stop a file
 that is put there between the two. Before the settings are written
 every file of the model is read once more, and a file that is gone
 or is another by then leaves the window without a model, with a
-line that says which. `installer/tests/model.rs` puts another file
+line that says which. Such a file is no file of the installation
+any more, though the installation fetched it: someone took it away
+or put another under its name since. Whenever the model is not
+installed, for that or for any other reason, each file of it that
+the manifest lists is read, and one that is gone, is no file, cannot
+be read or has another SHA-256 is taken out of the manifest before
+it is saved, so that the removal leaves what has the name; a file
+that is still the one that was fetched stays listed, as the model
+does whose projector was not fetched. `installer/tests/model.rs`
+puts another file under the name of the model while the projector
+is fetched, with a projector that is fetched and with one that is
+not, takes the model away then, and does the same over an
+installation that had the model, and reads the manifest that was
+saved and the file after a removal. It also puts another file
 under the name of the projector while the model is fetched and
 while the projector is, and moves a projector of someone else away
 while the model is fetched; `installer/tests/fetch.rs` has the name
