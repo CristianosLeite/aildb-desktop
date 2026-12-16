@@ -20,7 +20,7 @@ name = "aildb-desktop"
 path = "src/main.rs"
 
 [dependencies]
-aildb = { git = "https://github.com/nighttware/aildb", rev = "6b4755c", default-features = false }
+aildb = { git = "https://github.com/nighttware/aildb", rev = "e469c5f", default-features = false }
 iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas", "image-without-codecs"] }
 # a picture of PNG or of JPEG made its points, for the preview of one:
 # the two formats that aildb indexes and no other

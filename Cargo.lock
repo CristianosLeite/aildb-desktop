@@ -70,7 +70,7 @@ dependencies = [
 [[package]]
 name = "aildb"
 version = "0.4.0"
-source = "git+https://github.com/nighttware/aildb?rev=6b4755c#6b4755cee0585e19cc38219e4e16f1e2b59028c5"
+source = "git+https://github.com/nighttware/aildb?rev=e469c5f#e469c5ff8ed56e46d49bf80c278ce29c3d02e28a"
 dependencies = [
  "calamine",
  "clap",
