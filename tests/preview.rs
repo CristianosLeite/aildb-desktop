@@ -874,6 +874,88 @@ fn a_hard_link_to_the_index_of_a_search_is_read_again_in_the_browser() {
 }
 
 #[test]
+fn a_hard_link_is_read_again_when_the_search_wrote_the_index_as_a_new_file() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let linked = top.path().join("linked.aildb");
+    std::fs::hard_link(&file, &linked).unwrap();
+    let records = |file: &Path| work::browse(file).unwrap().records.len();
+    let before = records(&linked);
+    // the workbook, which most of the records are of, goes away: the
+    // run of the search takes them out of the file and then, more
+    // being out than kept, writes the index again as a new file
+    std::fs::remove_file(dir.join("stock.xlsx")).unwrap();
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [
+            Message::Entry(dir.display().to_string()),
+            Message::AddEntry,
+            Message::Query("zebra giraffe elephant".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let asked = app.asked.clone();
+    send(
+        &mut app,
+        [
+            Message::Entry(linked.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&linked))]);
+    assert_eq!(app.browsed.records.len(), before);
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    // the link names the file of before, which has fewer records
+    // than the browser shows, and not the index of the directory
+    assert!(!same_file::is_same_file(&file, &linked).unwrap());
+    let after = records(&linked);
+    assert!(after < before, "{after} {before}");
+    assert_eq!(records(&file), after);
+    let seen = app.index_seen();
+    send(&mut app, [Message::Found(session, found)]);
+    assert_ne!(app.index_seen(), seen);
+    assert!(app.browsed.report.is_empty() && app.record.is_none());
+    assert!(app.busy());
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&linked))]);
+    assert_eq!(app.browsed.records.len(), after);
+
+    // a link that is opened after the index was written again was
+    // read as it stays, and another search of the directory, which
+    // writes the new file, leaves it
+    send(
+        &mut app,
+        [
+            Message::Open(dir.clone()),
+            Message::Tab(Tab::Search),
+            Message::Query("zebra".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let asked = app.asked.clone();
+    std::fs::write(dir.join("more.txt"), "lion tiger\n").unwrap();
+    send(
+        &mut app,
+        [Message::Open(linked.clone()), Message::Tab(Tab::Browser)],
+    );
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&linked))]);
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    let seen = app.index_seen();
+    send(&mut app, [Message::Found(session, found)]);
+    assert_eq!(app.index_seen(), seen);
+    assert_eq!(app.browsed.records.len(), after);
+    assert!(!app.busy());
+}
+
+#[test]
 fn a_small_picture_is_held_while_a_result_has_it() {
     let _alone = alone();
     let top = top();

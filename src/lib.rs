@@ -257,7 +257,12 @@ pub struct App {
     /// The source that each search under way was begun for, by its
     /// session: a search of a session that was cleared is not shown,
     /// and has refreshed the index of its directory all the same.
-    searches: HashMap<u64, PathBuf>,
+    /// And the sources that were opened while it was under way and
+    /// were then other names of the file of its index: a run that
+    /// writes the index again as a new file, when it has published,
+    /// leaves such a name with the file it wrote before, which is the
+    /// index of the search no longer when the search ends.
+    searches: HashMap<u64, (PathBuf, Vec<PathBuf>)>,
     pub active_turn: Option<usize>,
     pub preview_open: bool,
     pub results: Vec<Row>,
@@ -730,6 +735,14 @@ impl App {
     fn open(&mut self, path: &Path) -> Task<Message> {
         self.keep_session();
         self.settings.open(path);
+        // whether it names the file that a search under way writes
+        // is asked now: the search may put another file in the place
+        // of its index before it ends
+        for (source, shared) in self.searches.values_mut() {
+            if source != path && same_index(source, path) {
+                shared.push(path.to_path_buf());
+            }
+        }
         self.read_indexing();
         self.clear_search_session();
         self.restore_session();
@@ -1068,7 +1081,7 @@ impl App {
                 let device = self.settings.device.clone();
                 let session = self.session;
                 self.searching = true;
-                self.searches.insert(session, target.clone());
+                self.searches.insert(session, (target.clone(), Vec::new()));
                 return Task::batch([
                     to_top,
                     job(
@@ -1089,9 +1102,11 @@ impl App {
             // of, it was refreshed all the same, and what was read of
             // it is of before then
             Message::Found(session, found) if session != self.session => {
-                let source = self.searches.remove(&session);
+                let (source, shared) = self.searches.remove(&session).unzip();
                 let same = match (source.as_deref(), self.target()) {
-                    (Some(of), Some(open)) => same_index(of, open),
+                    (Some(of), Some(open)) => {
+                        same_index(of, open) || shared.is_some_and(|s| s.iter().any(|p| p == open))
+                    }
                     _ => false,
                 };
                 if same && refreshed(&source, &found) {
@@ -1100,7 +1115,7 @@ impl App {
                 }
             }
             Message::Found(session, found) => {
-                let source = self.searches.remove(&session);
+                let source = self.searches.remove(&session).map(|(source, _)| source);
                 let source = source.or_else(|| self.target().map(Path::to_path_buf));
                 self.index_seen += 1;
                 self.searching = false;

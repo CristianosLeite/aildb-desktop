@@ -169,8 +169,10 @@ if the index of the source of the search is that of the one in use,
 as it is where one is a directory and the other the file of its
 index or another name of that file, a symbolic link or a hard link
 (the crate `same-file` asks the system whether two paths are one
-file; a hard link names the index no longer once a run wrote it
-again as a new file, and is then left as it is), lets go of a page that
+file: it is asked when the search ends and when a source is opened
+while the search is under way, since a run that takes records out
+of the file and then writes the index again as a new file leaves a
+hard link with the file it wrote before), lets go of a page that
 is being read then and reads it again, and leaves the turns and the
 status of the new session as they are; a search of another source
 changes nothing of the browser.
