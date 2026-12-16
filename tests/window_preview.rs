@@ -110,7 +110,6 @@ fn read(app: &mut App, file: &Path) -> Shown {
 #[test]
 fn the_previews_drawn() {
     let top = tempfile::tempdir().unwrap();
-    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
     let dir = indexed(top.path(), "project", true);
     let file = work::file_of(&dir);
     let mut app = App::new(Some(top.path().join("config/gui.json")));

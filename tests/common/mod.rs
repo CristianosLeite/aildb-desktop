@@ -202,8 +202,8 @@ pub fn png(width: u32, height: u32, words: &str, point: impl Fn(u32, u32) -> [u8
 
 /// A directory of a text, a workbook, a document of Word and a
 /// picture, indexed by the library with the engine of the tests,
-/// which is given a projector and so embeds the picture. git is to
-/// find no work tree above `top`.
+/// which is given a projector and so embeds the picture. `top` is
+/// in no work tree of git.
 pub fn indexed(top: &std::path::Path, store: bool) -> std::path::PathBuf {
     let dir = top.join("project");
     std::fs::create_dir_all(dir.join("photos")).unwrap();

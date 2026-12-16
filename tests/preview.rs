@@ -15,16 +15,19 @@ use aildb_desktop::settings::Tab;
 use aildb_desktop::work::{self, Asked, Kind, Row, Shown};
 use aildb_desktop::{App, Message};
 
-/// One test of this file at a time: each sets where git stops.
+/// One test of this file at a time, as `tests/flow.rs` says why: a
+/// run starts git, and a process that another test starts at that
+/// moment has the open file of a lock until it runs its program, so
+/// a refresh right after it can find the index taken.
 fn alone() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A directory of its own for a test, in that of the temporary files
+/// of the system, which is in no work tree of git.
 fn top() -> tempfile::TempDir {
-    let top = tempfile::tempdir().unwrap();
-    unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", top.path()) };
-    top
+    tempfile::tempdir().unwrap()
 }
 
 /// The first record that a search of the file of an index finds for
