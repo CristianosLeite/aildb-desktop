@@ -15,6 +15,10 @@ and `--help` the usage;
 anything else is a usage error, with status 2: the executable has no
 command.
 
+On Linux the window names itself `aildb-desktop` to the desktop,
+which is the name of the desktop entry that the installer writes, so
+that a shell shows it with the icon of that entry (`docs/install.md`).
+
 ## Layout and startup
 
 The window always opens on the text interaction screen (`Search`),

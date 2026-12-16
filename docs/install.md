@@ -319,6 +319,13 @@ later.
 | The desktop entry `aildb-desktop.desktop` | `applications` of `$XDG_DATA_HOME` |
 | Its icon `aildb-desktop.svg` | `icons/hicolor/scalable/apps` of `$XDG_DATA_HOME` |
 
+The window names itself `aildb-desktop` to the desktop, as its
+application id on Wayland and as its class on X11, and the entry is
+named so, with `StartupWMClass=aildb-desktop` for X11: a shell finds
+the entry of the window by that name and shows the window, in its
+dock and in its list of windows, with the icon of the entry. A window
+that is started where no entry was installed has no icon there.
+
 Where `~/.local/bin` is not among the directories of `PATH`, the
 line `export PATH="$HOME/.local/bin:$PATH" # added by aildb-installer`
 is added to `~/.profile`, or to `~/.zprofile` when `SHELL` is zsh,

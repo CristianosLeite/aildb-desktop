@@ -1570,6 +1570,26 @@ impl App {
     }
 }
 
+/// The name the window gives of itself to the desktop of Linux, which
+/// is the name of the desktop entry that the installer writes
+/// (`aildb-desktop.desktop`): a shell finds the entry of a window by
+/// it, and with the entry the icon it shows in its dock and its list
+/// of windows. A window without it is shown with no icon.
+pub const APPLICATION_ID: &str = "aildb-desktop";
+
+/// The settings of the window: its size, and on Linux its name.
+pub fn window_settings() -> iced::window::Settings {
+    iced::window::Settings {
+        size: iced::Size::new(1200.0, 780.0),
+        #[cfg(target_os = "linux")]
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: APPLICATION_ID.to_string(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// The window opened; it returns when the window is closed.
 pub fn run() -> Result<()> {
     iced::application(
@@ -1579,7 +1599,7 @@ pub fn run() -> Result<()> {
     )
     .title("aildb")
     .theme(App::theme)
-    .window_size((1200.0, 780.0))
+    .window(window_settings())
     .run()
     .map_err(|e| {
         Error::io(
