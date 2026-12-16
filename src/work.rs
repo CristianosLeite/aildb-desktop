@@ -1235,8 +1235,9 @@ pub struct Ran {
 
 impl Ran {
     /// What the run did, as sentences for a person: when it ended,
-    /// what the index has, what had changed, and the pages of the PDF
-    /// files that the index has not.
+    /// what the index has, what had changed, the pages of the PDF
+    /// files that the index has not, and how many files could not be
+    /// read, which `unread` names.
     pub fn sentences(&self) -> Vec<String> {
         let s = &self.summary;
         let when = day(self.ended);
@@ -1307,7 +1308,28 @@ impl Ran {
                 pages(&p.pages)
             ));
         }
+        match s.skipped.len() {
+            0 => {}
+            1 => said
+                .push("1 file could not be read, and the index has no passage of it:".to_string()),
+            n => said.push(format!(
+                "{n} files could not be read, and the index has no passage of them:"
+            )),
+        }
         said
+    }
+
+    /// The files of the index of which a reader could read nothing,
+    /// whichever run read them, each as a line: its path and why. A
+    /// picture that the engine could not read is one of them, and a
+    /// picture that a model without a projector leaves out is none.
+    /// They follow the last of the sentences.
+    pub fn unread(&self) -> Vec<String> {
+        self.summary
+            .skipped
+            .iter()
+            .map(|s| format!("{}: {}", s.path, s.reason))
+            .collect()
     }
 }
 

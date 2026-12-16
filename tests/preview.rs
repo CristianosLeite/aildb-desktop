@@ -408,6 +408,80 @@ fn a_projector_named_in_the_window_gives_a_new_index_its_pictures() {
 }
 
 #[test]
+fn a_picture_that_cannot_be_read_is_said_with_its_reason() {
+    let _alone = alone();
+    let top = top();
+    let dir = top.path().join("scans");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes.txt"), "zebra giraffe elephant\n").unwrap();
+    // a picture that the engine of the tests cannot read, as the
+    // engine cannot read one whose bytes are no picture
+    let unread = common::png(64, 48, "unreadable-picture", |_, _| [1, 2, 3]);
+    std::fs::write(dir.join("scan.png"), unread).unwrap();
+    let projector = top.path().join("projector.gguf");
+    std::fs::write(&projector, b"GGUF").unwrap();
+    let asked = work::Indexing {
+        model: "fake:256".into(),
+        projector: projector.display().to_string(),
+        ..work::Indexing::of(&dir, None, None).0
+    };
+    let run = || work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {}).unwrap();
+
+    // the run ends well, and says the file and why after its
+    // sentences; the picture is none that the model left out
+    let ran = run();
+    assert_eq!(ran.summary.images_skipped, 0);
+    let said = ran.sentences();
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("1 file could not be read, and the index has no passage of it:")
+    );
+    let lines = ran.unread();
+    assert_eq!(lines.len(), 1);
+    let reason = &ran.summary.skipped[0].reason;
+    assert!(!reason.is_empty());
+    assert_eq!(lines[0], format!("scan.png: {reason}"));
+
+    // a run that finds nothing changed says it still
+    let again = run();
+    assert_eq!(again.summary.embedded, 0);
+    assert_eq!(again.sentences().last(), said.last());
+    assert_eq!(again.unread(), lines);
+
+    // the window has the line under the sentences of the run
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(&mut app, [Message::Picked(Some(dir.clone()))]);
+    let number = app.run;
+    send(&mut app, [Message::Indexed(number, Ok(again))]);
+    assert_eq!(app.summary.as_ref().map(work::Ran::unread), Some(lines));
+
+    // a second file that cannot be read is counted with the first
+    let other = common::png(8, 8, "unreadable-picture", |_, _| [9, 9, 9]);
+    std::fs::write(dir.join("other.png"), other).unwrap();
+    let two = run();
+    assert_eq!(
+        two.sentences().last().map(String::as_str),
+        Some("2 files could not be read, and the index has no passage of them:")
+    );
+    assert_eq!(two.unread().len(), 2);
+    std::fs::remove_file(dir.join("other.png")).unwrap();
+
+    // the picture written again as one that is read: nothing is said
+    // of it any more, and it is found
+    let good = common::png(64, 48, "sunset beach waves", |_, _| [1, 2, 3]);
+    std::fs::write(dir.join("scan.png"), good).unwrap();
+    let repaired = run();
+    assert!(repaired.unread().is_empty());
+    assert!(
+        repaired
+            .sentences()
+            .iter()
+            .all(|s| !s.contains("could not be read")),
+    );
+    assert_eq!(first(&dir, "sunset beach waves").kind(), Kind::Picture);
+}
+
+#[test]
 fn a_file_written_again_has_its_new_preview() {
     let _alone = alone();
     let top = top();

@@ -252,6 +252,10 @@ struct Read<'a> {
     zoomed: bool,
 }
 
+/// The most height of the list of the files that a run could not
+/// read, which is scrolled where they are more.
+const UNREAD: f32 = 168.0;
+
 /// The width of a cell of a grid and of the number of its row.
 const CELL: f32 = 150.0;
 const GUTTER: f32 = 46.0;
@@ -2008,6 +2012,30 @@ impl App {
             let mut said = column![].spacing(6);
             for sentence in ran.sentences() {
                 said = said.push(text(sentence).size(13).line_height(1.4));
+            }
+            // the files that could not be read, each with why, in a
+            // list of its own height, so that many of them leave the
+            // sentences in view
+            let unread = ran.unread();
+            if !unread.is_empty() {
+                let mut lines = column![].spacing(4).padding(Padding::ZERO.right(14));
+                for line in unread {
+                    lines = lines.push(
+                        text(line)
+                            .size(12)
+                            .line_height(1.4)
+                            .style(theme::secondary_text),
+                    );
+                }
+                said = said.push(
+                    container(
+                        scrollable(lines)
+                            .width(Length::Fill)
+                            .style(theme::subtle_scrollable)
+                            .id(Id::new("index-unread")),
+                    )
+                    .max_height(UNREAD),
+                );
             }
             content = content.push(
                 container(said)

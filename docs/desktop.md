@@ -243,7 +243,13 @@ and says at the end what it did in sentences: the day and the hour
 of the run in UTC, the passages and the files of the index and its
 size, the files that were new, changed and gone, what the model
 embedded, and the PDF files some of whose pages were not read, each
-with those pages. **Stop** ends a run before its next part: a
+with those pages. The files that a reader could read nothing of, a
+picture that the engine could not read among them, are counted in
+the last sentence and listed under it, each as its path and why, in
+a list of 168 points at the most that is scrolled where they are
+more; a run that found nothing changed lists them still, since the
+index says them, and a file that is read again is listed no more.
+**Stop** ends a run before its next part: a
 run publishes after each 1024 chunks or so, and what it published is
 the index, whole; the chunks of the interrupted part are embedded again
 by the next run. A run is of the target it was started for: when

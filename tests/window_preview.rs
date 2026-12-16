@@ -2,8 +2,8 @@
 //! points than the pane, fitted and zoomed, a sheet of more columns
 //! and rows than a grid shows, a passage and a table of a document of
 //! Word, one result after another, an index that was moved from its
-//! directory, and an index that keeps no file. With the engine of the
-//! tests.
+//! directory, an index that keeps no file, and a run of the Index
+//! view that could not read a picture. With the engine of the tests.
 //!
 //! With `AILDB_GUI_SHOTS=DIRECTORY` in the environment each of them
 //! is also written there as a PNG file, for a person to look at.
@@ -284,4 +284,39 @@ fn the_previews_drawn() {
     assert!(ui.find("Heading 1").is_err());
     drop(ui);
     shot(&app, "preview-missing");
+
+    // a run of the Index view on a directory with a picture that
+    // the engine cannot read: its path and why are drawn under the
+    // sentences of the run
+    let scans = top.path().join("scans");
+    std::fs::create_dir_all(&scans).unwrap();
+    let unread = common::png(64, 48, "unreadable-picture", |_, _| [1, 2, 3]);
+    std::fs::write(scans.join("scan.png"), unread).unwrap();
+    send(
+        &mut app,
+        [
+            Message::Entry(scans.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Index),
+        ],
+    );
+    let asked = work::Indexing {
+        model: "fake:256".into(),
+        projector: top.path().join("projector.gguf").display().to_string(),
+        ..app.indexing.clone()
+    };
+    let ran = work::index(&scans, &asked, None, &work::Stop::default(), &mut |_| {}).unwrap();
+    let lines = ran.unread();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].starts_with("scan.png: "));
+    let run = app.run;
+    send(&mut app, [Message::Indexed(run, Ok(ran))]);
+    let mut ui = sim(&app);
+    assert!(
+        ui.find("1 file could not be read, and the index has no passage of it:")
+            .is_ok()
+    );
+    assert!(ui.find(lines[0].as_str()).is_ok());
+    drop(ui);
+    shot(&app, "index-unread");
 }
