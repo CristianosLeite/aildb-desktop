@@ -1,6 +1,6 @@
 //! What the window says of itself when it is opened.
 
-use aildb_desktop::{APPLICATION_ID, window_settings};
+use aildb_desktop::window_settings;
 
 #[test]
 fn the_window_opens_at_its_size() {
@@ -13,6 +13,8 @@ fn the_window_opens_at_its_size() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_window_has_the_name_of_its_desktop_entry() {
+    use aildb_desktop::APPLICATION_ID;
+
     assert_eq!(APPLICATION_ID, "aildb-desktop");
     assert_eq!(
         window_settings().platform_specific.application_id,
