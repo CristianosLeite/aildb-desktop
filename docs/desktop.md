@@ -158,6 +158,13 @@ A search that refreshed the index of a directory has the browser
 let go of the page and the record it had read, which are of the
 index of before: it reads the index again at once if it is in view
 when the search ends, and when it is opened next otherwise.
+A search whose session was cleared by `New search` while it was
+under way shows nothing of what it found and has refreshed the index
+all the same: when it ends, the window does the same for the browser
+if the source of the search is the one in use, lets go of a page that
+is being read then and reads it again, and leaves the turns and the
+status of the new session as they are; a search of another source
+changes nothing of the browser.
 One preview is read at a time, and one set of small pictures made:
 of records that are selected one after another while one is read,
 the one in view when it ends is read then and those between never,

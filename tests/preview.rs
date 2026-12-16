@@ -633,3 +633,137 @@ fn the_browser_reads_the_index_again_after_a_search_refreshed_it() {
     assert!(app.browsed.report.is_empty());
     assert!(app.busy());
 }
+
+#[test]
+fn a_search_of_a_session_that_was_cleared_still_has_the_browser_read_again() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [
+            Message::Entry(dir.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    let size = |app: &App| {
+        let row = app
+            .browsed
+            .records
+            .iter()
+            .find(|r| r.kind() == Kind::Picture)
+            .unwrap();
+        row.tags()
+            .into_iter()
+            .find(|t| t.contains('\u{d7}'))
+            .unwrap()
+    };
+    assert_eq!(size(&app), "64 \u{d7} 48");
+    // the picture written again and a search begun, whose session is
+    // cleared while it is under way: the search of before, as its
+    // thread does it, and the session it was begun in
+    let begun = |app: &mut App, width: u32, height: u32| {
+        let other = common::png(width, height, "sunset beach waves", |_, _| [9, 9, 9]);
+        std::fs::write(dir.join("photos/sunset.png"), other).unwrap();
+        send(
+            app,
+            [
+                Message::Tab(Tab::Search),
+                Message::Query("sunset beach waves".into()),
+                Message::Search,
+            ],
+        );
+        let asked = app.asked.clone();
+        let session = app.session;
+        send(app, [Message::NewSession]);
+        assert_ne!(app.session, session);
+        assert!(!app.busy());
+        (session, asked)
+    };
+
+    // the browser is in view when the search ends: it reads again at
+    // once, and nothing of the search is shown
+    let (session, asked) = begun(&mut app, 97, 46);
+    send(&mut app, [Message::Tab(Tab::Browser)]);
+    assert!(!app.busy());
+    assert_eq!(size(&app), "64 \u{d7} 48");
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    let seen = app.index_seen();
+    send(&mut app, [Message::Found(session, found)]);
+    assert_ne!(app.index_seen(), seen);
+    assert!(app.turns.is_empty() && app.results.is_empty());
+    assert!(app.browsed.report.is_empty() && app.record.is_none());
+    assert!(app.busy());
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    assert_eq!(size(&app), "97 \u{d7} 46");
+
+    // it is opened after the search ended: it reads then. The search
+    // of the new session, which ended first, has its turn and its
+    // status as they were
+    let (session, asked) = begun(&mut app, 80, 40);
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    send(
+        &mut app,
+        [Message::Query("zebra giraffe".into()), Message::Search],
+    );
+    let now = app.session;
+    let leaves = aildb_desktop::work::Asked {
+        stale: true,
+        ..app.asked.clone()
+    };
+    let of_now = work::search_directory(app.engines(), &dir, &leaves, None);
+    assert!(matches!(
+        of_now.as_ref().unwrap().refresh,
+        work::Refresh::LeftOut
+    ));
+    send(&mut app, [Message::Found(now, of_now)]);
+    let status = app.status.clone();
+    let turns = app.turns.len();
+    assert_eq!(turns, 1);
+    assert!(!app.browsed.report.is_empty());
+    send(&mut app, [Message::Found(session, found)]);
+    assert_eq!(app.status, status);
+    assert_eq!(app.turns.len(), turns);
+    assert!(app.selected_row().is_some());
+    assert!(app.browsed.report.is_empty());
+    assert!(!app.busy());
+    send(&mut app, [Message::Tab(Tab::Browser)]);
+    assert!(app.busy());
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    assert_eq!(size(&app), "80 \u{d7} 40");
+
+    // a search of another source, which ends when this one is open
+    // again, leaves what the browser read of this one
+    let apart = tempfile::tempdir().unwrap();
+    let other = common::indexed(apart.path(), true);
+    send(
+        &mut app,
+        [
+            Message::Entry(other.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Search),
+            Message::Query("sunset beach waves".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let found = work::search_directory(app.engines(), &other, &app.asked, None);
+    send(
+        &mut app,
+        [Message::Open(dir.clone()), Message::Tab(Tab::Browser)],
+    );
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    let seen = app.index_seen();
+    send(&mut app, [Message::Found(session, found)]);
+    assert_eq!(app.index_seen(), seen);
+    assert_eq!(size(&app), "80 \u{d7} 40");
+    assert!(!app.busy());
+}

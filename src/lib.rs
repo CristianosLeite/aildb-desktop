@@ -254,6 +254,10 @@ pub struct App {
     pub session: u64,
     /// Whether a search of this session is running.
     searching: bool,
+    /// The source that each search under way was begun for, by its
+    /// session: a search of a session that was cleared is not shown,
+    /// and has refreshed the index of its directory all the same.
+    searches: HashMap<u64, PathBuf>,
     pub active_turn: Option<usize>,
     pub preview_open: bool,
     pub results: Vec<Row>,
@@ -333,6 +337,17 @@ fn handle(pixels: &work::Pixels) -> iced::widget::image::Handle {
     iced::widget::image::Handle::from_rgba(pixels.width, pixels.height, pixels.rgba.to_vec())
 }
 
+/// Whether a search of this source wrote its index: one of a
+/// directory refreshes it, unless it was told not to or another
+/// writer had it. One that failed may have, and is taken to.
+fn refreshed(source: &Option<PathBuf>, found: &std::result::Result<Found, String>) -> bool {
+    source.as_deref().is_some_and(Path::is_dir)
+        && !matches!(
+            found,
+            Ok(f) if matches!(f.refresh, work::Refresh::LeftOut | work::Refresh::Busy)
+        )
+}
+
 /// `work` done on a thread of its own; its result is the message. The
 /// thread is started when the task is run, so a task that is let go
 /// did nothing.
@@ -385,6 +400,7 @@ impl App {
             turns: Vec::new(),
             kept: HashMap::new(),
             session: 0,
+            searches: HashMap::new(),
             searching: false,
             active_turn: None,
             preview_open: false,
@@ -559,6 +575,29 @@ impl App {
         self.excerpt_copied = false;
         self.place = None;
         self.follow = None;
+    }
+
+    /// What the browser read of the index let go, since the index is
+    /// another: it reads again now if it is in view and nothing else
+    /// is under way, and when it is opened next otherwise. What it is
+    /// still reading was begun before the index changed, and is not
+    /// shown.
+    fn browser_again(&mut self) -> Option<Task<Message>> {
+        if self.browsing {
+            self.opened += 1;
+            self.browsing = false;
+            self.status = Status::Idle;
+        }
+        self.browsed = Browsed::default();
+        self.record = None;
+        self.browser_wanted()
+    }
+
+    /// The browser read, if it is in view with nothing read and
+    /// nothing is under way.
+    fn browser_wanted(&mut self) -> Option<Task<Message>> {
+        (self.settings.tab == Tab::Browser && self.browsed.report.is_empty() && !self.busy())
+            .then(|| self.browse())
     }
 
     /// The turns of the source in use put away, for when it is opened
@@ -991,6 +1030,7 @@ impl App {
                 let device = self.settings.device.clone();
                 let session = self.session;
                 self.searching = true;
+                self.searches.insert(session, target.clone());
                 return Task::batch([
                     to_top,
                     job(
@@ -1005,20 +1045,26 @@ impl App {
                 ]);
             }
             // of a target that was closed or a session that was
-            // cleared since
-            Message::Found(session, _) if session != self.session => {}
-            Message::Found(_, found) => {
+            // cleared since: what it found is not shown. If its
+            // source is the one in use, its index was refreshed all
+            // the same, and what was read of it is of before then
+            Message::Found(session, found) if session != self.session => {
+                let source = self.searches.remove(&session);
+                if source.is_some()
+                    && source.as_deref() == self.target()
+                    && refreshed(&source, &found)
+                {
+                    self.index_seen += 1;
+                    return self.browser_again().unwrap_or_else(Task::none);
+                }
+            }
+            Message::Found(session, found) => {
+                let source = self.searches.remove(&session);
+                let source = source.or_else(|| self.target().map(Path::to_path_buf));
                 self.index_seen += 1;
                 self.searching = false;
                 let follow = self.follow.take();
-                // a search of a directory refreshed its index, unless
-                // it was told not to or another writer had it: what
-                // the browser read of the index is of before then
-                let refreshed = self.target().is_some_and(Path::is_dir)
-                    && !matches!(
-                        &found,
-                        Ok(f) if matches!(f.refresh, work::Refresh::LeftOut | work::Refresh::Busy)
-                    );
+                let refreshed = refreshed(&source, &found);
                 match found {
                     Ok(found) => {
                         self.status = Status::Done(match found.rows.len() {
@@ -1058,13 +1104,12 @@ impl App {
                 // the browser reads the index again: now if it is in
                 // view, and when it is opened next otherwise
                 let mut tasks = Vec::new();
-                if refreshed {
-                    self.browsed = Browsed::default();
-                    self.record = None;
-                    if self.settings.tab == Tab::Browser && !self.busy() {
-                        tasks.push(self.browse());
-                    }
-                }
+                tasks.extend(match refreshed {
+                    true => self.browser_again(),
+                    // or it was emptied while this search was under
+                    // way, by one of a session before
+                    false => self.browser_wanted(),
+                });
                 // the feed at the top of the turn that ended, which
                 // is higher now than it was while it was searched
                 if let Some(y) = follow {
