@@ -211,3 +211,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   matched and no more. The turn says how many pictures were left
   out for the lack of a projector and where one is named
   (`docs/desktop.md`).
+- [x] A model that embeds pictures, offered by the installer
+  (2026-12-16): the installer fetched a model of texts alone, so
+  the pictures of a directory were found only by whoever had the two
+  files of a model of images. The step of the options offers
+  Qwen3-VL-Embedding-2B with its projector in the place of the model
+  of texts of the variant, and `--picture-model` does without a
+  window; each model has about what is fetched for it said before it
+  is, from the bytes of its files, as `about 1.9 GB, in two files`.
+  Both files are fetched, checked by their SHA-256, kept and taken
+  away as the one file of a model of texts is, the licence of the
+  pair is agreed to apart, and `gui.json` names the model with its
+  projector, which the Index view offers a directory that has no
+  index (`docs/install.md`, `docs/desktop.md`).

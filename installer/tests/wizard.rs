@@ -21,6 +21,28 @@ use common::{
 };
 
 const MODEL: &[u8] = b"a model of GGUF, as far as a test goes";
+const PICTURES: &[u8] = b"a model that embeds pictures too";
+const PROJECTOR: &[u8] = b"and the projector of that model";
+
+/// A file that a server of the test has.
+fn served(body: &[u8]) -> Remote {
+    let (url, _, _) = serve(body.to_vec(), Answer::File);
+    Remote {
+        url,
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    }
+}
+
+/// The model that embeds pictures, its two files on servers of the
+/// test.
+fn pictures() -> Offered {
+    Offered {
+        remote: served(PICTURES),
+        projector: Some((model::PICTURE_PROJECTOR.to_string(), served(PROJECTOR))),
+        ..model::pictures()
+    }
+}
 
 struct Machine {
     top: tempfile::TempDir,
@@ -81,6 +103,7 @@ impl Machine {
                 remote,
                 ..model::qwen3()
             },
+            picture_model: pictures(),
             uninstaller: None,
             dir: None,
         }
@@ -631,6 +654,7 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         cuda: None,
         model: of_processor,
         card_model: of_card,
+        picture_model: pictures(),
         uninstaller: None,
         dir: Some(home.join("aildb")),
     };
@@ -706,5 +730,171 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         !w.model_note().contains("in the place of"),
         "{}",
         w.model_note()
+    );
+}
+
+/// The model that embeds pictures is chosen in the place of the one
+/// of texts, under a licence of its own, and is what the
+/// installation fetches: its two files and no other, named to the
+/// window with the projector.
+#[test]
+fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
+    let m = Machine::new();
+    let home = m.home();
+    let mut w = Wizard::new(m.setup(None), false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "vulkan");
+    send(&mut w, [Message::Next]);
+    assert_eq!(w.step, Step::Options);
+
+    // the model of texts is the one that is chosen until a person
+    // chooses the other
+    assert_eq!(w.model, Chosen::Fetch);
+    assert_eq!(w.fetched_model().unwrap().file, model::CARD_FILE);
+    // what each is, and about what is fetched for it, is said before
+    // one is chosen: the sizes are those of the files of the test
+    assert_eq!(
+        w.model_offers(),
+        [
+            "Texts: Qwen3-Embedding-0.6B, a download of less than 1 MB.".to_string(),
+            "Texts and pictures: Qwen3-VL-Embedding-2B, a download of less than 1 MB, in two \
+             files. It embeds pictures of PNG and JPEG as well as texts, and is larger and \
+             slower than the model of texts."
+                .to_string()
+        ]
+    );
+    // the licence of one is not the agreement to that of the other,
+    // from the one to the other and by way of a file
+    send(
+        &mut w,
+        [Message::AgreeModel(true), Message::Model(Chosen::Pictures)],
+    );
+    assert!(!w.agreed.model && !w.can_next());
+    send(
+        &mut w,
+        [Message::AgreeModel(true), Message::Model(Chosen::Pictures)],
+    );
+    assert!(w.agreed.model && w.can_next());
+    send(
+        &mut w,
+        [Message::Model(Chosen::File), Message::Model(Chosen::Fetch)],
+    );
+    assert!(!w.agreed.model);
+    send(
+        &mut w,
+        [
+            Message::AgreeModel(true),
+            Message::Model(Chosen::Nothing),
+            Message::Model(Chosen::Pictures),
+        ],
+    );
+    assert!(!w.agreed.model);
+    // a file and back to the model of texts keeps what was agreed to
+    send(
+        &mut w,
+        [
+            Message::Model(Chosen::Fetch),
+            Message::AgreeModel(true),
+            Message::Model(Chosen::File),
+            Message::Model(Chosen::Fetch),
+        ],
+    );
+    assert!(w.agreed.model);
+    send(&mut w, [Message::Model(Chosen::Pictures)]);
+
+    // the note of the model that is chosen says its two files, where
+    // they are from and who made them, and nothing of a video
+    let note = w.model_note();
+    for part in [
+        "pictures of PNG and JPEG as well as texts",
+        "the model, 0.0 MB, and its projector, 0.0 MB",
+        "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF",
+        "a conversion that gorse-io publishes",
+        "Apache License 2.0",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    assert!(!note.to_lowercase().contains("video"), "{note}");
+    // it is the model of any variant, and none is fetched in its
+    // place where the variant does not compute on a card
+    let asked = w.asked().unwrap();
+    assert!(matches!(&asked.model, Some(Model::Fetch(m)) if m.file == model::PICTURE_FILE));
+    assert!(asked.processor_model.is_none());
+    send(&mut w, [Message::Next]);
+    assert_eq!(w.step, Step::Options);
+    send(&mut w, [Message::AgreeModel(true)]);
+    assert!(w.can_next());
+
+    let said = install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    let parts: Vec<&str> = said
+        .iter()
+        .filter_map(|s| match s {
+            Said::Part(part) if part.starts_with("Fetching") => Some(*part),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        ["Fetching the model", "Fetching the projector of the model"]
+    );
+    let done = w.done.clone().unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert!(w.model_is_there());
+    let models = home.join(".local/share/aildb/models");
+    assert_eq!(
+        fs::read(models.join(model::PICTURE_FILE)).unwrap(),
+        PICTURES
+    );
+    assert_eq!(
+        fs::read(models.join(model::PICTURE_PROJECTOR)).unwrap(),
+        PROJECTOR
+    );
+    // only that pair
+    assert_eq!(fs::read_dir(&models).unwrap().count(), 2);
+
+    // the window of aildb reads both: a directory that has no index
+    // begins with the model and its projector
+    let settings = Settings::load(&w.setup.settings.clone().unwrap());
+    let named = settings.model.clone().unwrap();
+    assert_eq!(
+        (named.name.as_str(), named.card),
+        ("Qwen3-VL-Embedding-2B", None)
+    );
+    let (inputs, origin) = Indexing::of(m.top.path(), settings.model.as_ref(), None);
+    assert_eq!(
+        (inputs.model.as_str(), inputs.projector.as_str()),
+        (
+            models.join(model::PICTURE_FILE).to_str().unwrap(),
+            models.join(model::PICTURE_PROJECTOR).to_str().unwrap()
+        )
+    );
+    assert_eq!(
+        (
+            inputs.document_prefix.as_str(),
+            inputs.query_prefix.as_str()
+        ),
+        ("", "")
+    );
+    let line = origin.line().unwrap();
+    assert!(line.contains("fetched with its projector"), "{line}");
+
+    // and both go with the installation
+    let mut remove = Wizard::new(w.setup.clone(), true);
+    let left = remove.remove();
+    send(&mut remove, [Message::Removed(left)]);
+    assert!(remove.left.is_empty() && remove.error.is_none());
+    let left: Vec<PathBuf> = tree(&home).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(
+        left,
+        [
+            ".config",
+            ".config/aildb",
+            ".config/aildb/gui.json",
+            ".local",
+            ".local/bin"
+        ]
+        .map(PathBuf::from)
     );
 }

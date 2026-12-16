@@ -27,7 +27,7 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE] [--mcp DIRECTORY]
+                       [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -44,9 +44,19 @@ fn the_version_and_the_usage() {
             (Some(0), version.clone(), String::new())
         );
     }
+    // the help says each model that is fetched, with what, and about
+    // how much it is
+    let models = "
+A model is fetched unless --no-model or --model FILE says otherwise:
+  nomic-embed-text v1.5, about 84 MB, with the variant cpu
+  Qwen3-Embedding-0.6B, about 0.6 GB, with a variant for a graphics card
+  Qwen3-VL-Embedding-2B, about 1.9 GB, in two files, with --picture-model
+    and any variant: it embeds pictures of PNG and JPEG as well as texts,
+    and is larger and slower than a model of texts
+";
     assert_eq!(
         run(top.path(), &["--help"]),
-        (Some(0), USAGE.to_string(), String::new())
+        (Some(0), format!("{USAGE}{models}"), String::new())
     );
     for args in [
         &["--version", "x"][..],
@@ -56,6 +66,28 @@ fn the_version_and_the_usage() {
         // the window is opened by no argument, and by the removal
         // alone
         &["--no-model"],
+        &["--picture-model"],
+        // one model at the most
+        &[
+            "--silent",
+            "--accept-licences",
+            "--picture-model",
+            "--no-model",
+        ],
+        &[
+            "--silent",
+            "--accept-licences",
+            "--picture-model",
+            "--model",
+            "m.gguf",
+        ],
+        &[
+            "--silent",
+            "--accept-licences",
+            "--no-model",
+            "--model",
+            "m.gguf",
+        ],
         &["--uninstall", "--replace"],
     ] {
         assert_eq!(

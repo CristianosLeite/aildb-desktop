@@ -145,8 +145,13 @@ the executable of aildb, and holds here. It waits for review.
   it does not. Rejected: to keep naming the projector only for the
   model the index has, which leaves a person no way to take the
   pictures out or to put them in. `gui.json` keeps the projector with
-  the model of the directory that was indexed last; the model that
-  the installer wrote has none. Waits for review.
+  the model of the directory that was indexed last, and since
+  2026-12-16 with the model that the installer wrote, where that is
+  the one that embeds pictures: a directory that has no index is
+  offered the projector of the model its inputs begin with, while
+  the file is there, and the line over the inputs says that the
+  installer fetched the pair (`tests/settings.rs`). Waits for
+  review.
 - **A cell that is cut has a tip** (2026-12-16). A grid cuts the
   text of a cell at its 150 points. A cell of more than 10
   characters, about what fits of the widest letters, or of more

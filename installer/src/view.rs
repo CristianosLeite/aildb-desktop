@@ -167,8 +167,20 @@ impl Wizard {
     /// card, and the executable is said to be another only where the
     /// installer has the one of the processor.
     pub fn model_note(&self) -> String {
-        let offered = self.offered_model();
-        let licence = licences::of_model(offered.card);
+        let offered = self.fetched_model().unwrap_or(self.offered_model());
+        let licence = licences::of_model(offered);
+        if let Some((_, projector)) = &offered.projector {
+            return format!(
+                "It is the model that embeds pictures of PNG and JPEG as well as texts, in two \
+                 files: the model, {}, and its projector, {}, from {}. Its authors, Alibaba \
+                 Cloud, publish no file of GGUF: these are a conversion that gorse-io publishes. \
+                 It is distributed under the Apache License 2.0, whose text is the one of aildb \
+                 in the step of the licences.",
+                megabytes(offered.remote.bytes),
+                megabytes(projector.bytes),
+                licence.source
+            );
+        }
         let why = if offered.card {
             "It is the model for the variant that computes on a graphics card."
         } else {
@@ -186,7 +198,7 @@ impl Wizard {
                  fetched in the place of this model: {}, from {}, under the same licence.",
                 other.name,
                 megabytes(other.remote.bytes),
-                licences::of_model(false).source
+                licences::of_model(other).source
             )
         } else {
             String::new()
@@ -197,6 +209,24 @@ impl Wizard {
             megabytes(offered.remote.bytes),
             licence.source
         )
+    }
+
+    /// What the step of the options says of each model that it can
+    /// fetch, before one is: the model of texts of the variant, and
+    /// the one that embeds pictures as well, each with about what is
+    /// fetched for it.
+    pub fn model_offers(&self) -> [String; 2] {
+        let texts = self.offered_model();
+        let pictures = &self.setup.picture_model;
+        [
+            format!("Texts: {}, a download of {}.", texts.name, texts.size()),
+            format!(
+                "Texts and pictures: {}, a download of {}. It embeds pictures of PNG and \
+                 JPEG as well as texts, and is larger and slower than the model of texts.",
+                pictures.name,
+                pictures.size()
+            ),
+        ]
     }
 
     pub fn view(&self) -> El<'_> {
@@ -313,7 +343,7 @@ impl Wizard {
             Step::Installing => {
                 buttons = buttons.push(space().width(Length::Fill));
                 let stops = self.fetched.is_some();
-                let label = if self.part == "Fetching the model" {
+                let label = if crate::install::FETCHING.contains(&self.part) {
                     "Skip the model"
                 } else {
                     "Stop the fetch"
@@ -694,7 +724,7 @@ impl Wizard {
             ));
         }
 
-        let offered = self.offered_model();
+        let [texts, pictures] = self.model_offers();
         let chip = |label: String, chosen: Chosen| -> El<'_> {
             button(text(label).size(13))
                 .padding([7, 12])
@@ -708,20 +738,21 @@ impl Wizard {
                 .size(12)
                 .style(theme::secondary_text),
             row![
-                chip(format!("Fetch {}", offered.name), Chosen::Fetch),
+                chip("Texts".to_string(), Chosen::Fetch),
+                chip("Texts and pictures".to_string(), Chosen::Pictures),
                 chip("A file on this disk".to_string(), Chosen::File),
                 chip("No model".to_string(), Chosen::Nothing),
             ]
             .spacing(8),
+            text(texts).size(12),
+            text(pictures).size(12),
         ]
         .spacing(10);
         match self.model {
-            Chosen::Fetch => {
-                model = model.push(
-                    text(self.model_note())
-                        .size(12)
-                        .style(theme::secondary_text),
-                );
+            Chosen::Fetch | Chosen::Pictures => {
+                // the agreement stands over the note of the model, so
+                // that it is in the window without a scroll where a
+                // card over this one took its place
                 model = model.push(
                     container(check(
                         "I agree to the licence of the model",
@@ -729,6 +760,11 @@ impl Wizard {
                         Message::AgreeModel,
                     ))
                     .id(Id::new("agree-model")),
+                );
+                model = model.push(
+                    text(self.model_note())
+                        .size(12)
+                        .style(theme::secondary_text),
                 );
             }
             Chosen::File => {

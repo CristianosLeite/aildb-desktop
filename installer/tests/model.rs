@@ -317,17 +317,38 @@ fn a_model_that_is_on_the_disk() {
 /// address has the revision its SHA-256 was read at.
 #[test]
 fn the_model_that_is_offered() {
-    for (offered, author) in [(model::nomic(), "nomic-ai"), (model::qwen3(), "Qwen")] {
-        let remote = &offered.remote;
-        assert!(
-            remote
-                .url
-                .starts_with(&format!("https://huggingface.co/{author}/"))
-        );
-        assert!(remote.url.ends_with(&offered.file));
-        assert!(!remote.url.contains("/main/") && !remote.url.contains(' '));
-        assert_eq!(remote.sha256.len(), 64);
+    for (offered, author) in [
+        (model::nomic(), "nomic-ai"),
+        (model::qwen3(), "Qwen"),
+        (model::pictures(), "gorse-io"),
+    ] {
+        for (file, remote) in offered.files() {
+            assert!(
+                remote
+                    .url
+                    .starts_with(&format!("https://huggingface.co/{author}/"))
+            );
+            assert!(remote.url.ends_with(&format!("/{file}")));
+            assert!(!remote.url.contains("/main/") && !remote.url.contains(' '));
+            assert_eq!(remote.sha256.len(), 64);
+        }
     }
+    // the model of texts is one file, and the one that embeds
+    // pictures two, the second its projector
+    assert_eq!(model::nomic().files().len(), 1);
+    let pictures = model::pictures();
+    let files: Vec<&str> = pictures.files().iter().map(|(file, _)| *file).collect();
+    assert_eq!(files, [model::PICTURE_FILE, model::PICTURE_PROJECTOR]);
+    // it is no model for a card that another takes the place of, and
+    // no variant offers it of itself
+    assert!(!pictures.card);
+    assert_eq!(
+        (
+            pictures.document_prefix.as_str(),
+            pictures.query_prefix.as_str()
+        ),
+        ("", "")
+    );
     // the one for a card with a variant for a card, the other with
     // that of the processor
     assert_eq!(model::offered("cpu"), model::nomic());
@@ -474,4 +495,301 @@ fn a_directory_of_the_models_that_is_a_link_by_now() {
         fs::read(home.join("moved").join(model::FILE)).unwrap(),
         BODY
     );
+}
+
+/// What is fetched for a model is said from the sizes of its files.
+#[test]
+fn the_size_of_what_is_fetched() {
+    for (bytes, said) in [
+        (0, "less than 1 MB"),
+        (999_999, "less than 1 MB"),
+        (1_000_000, "about 1 MB"),
+        (84_106_624, "about 84 MB"),
+        (99_400_000, "about 99 MB"),
+        (100_000_000, "about 0.1 GB"),
+        (639_150_592, "about 0.6 GB"),
+        (1_926_805_856, "about 1.9 GB"),
+        (12_000_000_000, "about 12.0 GB"),
+    ] {
+        assert_eq!(model::about(bytes), said, "{bytes}");
+    }
+    // the models as they are offered: the sum of the two files of
+    // the one that embeds pictures
+    assert_eq!(model::nomic().size(), "about 84 MB");
+    assert_eq!(model::qwen3().size(), "about 0.6 GB");
+    let pictures = model::pictures();
+    assert_eq!(
+        pictures
+            .files()
+            .iter()
+            .map(|(_, remote)| remote.bytes)
+            .sum::<u64>(),
+        1_107_410_656 + 819_395_200
+    );
+    assert_eq!(pictures.size(), "about 1.9 GB, in two files");
+    // another size of a file is another text
+    let smaller = model::Offered {
+        projector: Some((
+            model::PICTURE_PROJECTOR.to_string(),
+            Remote {
+                bytes: 92_589_344,
+                ..model::picture_projector_remote()
+            },
+        )),
+        ..model::pictures()
+    };
+    assert_eq!(smaller.size(), "about 1.2 GB, in two files");
+    // a size that is not known is not made up
+    let unknown = model::Offered {
+        remote: Remote {
+            bytes: 0,
+            ..model::remote()
+        },
+        ..model::nomic()
+    };
+    assert_eq!(unknown.size(), "of a size that is not known");
+    // the command line says it before it fetches, and in its help
+    assert_eq!(
+        model::fetched_line(&pictures),
+        "the model Qwen3-VL-Embedding-2B is fetched: about 1.9 GB, in two files"
+    );
+    assert_eq!(
+        model::fetched_line(&model::nomic()),
+        "the model nomic-embed-text v1.5 is fetched: about 84 MB"
+    );
+}
+
+const PICTURES: &[u8] = b"a model that embeds pictures too";
+const PROJECTOR: &[u8] = b"and the projector of that model";
+
+/// The model that embeds pictures, its two files on servers of the
+/// test, with what each server was asked and how it answers.
+fn pictures(projector: &[u8]) -> (model::Offered, [common::Served; 2]) {
+    let first = serve(PICTURES.to_vec(), Answer::File);
+    let second = serve(projector.to_vec(), Answer::File);
+    let remote = |served: &common::Served, body: &[u8]| Remote {
+        url: served.0.clone(),
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    let offered = model::Offered {
+        remote: remote(&first, PICTURES),
+        projector: Some((
+            model::PICTURE_PROJECTOR.to_string(),
+            remote(&second, PROJECTOR),
+        )),
+        ..model::pictures()
+    };
+    (offered, [first, second])
+}
+
+#[test]
+fn a_model_of_two_files_fetched_and_kept() {
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [first, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    // nothing is fetched, nor written, before its licence is agreed
+    // to
+    let not_yet = Asked {
+        agreed: aildb_installer::licences::Agreed {
+            model: false,
+            ..aildb_installer::licences::Agreed::ALL
+        },
+        ..a.clone()
+    };
+    let refused = install::install(&env, &not_yet, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "nothing is installed before these are agreed to: the licence of the model"
+    );
+    assert_eq!(tree(&home), []);
+    assert_eq!(first.1.lock().unwrap().len(), 0);
+    let mut parts = Vec::new();
+    let done = install::install(&env, &a, &mut |s| common::part(&mut parts, s)).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(
+        parts[parts.len() - 2..],
+        ["Fetching the model", "Fetching the projector of the model"]
+    );
+    let models = home.join(".local/share/aildb/models");
+    let (file, projector) = (
+        models.join(model::PICTURE_FILE),
+        models.join(model::PICTURE_PROJECTOR),
+    );
+    assert_eq!(fs::read(&file).unwrap(), PICTURES);
+    assert_eq!(fs::read(&projector).unwrap(), PROJECTOR);
+    for path in [&file, &projector] {
+        assert!(!fetch::part(path).exists());
+        assert!(done.manifest.entries.contains(&Entry::Kept(path.clone())));
+    }
+    // the window is told both, and that the model was chosen for
+    // neither a card nor the processor
+    let at = a.settings.clone().unwrap();
+    assert_eq!(
+        settings(&at),
+        serde_json::json!({
+            "model": {
+                "file": file.to_str().unwrap(),
+                "document_prefix": "",
+                "query_prefix": "",
+                "name": "Qwen3-VL-Embedding-2B",
+                "projector": projector.to_str().unwrap(),
+            },
+        })
+    );
+
+    // an installation over it keeps both files, and asks no server
+    *first.2.lock().unwrap() = Answer::Missing;
+    *second.2.lock().unwrap() = Answer::Missing;
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(fs::read(&projector).unwrap(), PROJECTOR);
+    assert_eq!(
+        (
+            first.1.lock().unwrap().len(),
+            second.1.lock().unwrap().len()
+        ),
+        (1, 1)
+    );
+
+    // and with the installation both go
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    let left: Vec<PathBuf> = tree(&home).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(
+        left,
+        [".config", ".config/aildb", ".config/aildb/gui.json"].map(PathBuf::from)
+    );
+}
+
+/// A model whose second file is not the one that is expected, or is
+/// not fetched, is as a model that was not fetched: the window is
+/// told none, the first file stays for the next installation, and
+/// all of it goes with the installation.
+#[test]
+fn a_projector_that_is_not_fetched_leaves_no_model() {
+    let top = tempfile::tempdir().unwrap();
+    // the server has other bytes than the sum says
+    let (offered, [first, second]) = pictures(b"the projector of another model");
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1);
+    assert!(
+        done.notes[0].starts_with("the model was not installed, and one is chosen in the window: ")
+            && done.notes[0].contains("is not the file that is expected: its SHA-256 is"),
+        "{:?}",
+        done.notes
+    );
+    let models = home.join(".local/share/aildb/models");
+    let (file, projector) = (
+        models.join(model::PICTURE_FILE),
+        models.join(model::PICTURE_PROJECTOR),
+    );
+    assert!(home.join(".local/share/aildb/aildb").is_file());
+    assert!(!a.settings.as_ref().unwrap().exists());
+    // what came of the projector is gone, and the model is there
+    assert_eq!(fs::read(&file).unwrap(), PICTURES);
+    assert!(!projector.exists() && !fetch::part(&projector).exists());
+    assert!(done.manifest.entries.contains(&Entry::Kept(file.clone())));
+
+    // the next installation fetches the projector alone
+    let (again, [_, good]) = pictures(PROJECTOR);
+    let again = Asked {
+        model: Some(Model::Fetch(model::Offered {
+            remote: a_remote(&a),
+            ..again
+        })),
+        ..a.clone()
+    };
+    let done = install::install(&env, &again, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(fs::read(&projector).unwrap(), PROJECTOR);
+    assert_eq!(
+        (
+            first.1.lock().unwrap().len(),
+            second.1.lock().unwrap().len(),
+            good.1.lock().unwrap().len()
+        ),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        settings(a.settings.as_ref().unwrap())["model"]["projector"],
+        projector.to_str().unwrap()
+    );
+    fs::remove_file(a.settings.as_ref().unwrap()).unwrap();
+    fs::remove_dir(a.settings.as_ref().unwrap().parent().unwrap()).unwrap();
+    fs::remove_dir(home.join(".config")).unwrap();
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+
+    // a projector whose fetch is stopped leaves what came of it
+    // beside the model, and a removal takes both away
+    let top = tempfile::tempdir().unwrap();
+    let big = vec![7u8; 1 << 20];
+    let (offered, _) = pictures(PROJECTOR);
+    let (url, _, _) = serve(big.clone(), Answer::File);
+    let offered = model::Offered {
+        projector: Some((
+            model::PICTURE_PROJECTOR.to_string(),
+            Remote {
+                url,
+                sha256: sha256(&big),
+                bytes: big.len() as u64,
+            },
+        )),
+        ..offered
+    };
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let stop = a.stop.clone();
+    let mut projector = false;
+    let done = install::install(&env, &a, &mut |s| {
+        projector |= s == Said::Part("Fetching the projector of the model");
+        if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert!(
+        done.notes[0].ends_with("its fetch was stopped"),
+        "{:?}",
+        done.notes
+    );
+    let models = home.join(".local/share/aildb/models");
+    assert!(models.join(model::PICTURE_FILE).is_file());
+    assert!(fetch::part(&models.join(model::PICTURE_PROJECTOR)).is_file());
+    assert!(!a.settings.as_ref().unwrap().exists());
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), []);
+
+    // a file of someone else under the name of the projector: nothing
+    // is fetched, of the model either
+    let top = tempfile::tempdir().unwrap();
+    let (offered, [first, second]) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let models = home.join(".local/share/aildb/models");
+    fs::create_dir_all(&models).unwrap();
+    fs::write(models.join(model::PICTURE_PROJECTOR), b"of a person").unwrap();
+    let before = tree(&home);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(
+        done.notes[0].contains("is there already and is not the model that is fetched"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(
+        (
+            first.1.lock().unwrap().len(),
+            second.1.lock().unwrap().len()
+        ),
+        (0, 0)
+    );
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+}
+
+/// The first file of the model that an installation was asked for.
+fn a_remote(asked: &Asked) -> Remote {
+    match &asked.model {
+        Some(Model::Fetch(offered)) => offered.remote.clone(),
+        _ => panic!("no model is fetched"),
+    }
 }

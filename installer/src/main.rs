@@ -23,7 +23,7 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE] [--mcp DIRECTORY]
+                       [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -45,6 +45,7 @@ struct Args {
     licences: bool,
     accept: bool,
     model: Option<PathBuf>,
+    pictures: bool,
 }
 
 fn usage<T>() -> Result<T> {
@@ -71,6 +72,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--no-shortcut" => parsed.no_shortcut = true,
             "--replace" => parsed.replace = true,
             "--no-model" => parsed.no_model = true,
+            "--picture-model" => parsed.pictures = true,
             "--licences" => parsed.licences = true,
             "--accept-licences" => parsed.accept = true,
             "--model" => parsed.model = Some(absolute(value()?)?),
@@ -83,6 +85,11 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--mcp" => parsed.mcp = Some(absolute(value()?)?),
             _ => return usage(),
         }
+    }
+    // one model at the most: none, a file, or the one of pictures
+    let models = [parsed.no_model, parsed.model.is_some(), parsed.pictures];
+    if models.iter().filter(|named| **named).count() > 1 {
+        return usage();
     }
     Ok(parsed)
 }
@@ -126,6 +133,7 @@ fn window(env: Env, remove: bool, dir: Option<PathBuf>) -> Result<()> {
         cuda: payload::cuda(),
         model: model::nomic(),
         card_model: model::qwen3(),
+        picture_model: model::pictures(),
         uninstaller: std::env::current_exe().ok(),
         dir,
     };
@@ -224,7 +232,19 @@ fn run(args: Args) -> Result<()> {
             }
         }
     };
-    let offered = model::offered(&variant);
+    let offered = match args.pictures {
+        true => model::pictures(),
+        false => model::offered(&variant),
+    };
+    let model = match (args.no_model, args.model) {
+        (true, _) => None,
+        (false, Some(file)) => Some(Model::File(file)),
+        (false, None) => Some(Model::Fetch(offered)),
+    };
+    // what is fetched, and about how much, before any of it is
+    if let Some(Model::Fetch(offered)) = &model {
+        let _ = writeln!(out, "{}", model::fetched_line(offered));
+    }
     let asked = Asked {
         variant,
         payload,
@@ -236,11 +256,7 @@ fn run(args: Args) -> Result<()> {
         },
         uninstaller: std::env::current_exe().ok(),
         fallback: Payload::of(install::PROCESSOR),
-        model: match (args.no_model, args.model) {
-            (true, _) => None,
-            (false, Some(file)) => Some(Model::File(file)),
-            (false, None) => Some(Model::Fetch(offered)),
-        },
+        model,
         processor_model: Some(Model::Fetch(model::nomic())),
         settings: system::settings(&env),
         stop: Default::default(),
@@ -273,7 +289,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some("--help" | "-h") if args.len() == 1 => {
-            let _ = writeln!(std::io::stdout(), "{USAGE}");
+            let _ = writeln!(std::io::stdout(), "{USAGE}\n\n{}", model::help());
             return ExitCode::SUCCESS;
         }
         _ => {}

@@ -38,6 +38,9 @@ pub struct Setup {
     /// the one for a variant that computes on a graphics card.
     pub model: Offered,
     pub card_model: Offered,
+    /// The model that embeds pictures as well as texts, which is
+    /// fetched in the place of either where a person chooses it.
+    pub picture_model: Offered,
     /// The settings of the window.
     pub settings: Option<PathBuf>,
     /// This executable, which is kept as the uninstaller.
@@ -77,8 +80,12 @@ impl Step {
 /// The model of an installation, as it is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chosen {
-    /// The one that is offered is fetched.
+    /// The model of texts that is offered with the variant is
+    /// fetched.
     Fetch,
+    /// The model that embeds pictures as well as texts is fetched,
+    /// with its projector.
+    Pictures,
     /// A file that is on the disk.
     File,
     /// None: the window asks for one.
@@ -291,12 +298,24 @@ impl Wizard {
             })
     }
 
-    /// The model that is offered with the variant that is chosen.
+    /// The model of texts that is offered with the variant that is
+    /// chosen.
     pub fn offered_model(&self) -> &Offered {
         if model::for_card(&self.variant) {
             &self.setup.card_model
         } else {
             &self.setup.model
+        }
+    }
+
+    /// The model that is fetched as the steps have it: the one of
+    /// texts of the variant, the one that embeds pictures where that
+    /// was chosen, and none where a file or nothing was.
+    pub fn fetched_model(&self) -> Option<&Offered> {
+        match self.model {
+            Chosen::Fetch => Some(self.offered_model()),
+            Chosen::Pictures => Some(&self.setup.picture_model),
+            Chosen::File | Chosen::Nothing => None,
         }
     }
 
@@ -312,7 +331,7 @@ impl Wizard {
             Step::Options => {
                 !self.dir.trim().is_empty()
                     && match self.model {
-                        Chosen::Fetch => self.agreed.model,
+                        Chosen::Fetch | Chosen::Pictures => self.agreed.model,
                         Chosen::File => !self.model_file.trim().is_empty(),
                         Chosen::Nothing => true,
                     }
@@ -343,10 +362,10 @@ impl Wizard {
             wanted: self.wanted,
             uninstaller: self.setup.uninstaller.clone(),
             fallback: self.payload(PROCESSOR).cloned(),
-            model: match self.model {
-                Chosen::Fetch => Some(Model::Fetch(self.offered_model().clone())),
-                Chosen::File => Some(Model::File(PathBuf::from(self.model_file.trim()))),
-                Chosen::Nothing => None,
+            model: match (self.fetched_model(), self.model) {
+                (Some(offered), _) => Some(Model::Fetch(offered.clone())),
+                (None, Chosen::File) => Some(Model::File(PathBuf::from(self.model_file.trim()))),
+                (None, _) => None,
             },
             processor_model: matches!(self.model, Chosen::Fetch)
                 .then(|| Model::Fetch(self.setup.model.clone())),
@@ -519,7 +538,17 @@ impl Wizard {
             Message::Path(on) => self.wanted.path = on,
             Message::Shortcut(on) => self.wanted.shortcut = on,
             Message::Replace(on) => self.wanted.replace = on,
-            Message::Model(chosen) => self.model = chosen,
+            Message::Model(chosen) => {
+                // the licence that was agreed to is that of the
+                // model that was to be fetched: the one that embeds
+                // pictures has another
+                if chosen != self.model
+                    && (chosen == Chosen::Pictures || self.model == Chosen::Pictures)
+                {
+                    self.agreed.model = false;
+                }
+                self.model = chosen;
+            }
             Message::ModelFile(text) => self.model_file = text,
             Message::PickModel => {
                 let picked = rfd::FileDialog::new()

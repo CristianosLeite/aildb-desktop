@@ -215,8 +215,16 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     Ok(done)
 }
 
+/// What an installation says when it begins to fetch the model, and
+/// then its projector, where the model has one.
+pub const FETCHING: [&str; 2] = ["Fetching the model", "Fetching the projector of the model"];
+
 /// The model fetched, if it is to be, and named in the settings of
-/// the window with its prefixes.
+/// the window with its prefixes and, where it has one, its
+/// projector. A model of two files is named only once both are
+/// there: one whose second file is not fetched is as one that was
+/// not fetched, and the first stays in the manifest, so that the next
+/// installation does not fetch it again and a removal takes it away.
 fn the_model(
     asked: &Asked,
     model: &Model,
@@ -225,74 +233,35 @@ fn the_model(
 ) -> Result<()> {
     let (file, named) = match model {
         Model::Fetch(offered) => {
-            let remote = &offered.remote;
-            said(Said::Part("Fetching the model"));
-            let to = done.places.models.join(&offered.file);
-            let part = fetch::part(&to);
+            said(Said::Part(FETCHING[0]));
             done.manifest.directory(&done.places.models)?;
-            // the directory of the models is where the system said
-            // it is when the installation began, in the directory of
-            // the files or beside the settings: if its name leads
-            // elsewhere by now, or the name of the model or of its
-            // part is a link, what is there is someone else's, and
-            // nothing is fetched over it
-            let models = &done.places.models;
-            let leads_elsewhere = system::resolved(models)? != *models
-                || [&to, &part]
-                    .iter()
-                    .any(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()));
-            if leads_elsewhere {
-                return Err(Error::invalid(format!(
-                    "{} is not where the models of this installation are any more, since a name on the way to it leads elsewhere: it was left as it is",
-                    to.display()
-                )));
+            // every file is looked at before one is fetched, so that
+            // nothing is fetched for a model whose other file cannot
+            // be written
+            let mut files = Vec::new();
+            for (name, remote) in offered.files() {
+                let to = done.places.models.join(name);
+                let ours = ours(done, &to, remote)?;
+                files.push((to, remote, ours));
             }
-            let there = |path: &Path| fs::symlink_metadata(path).is_ok();
-            let ours = |path: &Path| {
-                done.manifest
-                    .entries
-                    .contains(&Entry::Kept(path.to_path_buf()))
-            };
-            if there(&to) && !ours(&to) {
-                // a file of someone else: it is used if it is the
-                // model, and it is never written, nor listed, so
-                // that no removal takes it away
-                let same = to.is_file() && aildb::embed::file_sha256(&to)? == remote.sha256;
-                if !same {
-                    return Err(Error::invalid(format!(
-                        "{} is there already and is not the model that is fetched: it was left as it is",
-                        to.display()
-                    )));
+            for (at, (to, remote, ours)) in files.iter().enumerate() {
+                if at > 0 {
+                    said(Said::Part(FETCHING[1]));
                 }
-            } else {
-                if there(&part) && !ours(&part) {
-                    return Err(Error::invalid(format!(
-                        "{} is there already and is no file of an installation of aildb: it was left as it is",
-                        part.display()
-                    )));
+                if *ours {
+                    fetched(asked, done, said, to, remote)?;
                 }
-                // the part is listed before it is written, and the
-                // model only once it is whole: a fetch that fails
-                // lists no file that someone may put there later
-                done.manifest.kept(&part)?;
-                let whole = fetch::fetch(remote, &to, &asked.stop, &mut |done, of| {
-                    said(Said::Fetched { done, of })
-                })?;
-                if !whole {
-                    return Err(Error::Usage("its fetch was stopped".to_string()));
-                }
-                done.manifest
-                    .entries
-                    .retain(|e| *e != Entry::Kept(part.clone()));
-                done.manifest.kept(&to)?;
             }
             let named = Named {
                 document_prefix: offered.document_prefix.clone(),
                 query_prefix: offered.query_prefix.clone(),
                 name: offered.name.clone(),
-                card: Some(offered.card),
+                // a model with a projector was chosen for what it
+                // embeds, with whatever variant
+                card: offered.projector.is_none().then_some(offered.card),
+                projector: files.get(1).map(|(to, ..)| to.clone()),
             };
-            (to, named)
+            (files.swap_remove(0).0, named)
         }
         Model::File(file) => {
             // the prefixes are those of the model that the file
@@ -304,6 +273,7 @@ fn the_model(
                 query_prefix: query_prefix.to_string(),
                 name: identity.name,
                 card: None,
+                projector: None,
             };
             (file.clone(), named)
         }
@@ -314,12 +284,88 @@ fn the_model(
     }
 }
 
+/// Whether the file `to` of a model is this installation's to fetch.
+/// It is not where a file of someone else is there under its name
+/// and is the file that would be fetched: that one is used, and it
+/// is never written, nor listed, so that no removal takes it away.
+/// Any other file of someone else under the name, or under the one
+/// of its part, is an error, and so is a name that leads elsewhere.
+fn ours(done: &Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
+    let part = fetch::part(to);
+    // the directory of the models is where the system said it is
+    // when the installation began, in the directory of the files or
+    // beside the settings: if its name leads elsewhere by now, or
+    // the name of the model or of its part is a link, what is there
+    // is someone else's, and nothing is fetched over it
+    let models = &done.places.models;
+    let leads_elsewhere = system::resolved(models)? != *models
+        || [to, &part]
+            .iter()
+            .any(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()));
+    if leads_elsewhere {
+        return Err(Error::invalid(format!(
+            "{} is not where the models of this installation are any more, since a name on the way to it leads elsewhere: it was left as it is",
+            to.display()
+        )));
+    }
+    let there = |path: &Path| fs::symlink_metadata(path).is_ok();
+    let listed = |path: &Path| {
+        done.manifest
+            .entries
+            .contains(&Entry::Kept(path.to_path_buf()))
+    };
+    if there(to) && !listed(to) {
+        let same = to.is_file() && aildb::embed::file_sha256(to)? == remote.sha256;
+        if !same {
+            return Err(Error::invalid(format!(
+                "{} is there already and is not the model that is fetched: it was left as it is",
+                to.display()
+            )));
+        }
+        return Ok(false);
+    }
+    if there(&part) && !listed(&part) {
+        return Err(Error::invalid(format!(
+            "{} is there already and is no file of an installation of aildb: it was left as it is",
+            part.display()
+        )));
+    }
+    Ok(true)
+}
+
+/// A file of the model fetched to `to` and listed in the manifest.
+fn fetched(
+    asked: &Asked,
+    done: &mut Done,
+    said: &mut dyn FnMut(Said),
+    to: &Path,
+    remote: &fetch::Remote,
+) -> Result<()> {
+    let part = fetch::part(to);
+    // the part is listed before it is written, and the file only
+    // once it is whole: a fetch that fails lists no file that
+    // someone may put there later
+    done.manifest.kept(&part)?;
+    let whole = fetch::fetch(remote, to, &asked.stop, &mut |done, of| {
+        said(Said::Fetched { done, of })
+    })?;
+    if !whole {
+        return Err(Error::Usage("its fetch was stopped".to_string()));
+    }
+    done.manifest
+        .entries
+        .retain(|e| *e != Entry::Kept(part.clone()));
+    done.manifest.kept(to)
+}
+
 /// What the window is told of a model beside its file.
 struct Named {
     document_prefix: String,
     query_prefix: String,
     name: String,
     card: Option<bool>,
+    /// The projector that was fetched with it.
+    projector: Option<PathBuf>,
 }
 
 /// The member `model` of the settings of the window, `gui.json`, as
@@ -328,12 +374,16 @@ struct Named {
 /// installs without a window has nothing of one in it:
 /// `tests/model.rs` has the window read it.
 fn name_the_model(at: &Path, file: &Path, named: &Named) -> Result<()> {
-    let file = file.to_str().ok_or_else(|| {
-        Error::invalid(format!(
-            "the path {} is not UTF-8 and cannot be kept in the settings",
-            file.display()
-        ))
-    })?;
+    let text = |file: &Path| {
+        file.to_str().map(str::to_string).ok_or_else(|| {
+            Error::invalid(format!(
+                "the path {} is not UTF-8 and cannot be kept in the settings",
+                file.display()
+            ))
+        })
+    };
+    let file = text(file)?;
+    let projector = named.projector.as_deref().map(text).transpose()?;
     let mut all = fs::read(at)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
@@ -344,13 +394,16 @@ fn name_the_model(at: &Path, file: &Path, named: &Named) -> Result<()> {
         "document_prefix": named.document_prefix,
         "query_prefix": named.query_prefix,
     });
-    // the name a person reads, and whether the model was chosen for
-    // a graphics card, where they are known
+    // the name a person reads, whether the model was chosen for a
+    // graphics card, and its projector, where they are known
     if !named.name.is_empty() {
         all["model"]["name"] = json!(named.name);
     }
     if let Some(card) = named.card {
         all["model"]["card"] = json!(card);
+    }
+    if let Some(projector) = projector {
+        all["model"]["projector"] = json!(projector);
     }
     let wrote = |e| Error::io(format!("cannot write {}", at.display()), e);
     if let Some(dir) = at.parent() {

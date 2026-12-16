@@ -18,7 +18,7 @@ use aildb_installer::install::Said;
 use aildb_installer::model::{self, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
-use aildb_installer::wizard::{Message, Setup, Step, Wizard};
+use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
 use common::{CARD, CLIENT, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
@@ -101,6 +101,21 @@ fn setup(top: &Path) -> Setup {
                 bytes: 639_150_592,
             },
             ..model::qwen3()
+        },
+        // the sizes are those of the files that are offered
+        picture_model: Offered {
+            remote: Remote {
+                url: "http://127.0.0.1:1/picture-model".to_string(),
+                ..model::picture_remote()
+            },
+            projector: Some((
+                model::PICTURE_PROJECTOR.to_string(),
+                Remote {
+                    url: "http://127.0.0.1:1/projector".to_string(),
+                    ..model::picture_projector_remote()
+                },
+            )),
+            ..model::pictures()
         },
         uninstaller: None,
         dir: None,
@@ -199,9 +214,30 @@ fn the_steps_clicked_through() {
         ui.typewrite("/models/m.gguf");
     });
     assert_eq!(w.model_file, "/models/m.gguf");
-    act(&mut w, |ui| {
-        ui.click("Fetch Qwen3-Embedding-0.6B").unwrap();
+    // the model that embeds pictures is a choice beside the one of
+    // texts, and what is fetched for each is said before either is
+    let sent = act(&mut w, |ui| {
+        ui.find(
+            "Texts and pictures: Qwen3-VL-Embedding-2B, a download of about 1.9 GB, in two \
+             files. It embeds pictures of PNG and JPEG as well as texts, and is larger and \
+             slower than the model of texts.",
+        )
+        .unwrap();
+        ui.find("Texts: Qwen3-Embedding-0.6B, a download of about 0.6 GB.")
+            .unwrap();
+        ui.click("Texts and pictures").unwrap();
     });
+    assert!(matches!(sent[..], [Message::Model(Chosen::Pictures)]));
+    shot(&w, "installer-options-pictures");
+    act(&mut w, |ui| {
+        ui.click("I agree to the licence of the model").unwrap();
+    });
+    assert!(w.agreed.model && w.can_next());
+    // the agreement was to the licence of that model
+    act(&mut w, |ui| {
+        ui.click("Texts").unwrap();
+    });
+    assert!(w.model == Chosen::Fetch && !w.agreed.model && !w.can_next());
     act(&mut w, |ui| {
         ui.click("I agree to the licence of the model").unwrap();
     });
@@ -221,10 +257,22 @@ fn the_steps_clicked_through() {
         ui.click("Skip the model").unwrap();
     });
     assert!(matches!(sent[..], [Message::Stop]));
+    // the projector of a model is skipped as the model is
+    drop(w.update(Message::Said(Said::Part(
+        "Fetching the projector of the model",
+    ))));
+    drop(w.update(Message::Said(Said::Fetched {
+        done: 1_000_000,
+        of: 819_395_200,
+    })));
+    let sent = act(&mut w, |ui| {
+        ui.click("Skip the model").unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Stop]));
 
     // the end, as the thread of the window brings it: here the
     // model was not asked for, so that no server is
-    drop(w.update(Message::Model(aildb_installer::wizard::Chosen::Nothing)));
+    drop(w.update(Message::Model(Chosen::Nothing)));
     let done = w.perform(&mut |_| {});
     drop(w.update(Message::Installed(done.map(Box::new))));
     assert_eq!(w.step, Step::Done, "{:?}", w.error);

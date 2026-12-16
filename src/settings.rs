@@ -52,8 +52,9 @@ impl Tab {
 /// The model that the index of a directory is given when it has none
 /// yet: its file and the prefixes it asks for. The installer of
 /// aildb writes it for the model it fetched, with the name of the
-/// model and what it chose it for; the window writes the one of the
-/// directory that was indexed last, which has neither.
+/// model and what it chose it for, and with its projector for the
+/// model that embeds pictures; the window writes the one of the
+/// directory that was indexed last, which has no name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Model {
     pub file: PathBuf,

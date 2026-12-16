@@ -11,6 +11,18 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   to the fetch of Qwen3-Embedding from its address and a first
   index with it: `tests/` fetch from a server of their own.
 
+- [ ] The model that embeds pictures fetched by the installer from
+  its address, 1107410656 and 819395200 bytes, and a first index of
+  a directory with pictures in the window it installed: `tests/`
+  fetch from servers of their own ([install.md](install.md)).
+- [ ] Whether the model that embeds pictures is refused, or a person
+  warned, with the variant of the processor or a card of little
+  memory, and whether the room on the disk is looked at before
+  1.9 GB are fetched: neither is decided.
+- [ ] The prefixes of the model that embeds pictures: it is
+  installed with none, as aildb measured it, and no other was
+  compared.
+
 - [ ] The variant of Vulkan on a card of less than 4 GiB, as the
   GeForce MX110 of the report of 2026-12-15, with what
   `aildb devices` and the run of a model print kept: the limit of

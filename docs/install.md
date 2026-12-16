@@ -30,9 +30,10 @@ gives no message.
    the place of the fetch.
 4. **Options.** The directory of the files, whether the commands
    are found by their names, whether a shortcut is made, and the
-   model: the one that is fetched, which is the one for the variant
-   that was chosen, with its licence to agree to, a file on the
-   disk, or none. A program that has the name of a
+   model: the one of texts that is fetched for the variant that was
+   chosen, the one that embeds pictures as well as texts, each with
+   about what is fetched for it and with its licence to agree to, a
+   file on the disk, or none. A program that has the name of a
    command already is said there, with the choice to give it
    another name.
 5. **Install.** The part that is running, and for a fetch a bar and
@@ -70,9 +71,14 @@ server, while one that the installation needs is missing.
 | The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
 | The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
 | The model Qwen3-Embedding-0.6B | Apache License 2.0 | when it is fetched |
+| The model Qwen3-VL-Embedding-2B and its projector, as the files of GGUF that gorse-io publishes | Apache License 2.0 | when it is fetched |
 
 The first three are one agreement, the second step of the window;
-the other two are asked where the variant and the model are chosen.
+the others are asked where the variant and the model are chosen.
+The agreement to the licence of a model is to that of the model
+that is chosen then: it is asked again when the model that embeds
+pictures is chosen in the place of the one of texts, or the other
+way.
 `--silent` installs only with `--accept-licences`, which agrees to
 all of them, and `--licences` prints every text.
 
@@ -226,7 +232,9 @@ file is named by `--payload FILE --variant cuda`.
 
 aildb computes embeddings with a model file of GGUF, and the window
 asks for one before it indexes. The installer fetches one of two,
-by the variant that is installed, into the directory `models` of the
+by the variant that is installed, or the one that embeds pictures
+where a person chose it ([a model of pictures](#a-model-of-pictures)),
+into the directory `models` of the
 installation, from the repository of its authors at a revision, and
 takes the file only if its SHA-256 is the one below:
 
@@ -298,6 +306,92 @@ settings as they are.
 An installation is whole without the model. If it cannot be
 fetched, the installer says so in a line and what it did stays; the
 window then asks for a model as it did.
+
+### A model of pictures
+
+Since 2026-12-16 a person may take, in the place of the model of
+texts of the variant, one that embeds pictures as well as texts:
+Qwen3-VL-Embedding-2B, which is two files, the model and its
+projector (`docs/embedding.md` of aildb). Nothing fetches it but
+that choice: the model that is chosen when the step opens, and the
+one of `--silent`, is the one of texts of the variant, as before.
+Whoever takes it fetches that pair and no model of texts, since it
+embeds texts too. The engine reads pictures of PNG and of JPEG and
+no video, and the step says so.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `Qwen3-VL-Embedding-2B-Q4_K_M.gguf`, the model, 4 bits | 1107410656 | `feec6d40b22cacd3860863fb2e2fa2c3d20e4842dd6a65f290a3d501ab44ed1e` |
+| `mmproj-Qwen3-VL-Embedding-2B-F16.gguf`, the projector, 16 bits | 819395200 | `d35b24beca8f743ed2ebd56fb357881b90457d2509fea5521cd71a28378f790a` |
+
+Both are fetched from
+`https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF` at the
+revision `608fc16365b286124e1f908e2603a981a3759994`. The authors of
+the model, Alibaba Cloud, publish no file of GGUF of it: these are a
+conversion that gorse-io publishes, under the Apache License 2.0 as
+the model is, and the licence that is shown and agreed to names
+both. The two sums were computed with `sha256sum` on 2026-12-16 from
+copies of the files on the disk of the machine of the tests, and on
+that day `curl -sI` of the address of the model at that revision
+answered with `x-linked-size: 1107410656` and that sum as
+`x-linked-etag`, and `x-repo-commit` the revision. No file was
+fetched from that address by the installer: the tests fetch from
+servers of their own.
+
+What is fetched is said before it is. The step of the options has a
+line for each model it can fetch, whichever is chosen:
+
+```
+Texts: nomic-embed-text v1.5, a download of about 84 MB.
+Texts and pictures: Qwen3-VL-Embedding-2B, a download of about 1.9 GB, in two files. It embeds pictures of PNG and JPEG as well as texts, and is larger and slower than the model of texts.
+```
+
+and with a variant for a card the first is `Texts:
+Qwen3-Embedding-0.6B, a download of about 0.6 GB.` The figures are
+computed from the bytes of the files that are fetched
+(`model::about`): megabytes without a fraction below a hundred of
+them and gigabytes with one decimal from there on, of powers of
+ten, and the sum of the two files for the pair. That the pair is
+slower is said without a figure: none was measured beside the
+models of texts. The note under the choice names the two files
+with their sizes, the repository and who made the conversion.
+`--help` says the three models with those sizes, and `--silent`
+prints `the model <name> is fetched: <size>` before it fetches one.
+
+The two files are fetched one after the other, each as the one file
+of a model of texts is: as `<name>.part` until it is whole and its
+SHA-256 is the one above, after what a fetch before left, and not
+at all where the file is there with that sum. Before either is
+fetched both names are looked at, so that a file of someone else
+under the name of the projector has nothing fetched for the model
+either. The model is named in `gui.json` only once both are there,
+with the projector as `projector`, with no prefix and without
+`card`, since it was chosen for neither a card nor the processor:
+the Index view of the window then begins, for a directory that has
+no index, with both inputs filled (`docs/desktop.md`). It is given
+no prefix because `docs/evaluation.md` and `docs/index.md` of aildb
+measured it with none; whether the instruction of Qwen3-Embedding,
+or the one its authors give, finds more with it was not measured,
+and waits for review.
+
+A projector that cannot be fetched, whose sum is another, or whose
+fetch is passed over is a model that was not installed: the line
+says so with the reason, `gui.json` is not written, and the window
+asks for a model. The file of the model that was fetched before it
+stays in the directory of the models and in the manifest, as the
+part of a fetch that was stopped does: the next installation finds
+it by its sum and fetches the projector alone, and a removal takes
+away what is there. It is not removed at once, since it is more
+than a gigabyte that a second try would fetch again.
+
+Where a variant for a card does not compute on one here, the pair
+stays the model: it was chosen for what it embeds and not for the
+card. Whether it should be refused, or a person warned, with the
+variant of the processor or with a card of little memory is not
+decided: nothing refuses it, and `docs/embedding.md` of aildb has
+what a picture cost on a processor. The limit of 4 GiB
+by which a variant for a card is taken is as it was. Nothing checks
+the room on the disk before a fetch, of this model or of another.
 
 A file that has the name of the model in that directory already,
 and that no installation fetched, is someone else's. If it is the
@@ -540,7 +634,7 @@ that is gone is not given to a new index.
 ```
 aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                 [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                [--no-model | --model FILE] [--mcp DIRECTORY]
+                [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
@@ -566,6 +660,15 @@ the system. `--no-path` makes no links and changes no profile, and
 directory that is named, or the one the executable is in when a
 manifest is beside it, or the one of the system.
 
+`--picture-model` fetches the model that embeds pictures as well as
+texts, with its projector, in the place of the model of texts of
+the variant ([a model of pictures](#a-model-of-pictures)); it is
+named with neither `--no-model` nor `--model`. `--help` says, under
+the lines above, each model that is fetched, with what and about
+how much it is.
+
+Before it fetches a model it prints `the model <name> is fetched:`
+and about how much that is, as `about 1.9 GB, in two files`.
 It prints one line when it is done, and what a person should know
 as lines `aildb-installer: ...` on the standard error. The statuses
 are those of aildb: 2 for arguments that are not those of the
@@ -668,7 +771,13 @@ of the test, whole, after a connection that was cut, after a fetch
 that was stopped, and a file with another SHA-256; `model.rs`
 installs with a model that is fetched, kept by an installation over
 it, not there, and on the disk, reads what a GGUF file says it is,
-and has the model that each variant is offered; `licences.rs` shows that every crate
+and has the model that each variant is offered, what is said of the
+size of each from its bytes, and the model of two files on two
+servers of the test: both fetched, kept by an installation over
+them, named in `gui.json` with the projector and taken away, not
+fetched before the licence is agreed to, and a projector with
+another SHA-256, one whose fetch is stopped and one whose name
+someone else has; `licences.rs` shows that every crate
 of the executables is named and is in `Cargo.lock`, that llama.cpp
 is among the texts, that nothing is written before each agreement
 an installation needs, and that the command refuses without
@@ -683,8 +792,9 @@ compiled without the window. `wizard.rs` gives the state of the
 window the messages that clicks send and does the work of each as
 its thread does: the steps of an installation, with each button
 that waits, an installation that fails, the removal, the variant of
-CUDA fetched once its licence is agreed to, and the settings read
-by the code of aildb-desktop. `window.rs` draws every step without
+CUDA fetched once its licence is agreed to, the model of pictures
+chosen in the place of the one of texts, with its licence asked
+again, and the settings read by the code of aildb-desktop. `window.rs` draws every step without
 a display at 900x720 with the simulator of iced and clicks through
 them; `make shots` writes each as a PNG file.
 
@@ -838,3 +948,18 @@ alone, against a server of the test. The installer was built
 without the text of the agreement of NVIDIA and says where it is
 read. In those runs the window of the installer was not opened, and
 neither was the window it installed.
+
+On 2026-12-16, on Linux x86-64, `make test` passed at the commit
+that has this paragraph, and `make shots` wrote the fifteen pictures
+of the steps of the installer. Of them the step of the options was
+looked at, with the model of texts and with the one of pictures
+chosen and the card of a program that has the name of a command
+over the model: the four choices are in one row, the line of each
+model that is fetched says about how much it is, and the agreement
+to the licence is in the window of 900 by 720 without a scroll,
+with the note of the model cut under it. The two files of the model
+of pictures were not fetched from their address, by the installer
+or by hand: the tests fetch from servers of their own, and what was
+asked of the address is its headers. The window was not opened on a
+display, and no index was made with the pair by a window that an
+installer installed.

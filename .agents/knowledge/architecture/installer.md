@@ -1,6 +1,6 @@
 ---
 title: The installer
-last-verified: 2026-12-15
+last-verified: 2026-12-16
 sources: docs/install.md, installer/, tools/dist.sh, Containerfile, .github/workflows/release.yml
 status: current
 ---
@@ -135,6 +135,58 @@ follows was chosen on 2026-12-13 and waits for review.
   it is the one for a card, which the window says. Rejected: one
   model for every machine, and asking the engine for the metadata,
   which loads the model. Waits for review.
+- **A model of pictures is a choice, in the place of the model of
+  texts** (2026-12-16). The engine embeds pictures with a model of
+  two files, and the installer fetched none, so a person who wanted
+  the pictures of a directory found had to find the pair. The step
+  of the options offers Qwen3-VL-Embedding-2B of 4 bits with its
+  projector of 16 beside the model of texts of the variant, and
+  `--picture-model` does without a window. It is an alternative and
+  not an addition, since the pair embeds texts too and two models
+  would be two downloads for one index. Nothing takes it but that
+  choice: it is 1.9 GB where the models of texts are 84 MB and
+  0.6 GB, and a picture costs seconds and gigabytes of memory on a
+  processor (`docs/embedding.md` of aildb). The files are a
+  conversion to GGUF that gorse-io publishes, since Alibaba Cloud
+  publishes none, pinned by a revision, their sizes and their
+  SHA-256 as the others are; the licence names the model, its
+  authors and that repository. It is given no prefix, which is how
+  `docs/evaluation.md` and `docs/index.md` of aildb measured it. It
+  is no model for a card (`Offered::card` is false), so the model of
+  the processor does not take its place where a variant does not
+  compute on a card. Whether it is refused or warned about with the
+  variant of the processor or a card of little memory is not
+  decided, and nothing refuses it. Waits for review.
+- **What is fetched is said before it is** (2026-12-16). The step
+  named the model that is chosen with its bytes, and nothing of the
+  other. It has a line for each model it can fetch, whichever is
+  chosen, with about what is fetched: megabytes without a fraction
+  below a hundred, gigabytes with one decimal from there on, of
+  powers of ten, computed from the bytes of the files
+  (`model::about`, `Offered::size`), and the sum for the pair, said
+  to be in two files. `--help` and the line that `--silent` prints
+  before a fetch say the same. The window says pictures of PNG and
+  JPEG, which is what the engine reads, and that the pair is larger
+  and slower, with no figure of the speed, since none was measured
+  beside the models of texts. The agreement to the licence stands
+  over the note of the model that is chosen: with the card of a
+  program that has the name of a command over it, the note pushed
+  the agreement out of a window of 900 by 720. Rejected: the size
+  on the button of each choice, which made a row wider than the
+  window.
+- **A model of two files is installed when both are there**
+  (2026-12-16). Each file is fetched as the one file of a model of
+  texts is, with its part, its sum and its entry of the manifest,
+  the model first; both names are looked at before either is
+  fetched. `gui.json` is written once both are there, with
+  `projector`. A projector that is not fetched is what a model that
+  is not fetched was already: a note, no `gui.json`, an
+  installation that is whole. The file of the model stays, listed
+  as kept, so the next installation fetches the projector alone and
+  a removal takes it away. Rejected: to take the model away when
+  the projector fails, which fetches 1.1 GB again at the next try;
+  and to name the model in `gui.json` without its projector, which
+  gives the window a model of images that leaves every picture out.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

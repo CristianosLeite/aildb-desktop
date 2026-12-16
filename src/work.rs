@@ -1120,8 +1120,14 @@ pub enum Origin {
     Index,
     /// The directory has no index: they are those the installer
     /// wrote, for the model by this name, which it chose for a
-    /// graphics card, for the processor alone, or which it was given.
-    Installed { name: String, card: Option<bool> },
+    /// graphics card, for the processor alone, or which it was given;
+    /// or which it fetched with a projector, because the model that
+    /// embeds pictures was chosen.
+    Installed {
+        name: String,
+        card: Option<bool>,
+        pictures: bool,
+    },
     /// The directory has no index: they are those of the directory
     /// that was indexed last.
     Last,
@@ -1135,12 +1141,21 @@ impl Origin {
     pub fn line(&self) -> Option<String> {
         match self {
             Origin::Index => None,
-            Origin::Installed { name, card } => {
+            Origin::Installed {
+                name,
+                card,
+                pictures,
+            } => {
                 let name = match name.is_empty() {
                     true => "the model".to_string(),
                     false => name.clone(),
                 };
                 Some(match card {
+                    _ if *pictures => format!(
+                        "This directory has no index yet. The model is {name}, which the installer \
+                         fetched with its projector because the model that embeds pictures as \
+                         well as texts was chosen."
+                    ),
                     Some(true) => format!(
                         "This directory has no index yet. The model is {name}, which the installer \
                          fetched because this installation computes on a graphics card."
@@ -1174,7 +1189,8 @@ impl Indexing {
     /// its index has, or what a new index gets, which is the model
     /// that the installer wrote into the settings if its file is
     /// there, and otherwise the one of the directory that was indexed
-    /// last, if its file is.
+    /// last, if its file is. Either comes with its projector, where
+    /// it has one whose file is there.
     pub fn of(dir: &Path, installed: Option<&Model>, last: Option<&Model>) -> (Indexing, Origin) {
         let path = index::index_path(dir);
         let config = Index::open(&path)
@@ -1207,6 +1223,7 @@ impl Indexing {
                 Origin::Installed {
                     name: m.name.clone(),
                     card: m.card,
+                    pictures: !m.projector.is_empty(),
                 },
             ),
             (None, Some(m)) => (Some(m), Origin::Last),

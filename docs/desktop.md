@@ -70,7 +70,9 @@ run. It is written by a file beside it that takes its name.
 
 `model` in it is a file of GGUF (`file`) with its `document_prefix`
 and its `query_prefix`, and where the installer wrote them its `name`
-and whether it was chosen for a graphics card (`card`). The window
+and whether it was chosen for a graphics card (`card`), or, for the
+model that embeds pictures, the file of its projector (`projector`)
+and no `card`. The window
 has no input for it: the installer of aildb writes it for the model
 it fetched (`docs/install.md`). `last` is the same three of the
 directory that the window indexed last, as its index has them once
@@ -100,8 +102,14 @@ nothing. The text of the input is the name as it is written, with a
 space at its beginning or its end, as an index has it or a dialog
 gave it, whether or not the file is there; blanks alone are no
 projector. A directory that has no index is offered the projector of
-the directory that was indexed last with its model, while that file
-is there: `gui.json` keeps it as `projector` of `last`. The input is
+the model its inputs begin with, while that file is there: the one
+the installer fetched with the model that embeds pictures, which
+`gui.json` keeps as `projector` of `model`, and otherwise the one of
+the directory that was indexed last, as `projector` of `last`. The
+line above the inputs then says that the installer fetched the model
+with its projector because the model that embeds pictures as well as
+texts was chosen. A projector that is gone is not offered, and the
+model still is. The input is
 not emptied when another model is named, which waits for review. That the model of the installer comes before the one used
 last waits for review.
 
