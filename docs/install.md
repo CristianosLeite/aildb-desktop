@@ -425,7 +425,12 @@ slower is said without a figure: none was measured beside the
 models of texts. The note under the agreement names the two files
 with their sizes, the repository and who made the conversion.
 `--help` says the three models with those sizes, and `--silent`
-prints `the model <name> is fetched: <size>` before it fetches one.
+prints `the model <name> is fetched: <size>` before it fetches one,
+of the model that the installation fetches
+([without a window](#without-a-window)). The step of the
+installation in the window says the same under the part that runs,
+as `Download: <name>, <size>.`, while the bytes of a fetch are
+shown.
 
 The two files are fetched one after the other, each as the one file
 of a model of texts is: as `<name>.part` until it is whole and its
@@ -737,7 +742,15 @@ the lines above, each model that is fetched, with what and about
 how much it is.
 
 Before it fetches a model it prints `the model <name> is fetched:`
-and about how much that is, as `about 1.9 GB, in two files`.
+and about how much that is, as `about 1.9 GB, in two files`. Since
+2026-12-16 the line is of the model that is fetched, and is printed
+once the variant that was installed said its devices, right before
+the fetch: with a variant for a card that lists none here it names
+nomic-embed-text and its 84 MB, and with `--picture-model` the pair
+whatever the variant lists. It was printed before the installation
+began, of the model that was asked for.
+`installer/tests/command.rs` has both with a payload whose `aildb`
+lists the processor alone.
 It prints one line when it is done, and what a person should know
 as lines `aildb-installer: ...` on the standard error. The statuses
 are those of aildb: 2 for arguments that are not those of the

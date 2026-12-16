@@ -194,6 +194,79 @@ fn installed_and_uninstalled_without_a_window() {
     );
 }
 
+/// What the command line says is fetched is the model that the
+/// installation fetches: the one of the processor where the variant
+/// that was named lists no card here, and the model of pictures
+/// with `--picture-model` whatever the variant lists. A file of
+/// someone else under the name of each model keeps the test from
+/// the network: nothing is fetched over it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_model_that_is_said_to_be_fetched_is_the_one_that_is() {
+    use aildb_installer::model;
+    for (option, file, line) in [
+        (
+            None,
+            model::FILE,
+            "the model nomic-embed-text v1.5 is fetched: about 84 MB\n",
+        ),
+        (
+            Some("--picture-model"),
+            model::PICTURE_FILE,
+            "the model Qwen3-VL-Embedding-2B is fetched: about 1.9 GB, in two files\n",
+        ),
+    ] {
+        let top = tempfile::tempdir().unwrap();
+        let home = top.path().join("home");
+        let models = home.join(".local/share/aildb/models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join(file), b"of a person").unwrap();
+        let payload = top.path().join("p.tar.gz");
+        // its aildb starts and lists the processor alone
+        let aildb = common::aildb(&[common::PROCESSOR]);
+        std::fs::write(&payload, common::payload_of(&aildb)).unwrap();
+        let mut args = vec![
+            "--silent",
+            "--accept-licences",
+            "--variant",
+            "vulkan",
+            "--payload",
+            payload.to_str().unwrap(),
+            "--no-path",
+            "--no-shortcut",
+        ];
+        args.extend(option);
+        let (status, out, err) = run(&home, &args);
+        assert_eq!(status, Some(0), "{err}");
+        assert_eq!(
+            out,
+            format!(
+                "{line}aildb {} (vulkan) is installed in {}\n",
+                env!("CARGO_PKG_VERSION"),
+                home.join(".local/share/aildb").display()
+            )
+        );
+        assert!(
+            err.contains("the variant vulkan does not compute on a card here: "),
+            "{err}"
+        );
+        // the model for a card is said to be another only where it
+        // was the one chosen
+        assert_eq!(
+            err.contains(
+                "the model Qwen3-Embedding-0.6B is the one for a card, and nomic-embed-text v1.5 was chosen in its place"
+            ),
+            option.is_none(),
+            "{err}"
+        );
+        assert!(
+            err.contains("is there already and is not the model that is fetched"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(models.join(file)).unwrap(), b"of a person");
+    }
+}
+
 /// A directory and a payload named from the working directory are
 /// kept as they are from every directory: the link leads to the
 /// executable, and the uninstaller that is started elsewhere takes

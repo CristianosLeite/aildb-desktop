@@ -202,8 +202,8 @@ pub fn offered(variant: &str) -> Offered {
 
 /// What the command line says before it fetches a model: which, and
 /// about how much.
-pub fn fetched_line(offered: &Offered) -> String {
-    format!("the model {} is fetched: {}", offered.name, offered.size())
+pub fn fetched_line(name: &str, size: &str) -> String {
+    format!("the model {name} is fetched: {size}")
 }
 
 /// What `--help` says of the models: which is fetched with which

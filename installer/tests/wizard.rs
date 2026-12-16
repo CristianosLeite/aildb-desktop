@@ -138,7 +138,7 @@ fn install(w: &mut Wizard) -> Vec<Said> {
     send(
         w,
         said.iter()
-            .map(|s| Message::Said(*s))
+            .map(|s| Message::Said(s.clone()))
             .chain([Message::Installed(done.map(Box::new))])
             .collect::<Vec<_>>(),
     );
@@ -696,8 +696,31 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         shortcut: false,
         replace: false,
     };
-    let done = aildb_installer::install::install(&env, &a, &mut |_| {}).unwrap();
+    let mut models = Vec::new();
+    let done = aildb_installer::install::install(&env, &a, &mut |s| {
+        if matches!(s, Said::Model { .. }) {
+            models.push(s);
+        }
+    })
+    .unwrap();
     assert_eq!(done.manifest.variant, "vulkan");
+    // the installation says the model it fetches once it knows, and
+    // the step of the installation shows that one
+    assert_eq!(
+        models,
+        [Said::Model {
+            name: "nomic-embed-text v1.5".to_string(),
+            size: w.setup.model.size(),
+        }]
+    );
+    send(&mut w, [Message::Said(models.remove(0))]);
+    assert_eq!(
+        w.fetches,
+        Some(format!(
+            "Download: nomic-embed-text v1.5, {}.",
+            w.setup.model.size()
+        ))
+    );
     assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
     assert!(done.notes[0].starts_with("the variant vulkan does not compute on a card here: "));
     assert_eq!(

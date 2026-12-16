@@ -55,10 +55,15 @@ pub struct Asked {
 }
 
 /// What an installation says while it runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     /// A part of it begins.
     Part(&'static str),
+    /// This model is about to be fetched, and is about so much, as
+    /// `about 84 MB`: the one that is fetched, which is another than
+    /// the one that was asked for where the variant turned out not
+    /// to compute on a card.
+    Model { name: String, size: String },
     /// So many bytes of a file that is fetched are there, of so many,
     /// or of 0 where the server does not say.
     Fetched { done: u64, of: u64 },
@@ -233,6 +238,10 @@ fn the_model(
 ) -> Result<()> {
     let (file, named) = match model {
         Model::Fetch(offered) => {
+            said(Said::Model {
+                name: offered.name.clone(),
+                size: offered.size(),
+            });
             said(Said::Part(FETCHING[0]));
             done.manifest.directory(&done.places.models)?;
             // every file is looked at before one is fetched, so that

@@ -905,6 +905,10 @@ impl Wizard {
 
     fn view_installing(&self) -> El<'_> {
         let mut progress = column![text(self.part).size(14)].spacing(10);
+        // which model it is, once the installation knows
+        if let Some(fetches) = self.fetches.as_ref().filter(|_| self.fetched.is_some()) {
+            progress = progress.push(text(fetches).size(12).style(theme::secondary_text));
+        }
         match self.fetched {
             Some((done, of)) if of > 0 => {
                 progress = progress.push(progress_bar(0.0..=of as f32, done as f32));

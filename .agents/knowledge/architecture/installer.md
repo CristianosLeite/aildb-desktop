@@ -175,6 +175,23 @@ follows was chosen on 2026-12-13 and waits for review.
   the agreement out of a window of 900 by 720. Rejected: the size
   on the button of each choice, which made a row wider than the
   window.
+- **The model that is said to be fetched is the one that is**
+  (2026-12-16). The command line printed its line of what is
+  fetched from the model that was asked for, before the
+  installation began; a variant for a card that lists none here
+  has the model of the processor fetched, so the line said 0.6 GB
+  of one model where 84 MB of another were fetched, and the notes
+  that say so come after the installation. The installation says
+  the model itself (`Said::Model`, its name and `Offered::size`)
+  from the choice it fetches, after the devices were asked and
+  right before the first file; the command line prints its line
+  from that, and the step of the installation in the window shows
+  it under the part that runs while a fetch has bytes to show. The
+  step of the options said both models already, the other as the
+  one that is fetched if the variant does not compute on a card.
+  `Said` is no `Copy` since then. The line is said also where both
+  files are there and nothing is fetched. The wording in the window
+  waits for review.
 - **The model is asked for as what will be indexed** (2026-12-16).
   The step had a row of four badges, `Texts`, `Texts and pictures`,
   `A file on this disk` and `No model`, with the first taken: a

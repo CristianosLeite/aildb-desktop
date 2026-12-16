@@ -550,11 +550,11 @@ fn the_size_of_what_is_fetched() {
     assert_eq!(unknown.size(), "of a size that is not known");
     // the command line says it before it fetches, and in its help
     assert_eq!(
-        model::fetched_line(&pictures),
+        model::fetched_line(&pictures.name, &pictures.size()),
         "the model Qwen3-VL-Embedding-2B is fetched: about 1.9 GB, in two files"
     );
     assert_eq!(
-        model::fetched_line(&model::nomic()),
+        model::fetched_line(&model::nomic().name, &model::nomic().size()),
         "the model nomic-embed-text v1.5 is fetched: about 84 MB"
     );
 }

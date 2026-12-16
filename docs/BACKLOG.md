@@ -245,3 +245,12 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   a file that is fetched as a new one takes its name only while no
   file has it, and both are read for their sums before the settings
   are written (`docs/install.md`).
+- [x] The model that is said to be fetched, said once it is known
+  (2026-12-16): without a window the installer printed which model
+  is fetched and about how much before it installed, and a variant
+  for a card that lists none here then fetched the model of the
+  processor: the line said Qwen3-Embedding-0.6B, about 0.6 GB,
+  where nomic-embed-text v1.5, about 84 MB, was fetched. The
+  installation says the model it fetches right before the fetch,
+  and the command line and the step of the installation in the
+  window show that (`docs/install.md`).

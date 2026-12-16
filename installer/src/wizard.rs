@@ -209,6 +209,10 @@ pub struct Wizard {
     /// fetch is.
     pub part: &'static str,
     pub fetched: Option<(u64, u64)>,
+    /// The model that the installation said it fetches, with about
+    /// how much it is: another than the step of the options chose
+    /// where the variant turned out not to compute on a card.
+    pub fetches: Option<String>,
     pub stop: Arc<AtomicBool>,
     pub done: Option<Done>,
     pub error: Option<String>,
@@ -253,6 +257,7 @@ impl Wizard {
             mcp_dir: String::new(),
             part: "",
             fetched: None,
+            fetches: None,
             stop: Arc::default(),
             done: None,
             error: None,
@@ -685,6 +690,9 @@ impl Wizard {
                 self.fetched = None;
             }
             Message::Said(Said::Fetched { done, of }) => self.fetched = Some((done, of)),
+            Message::Said(Said::Model { name, size }) => {
+                self.fetches = Some(format!("Download: {name}, {size}."));
+            }
             Message::Stop => self.stop.store(true, Ordering::Relaxed),
             Message::Installed(done) => match done {
                 Ok(done) => {

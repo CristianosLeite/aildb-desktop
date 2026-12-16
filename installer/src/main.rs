@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use aildb::error::{Error, Result};
 use aildb_installer::detect;
 use aildb_installer::fetch;
-use aildb_installer::install::{self, Asked};
+use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::licences::{self, Agreed};
 use aildb_installer::manifest::Manifest;
 use aildb_installer::mcp;
@@ -241,10 +241,6 @@ fn run(args: Args) -> Result<()> {
         (false, Some(file)) => Some(Model::File(file)),
         (false, None) => Some(Model::Fetch(offered)),
     };
-    // what is fetched, and about how much, before any of it is
-    if let Some(Model::Fetch(offered)) = &model {
-        let _ = writeln!(out, "{}", model::fetched_line(offered));
-    }
     let asked = Asked {
         variant,
         payload,
@@ -263,7 +259,14 @@ fn run(args: Args) -> Result<()> {
         agreed: Agreed::ALL,
         mcp: args.mcp.map(|directory| (directory, mcp::clients(&env))),
     };
-    let done = install::install(&env, &asked, &mut |_| {})?;
+    // what is fetched, and about how much, before any of it is: the
+    // installation says it once it knows which model that is, after
+    // the variant that was installed was asked for its devices
+    let done = install::install(&env, &asked, &mut |said| {
+        if let Said::Model { name, size } = said {
+            let _ = writeln!(out, "{}", model::fetched_line(&name, &size));
+        }
+    })?;
     for line in &done.notes {
         let _ = writeln!(std::io::stderr(), "aildb-installer: {line}");
     }
