@@ -558,6 +558,63 @@ fn a_search_says_the_picture_that_its_refresh_could_not_read() {
     assert_eq!(app.summary, None);
 }
 
+/// A name of a file may end with a space on Unix; Windows takes the
+/// space off the name.
+#[cfg(unix)]
+#[test]
+fn a_projector_whose_name_ends_with_a_space_is_named_as_it_is() {
+    let _alone = alone();
+    let top = top();
+    let dir = top.path().join("album");
+    std::fs::create_dir_all(&dir).unwrap();
+    let picture = common::png(64, 48, "sunset beach waves", |_, _| [1, 2, 3]);
+    std::fs::write(dir.join("sunset.png"), picture).unwrap();
+    // two projectors of other bytes, whose names differ by the space
+    // at the end of the first
+    let spaced = format!("{} ", top.path().join("projector.gguf").display());
+    let bare = spaced.trim().to_string();
+    std::fs::write(&spaced, b"GGUF with a space").unwrap();
+    std::fs::write(&bare, b"GGUF without one").unwrap();
+    let asked = work::Indexing {
+        model: "fake:256".into(),
+        projector: spaced.clone(),
+        ..work::Indexing::of(&dir, None, None).0
+    };
+    assert_eq!(asked.projector(), spaced);
+    work::index(&dir, &asked, None, &work::Stop::default(), &mut |_| {}).unwrap();
+    // the inputs of the index have the name as it is, and a run with
+    // them is of the same projector: the index is not made anew
+    let (again, origin) = work::Indexing::of(&dir, None, None);
+    assert_eq!(origin, work::Origin::Index);
+    assert_eq!(again.projector, spaced);
+    let ran = work::index(&dir, &again, None, &work::Stop::default(), &mut |_| {}).unwrap();
+    assert!(!ran.summary.rebuilt);
+    assert_eq!((ran.summary.embedded, ran.summary.images_skipped), (0, 0));
+    // the settings keep it so, and the next directory is offered it
+    let last = again.model();
+    assert_eq!(last.projector, spaced);
+    let file = top.path().join("config/gui.json");
+    let settings = aildb_desktop::settings::Settings {
+        last: Some(last),
+        ..Default::default()
+    };
+    settings.save(&file).unwrap();
+    let read = aildb_desktop::settings::Settings::load(&file);
+    let next = top.path().join("next");
+    std::fs::create_dir_all(&next).unwrap();
+    let (offered, _) = work::Indexing::of(&next, None, read.last.as_ref());
+    assert_eq!(offered.projector, spaced);
+    // what is typed with blanks about it and names no file as it is
+    // written is taken without them
+    let typed = work::Indexing {
+        projector: format!("  {bare}\t"),
+        ..again.clone()
+    };
+    assert_eq!(typed.projector(), bare);
+    std::fs::remove_file(&spaced).unwrap();
+    assert_eq!(again.projector(), bare);
+}
+
 #[test]
 fn a_file_written_again_has_its_new_preview() {
     let _alone = alone();

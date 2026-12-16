@@ -1213,8 +1213,20 @@ impl Indexing {
             file: PathBuf::from(self.model.trim()),
             document_prefix: prefix(&self.document_prefix),
             query_prefix: prefix(&self.query_prefix),
-            projector: self.projector.trim().to_string(),
+            projector: self.projector(),
             ..Model::default()
+        }
+    }
+
+    /// The projector that the input names. The name of a file that
+    /// is there is taken as it is written, since the name that an
+    /// index has or a dialog gave may begin or end with a space; any
+    /// other text is what was typed, without the blanks about it,
+    /// and blanks alone are no projector.
+    pub fn projector(&self) -> String {
+        match Path::new(&self.projector).is_file() {
+            true => self.projector.clone(),
+            false => self.projector.trim().to_string(),
         }
     }
 
@@ -1230,7 +1242,7 @@ impl Indexing {
             model: Some(self.model.trim().to_string()).filter(|m| !m.is_empty()),
             // the input is all that is asked: an empty one is a model
             // without a projector, whatever the index had
-            projector: Some(self.projector.trim().to_string()),
+            projector: Some(self.projector()),
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,
