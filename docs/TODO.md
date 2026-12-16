@@ -25,7 +25,7 @@ preview in Search and Browser so a record can be inspected in either
 view without opening another program.
 
 - [ ] Name the engine by the tag `v0.4.0` once it is given: it is
-  named by the revision `87bf322` of the branch `version-0.4.0`.
+  named by the revision `7ff90f6` of the branch `version-0.4.0`.
 - [ ] Choose the projector of a model of images in the window: a run
   of the index that names a model there names no projector, so an
   index that was made with one by the command is made anew without
