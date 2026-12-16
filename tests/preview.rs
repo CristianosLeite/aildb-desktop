@@ -1202,3 +1202,20 @@ fn a_small_picture_is_held_while_a_result_has_it() {
     send(&mut app, [Message::Remove(dir.clone())]);
     assert_eq!(app.thumbs_held(), 0);
 }
+
+#[test]
+fn a_cell_that_may_be_cut_has_a_tip() {
+    // a cell of few characters on one line is read as it is drawn
+    assert_eq!(work::tip(""), None);
+    assert_eq!(work::tip("0123456789"), None);
+    assert_eq!(work::tip("ação àéîõü"), None);
+    // one of more says the whole of it, and so does one of two lines
+    assert_eq!(work::tip("01234567890").as_deref(), Some("01234567890"));
+    assert_eq!(work::tip("a\nb").as_deref(), Some("a\nb"));
+    // up to the most characters of a tip, and then a sign that it
+    // goes on
+    let most = "é".repeat(work::TIP);
+    assert_eq!(work::tip(&most).as_deref(), Some(most.as_str()));
+    let more = work::tip(&format!("{most}é")).unwrap();
+    assert_eq!(more, format!("{most}…"));
+}

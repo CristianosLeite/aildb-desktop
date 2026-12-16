@@ -181,3 +181,7 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   the projector of the directory that was indexed last, which a
   directory without an index is offered while its file is there
   (`docs/desktop.md`).
+- [x] The whole of a cell of a grid that is cut (2026-12-16): a cell
+  of more than 10 characters, or of more than one line, says the
+  whole of it in a tip under the pointer, up to 1200 characters
+  (`docs/desktop.md`).

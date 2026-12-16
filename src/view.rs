@@ -255,6 +255,8 @@ struct Read<'a> {
 /// The width of a cell of a grid and of the number of its row.
 const CELL: f32 = 150.0;
 const GUTTER: f32 = 46.0;
+/// The most width of the tip of a cell, in which its text is wrapped.
+const TIP_WIDTH: f32 = 420.0;
 /// The height of a line of a grid, whatever its cells say.
 const LINE: f32 = 26.0;
 
@@ -295,15 +297,28 @@ fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
         ];
         for i in 0..wide {
             let said = cells.get(i).map(String::as_str).unwrap_or("");
-            line = line.push(
-                container(text(said).size(12).wrapping(text::Wrapping::None))
-                    .width(Length::Fixed(CELL))
-                    .height(Length::Fixed(LINE))
-                    .align_y(Alignment::Center)
-                    .padding([0, 8])
-                    .clip(true)
-                    .style(style),
-            );
+            let cell: El<'a> = container(text(said).size(12).wrapping(text::Wrapping::None))
+                .width(Length::Fixed(CELL))
+                .height(Length::Fixed(LINE))
+                .align_y(Alignment::Center)
+                .padding([0, 8])
+                .clip(true)
+                .style(style)
+                .into();
+            // a cell that may be cut says the whole of it under the
+            // pointer
+            line = line.push(match work::tip(said) {
+                Some(whole) => tooltip(
+                    cell,
+                    container(text(whole).size(12).wrapping(text::Wrapping::WordOrGlyph))
+                        .max_width(TIP_WIDTH)
+                        .padding([5, 9])
+                        .style(theme::tooltip_box),
+                    tooltip::Position::FollowCursor,
+                )
+                .into(),
+                None => cell,
+            });
         }
         line.into()
     };

@@ -26,11 +26,9 @@ view without opening another program.
 
 - [ ] Name the engine by the tag `v0.4.0` once it is given: it is
   named by the revision `341a76c` of the branch `version-0.4.0`.
-- [ ] A cell of a grid that says more than its width shows: the
-  whole of it, as by a wider column or a tip.
 - [ ] Look at the previews in a window on a screen: the wheel and
-  the pointer on a zoomed picture, the two scroll bars of a grid, a
-  picture of a camera of JPEG.
+  the pointer on a zoomed picture, the two scroll bars of a grid, the
+  tip of a cell that is cut, a picture of a camera of JPEG.
 
 - [ ] Release 0.2.0, which is the owner's: the engine named by the
   tag `v0.4.0`, the merge, the tag `v0.2.0` and the installers of

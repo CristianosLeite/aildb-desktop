@@ -204,7 +204,9 @@ sheet and its cells: the letters of the columns and the first row
 of the sheet, the headings, stay in view while the rows under them
 are scrolled, and go sideways with them; each row has its number at
 its left, the rows of the record are marked, a cell is 150 points
-wide and its text is cut at that, and a line says so where the
+wide and its text is cut at that, a cell of more than 10 characters
+or of more than one line says the whole of it in a tip under the
+pointer, up to 1200 characters, and a line says so where the
 sheet has more rows or columns than are shown. Until the cells are
 read, and where they cannot be, the pane has the text of the
 record. A passage of a document of Word is drawn under the heading
@@ -381,7 +383,9 @@ On 2026-12-15 `make test` and `make shots` passed on Linux (x86-64),
 and the views that `make shots` wrote were looked at, those of the
 previews among them. No preview was looked at in a window on a
 screen: the wheel and the pointer on a zoomed picture, and the two
-scroll bars of a grid, were moved by nobody. The native
+scroll bars of a grid, were moved by nobody, and the tip of a cell,
+which is of 2026-12-16, was shown by no test, since the simulator
+moves no pointer over one. The native
 dialogs of the system were not opened by a test, `Open file` started
 no program in one, and nothing was run on Windows or macOS.
 

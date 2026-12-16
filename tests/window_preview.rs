@@ -212,6 +212,9 @@ fn the_previews_drawn() {
     assert!(matches!(read(&mut app, &file), Shown::Grid(_)));
     let mut ui = sim(&app);
     assert!(ui.find("The tools, table 1").is_ok());
+    // a cell that may be cut has a tip, and is drawn as the others
+    assert_eq!(work::tip("Hammer"), None);
+    assert!(work::tip("Drives a nail").is_some());
     assert!(ui.find("Drives a nail").is_ok());
     drop(ui);
     shot(&app, "preview-table");

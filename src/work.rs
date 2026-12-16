@@ -319,6 +319,28 @@ pub struct Grid {
     pub cut: bool,
 }
 
+/// The most characters of a cell that a grid shows without a tip:
+/// a cell is as wide as about that many of the widest letters, so
+/// one that is cut has more.
+pub const FITS: usize = 10;
+/// The most characters that the tip of a cell says.
+pub const TIP: usize = 1200;
+
+/// What the tip of a cell of a grid says, which the pointer over the
+/// cell shows: the whole of a cell that may say more than its width
+/// shows, up to `TIP` characters and then `…`; nothing for a cell
+/// that is short and of one line, which is read as it is drawn.
+pub fn tip(cell: &str) -> Option<String> {
+    if cell.chars().count() <= FITS && !cell.contains('\n') {
+        return None;
+    }
+    let mut said: String = cell.chars().take(TIP).collect();
+    if said.len() < cell.len() {
+        said.push('…');
+    }
+    Some(said)
+}
+
 /// The rows about those of a record that a grid shows, before and
 /// after them, and the most columns it has.
 pub const ABOUT: u64 = 20;

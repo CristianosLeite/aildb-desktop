@@ -147,3 +147,13 @@ the executable of aildb, and holds here. It waits for review.
   pictures out or to put them in. `gui.json` keeps the projector with
   the model of the directory that was indexed last; the model that
   the installer wrote has none. Waits for review.
+- **A cell that is cut has a tip** (2026-12-16). A grid cuts the
+  text of a cell at its 150 points. A cell of more than 10
+  characters, about what fits of the widest letters, or of more
+  than one line says the whole of it under the pointer, wrapped at
+  420 points and up to 1200 characters, so that the tip of a cell of
+  a whole page stays within the window. Rejected: columns as wide as
+  their longest cell, which push the other columns out of the pane
+  for one long cell. The numbers were chosen and not measured, and
+  the simulator of the tests moves no pointer, so the tip was drawn
+  by no test. Waits for review.
