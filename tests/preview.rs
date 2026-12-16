@@ -956,6 +956,116 @@ fn a_hard_link_is_read_again_when_the_search_wrote_the_index_as_a_new_file() {
 }
 
 #[test]
+fn the_browser_keeps_its_record_when_a_search_changed_nothing() {
+    let _alone = alone();
+    let top = top();
+    let dir = common::indexed(top.path(), true);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    send(
+        &mut app,
+        [
+            Message::Entry(dir.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    let opened = app.opened;
+    send(
+        &mut app,
+        [
+            Message::Browsed(opened, work::browse(&file)),
+            Message::SelectRecord(5),
+        ],
+    );
+    let name = app.browsed.records[5].name.clone();
+    let page = app.browsed.clone();
+    let read = |app: &mut App| {
+        assert!(app.busy());
+        assert!(app.browsed.records.is_empty());
+        let opened = app.opened;
+        send(app, [Message::Browsed(opened, work::browse(&file))]);
+    };
+
+    // a search of a session that was cleared ends while the browser
+    // is in view, and the directory is as its index has it
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("zebra".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let asked = app.asked.clone();
+    send(&mut app, [Message::NewSession, Message::Tab(Tab::Browser)]);
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    send(&mut app, [Message::Found(session, found)]);
+    read(&mut app);
+    assert_eq!(app.record, Some(5));
+    assert_eq!(app.browsed, page);
+
+    // and a search of the session in use, with the browser opened
+    // after it ended
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("zebra".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    send(
+        &mut app,
+        [Message::Found(session, found), Message::Tab(Tab::Browser)],
+    );
+    read(&mut app);
+    assert_eq!(app.record, Some(5));
+
+    // a record that the search took out is selected no longer: the
+    // first of the page is
+    assert!(name.starts_with("stock.xlsx"), "{name}");
+    std::fs::remove_file(dir.join("stock.xlsx")).unwrap();
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("zebra".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    send(
+        &mut app,
+        [Message::Found(session, found), Message::Tab(Tab::Browser)],
+    );
+    read(&mut app);
+    assert_eq!(app.record, Some(0));
+    assert!(app.browsed.records.iter().all(|r| r.name != name));
+
+    // another source has its first record, whatever was selected
+    let apart = tempfile::tempdir().unwrap();
+    let other = common::indexed(apart.path(), true);
+    send(
+        &mut app,
+        [
+            Message::SelectRecord(2),
+            Message::Entry(other.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    let opened = app.opened;
+    let file = work::file_of(&other);
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    assert_eq!(app.record, Some(0));
+}
+
+#[test]
 fn a_small_picture_is_held_while_a_result_has_it() {
     let _alone = alone();
     let top = top();

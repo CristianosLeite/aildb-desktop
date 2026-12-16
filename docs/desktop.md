@@ -162,6 +162,9 @@ A search that refreshed the index of a directory has the browser
 let go of the page and the record it had read, which are of the
 index of before: it reads the index again at once if it is in view
 when the search ends, and when it is opened next otherwise.
+It reads the page it had and has the record that was selected
+selected again, by its name, if the page has it still: a search that
+changed nothing of the page changes nothing of what is selected.
 A search whose session was cleared by `New search` while it was
 under way shows nothing of what it found and has refreshed the index
 all the same: when it ends, the window does the same for the browser

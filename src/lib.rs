@@ -300,6 +300,13 @@ pub struct App {
     /// Whether a check or a page of this target is being read.
     browsing: bool,
     pub record: Option<usize>,
+    /// The page and the record that the browser had when it was
+    /// emptied for an index that may be another, by how many records
+    /// are before the page and by the name of the record: it reads
+    /// that page again and has that record selected if it is there
+    /// still, so a search that changed nothing of the page changes
+    /// nothing of what is selected.
+    back: Option<(usize, String)>,
     /// The record whose preview is read from the index or was, and
     /// what was read of it; nothing of the two for a record whose
     /// text is its preview.
@@ -450,6 +457,7 @@ impl App {
             opened: 0,
             browsing: false,
             record: None,
+            back: None,
             previewing: None,
             shown: None,
             picture: None,
@@ -634,6 +642,10 @@ impl App {
             self.browsing = false;
             self.status = Status::Idle;
         }
+        let selected = self.record.and_then(|i| self.browsed.records.get(i));
+        if let Some(row) = selected {
+            self.back = Some((self.browsed.first, row.name.clone()));
+        }
         self.browsed = Browsed::default();
         self.record = None;
         self.browser_wanted()
@@ -702,6 +714,7 @@ impl App {
         }
         self.browsed = Browsed::default();
         self.record = None;
+        self.back = None;
     }
 
     /// The run of the index let go for another target. One that is
@@ -772,8 +785,10 @@ impl App {
         self.status = Status::Working(format!("checking {}", file.display()));
         let opened = self.opened;
         self.browsing = true;
+        // the page it had before it was emptied, or the first
+        let first = self.back.as_ref().map_or(0, |(first, _)| *first);
         job(
-            move || work::browse(&file),
+            move || work::page(&file, first, true),
             move |done| Message::Browsed(opened, done),
         )
     }
@@ -1355,6 +1370,7 @@ impl App {
             Message::Browsed(_, done) => {
                 self.index_seen += 1;
                 self.browsing = false;
+                let back = self.back.take();
                 match done {
                     Ok(mut b) => {
                         // a page that was read without a check keeps the
@@ -1369,7 +1385,9 @@ impl App {
                         if b.report.is_empty() {
                             b.report = std::mem::take(&mut self.browsed.report);
                         }
-                        self.record = (!b.records.is_empty()).then_some(0);
+                        self.record = back
+                            .and_then(|(_, name)| b.records.iter().position(|r| r.name == name))
+                            .or((!b.records.is_empty()).then_some(0));
                         self.browsed = b;
                     }
                     Err(e) => {
