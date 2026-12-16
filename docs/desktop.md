@@ -148,7 +148,15 @@ than 2048 points made smaller, and a picture that would take more
 than 512 MiB to make is not drawn, with a line that says so. The
 card of a result that is a picture has it small at its left, 96
 points a side at the most, made the same way once the results are
-there. `Copy` there copies the text under its file and its lines
+there. The rows of a sheet are drawn as a grid under the name of the
+sheet and its cells: the letters of the columns and the first row
+of the sheet, the headings, stay in view while the rows under them
+are scrolled, and go sideways with them; each row has its number at
+its left, the rows of the record are marked, a cell is 150 points
+wide and its text is cut at that, and a line says so where the
+sheet has more rows or columns than are shown. Until the cells are
+read, and where they cannot be, the pane has the text of the
+record. `Copy` there copies the text under its file and its lines
 or page, and `Open file` opens the file with the program of the
 system, which is not told the line. Re-submitting with an empty
 composer after changing options re-runs the previous query. A

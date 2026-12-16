@@ -152,3 +152,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   `image` on the thread that reads the copy of the index, a side of
   at most 2048 points in the pane and 96 on a card
   (`docs/desktop.md`).
+- [x] The rows of a workbook as a grid (2026-12-16): the preview of
+  a record of a sheet draws its rows and the twenty before and
+  after them under the name of the sheet and the cells, with the
+  letters of the columns and the headings kept in view over the
+  rows that are scrolled, the number of each row, and the rows of
+  the record marked (`docs/desktop.md`).

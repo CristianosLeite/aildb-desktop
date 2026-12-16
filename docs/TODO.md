@@ -30,9 +30,8 @@ view without opening another program.
   of the index that names a model there names no projector, so an
   index that was made with one by the command is made anew without
   it.
-- [ ] Draw the matching rows of an Excel workbook (`.xlsx`) as a
-  scrollable grid. Show the sheet name and cell range, keep column
-  headings visible and highlight the range that produced the result.
+- [ ] A cell of a grid that says more than its width shows: the
+  whole of it, as by a wider column or a tip.
 - [ ] Show a Word passage (`.docx`) under its section heading. Reuse
   the grid for a table, keeping the rows and columns in document
   order and marking the matching rows.

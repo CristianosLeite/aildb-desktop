@@ -252,6 +252,103 @@ struct Read<'a> {
     zoomed: bool,
 }
 
+/// The width of a cell of a grid and of the number of its row.
+const CELL: f32 = 150.0;
+const GUTTER: f32 = 46.0;
+
+/// The cells of a sheet or of a table: the letters of the columns
+/// and the headings, which stay in view, over the rows, which are
+/// scrolled, those of the record marked. The whole is scrolled
+/// sideways, so the headings stay over their columns.
+fn grid_view<'a>(grid: &'a work::Grid) -> El<'a> {
+    let wide = grid
+        .head
+        .iter()
+        .map(|(_, cells)| cells.len())
+        .chain(grid.rows.iter().map(|(_, cells)| cells.len()))
+        .chain([grid.columns.len()])
+        .max()
+        .unwrap_or(0);
+    let total = GUTTER + CELL * wide as f32;
+    // a line of the grid: what is at its left, its cells, and how
+    // they are drawn
+    let line = |left: String, cells: &'a [String], head: bool, marked: bool| -> El<'a> {
+        let style = move |t: &iced::Theme| match (head, marked) {
+            (true, _) => theme::grid_head(t),
+            (false, true) => theme::grid_marked(t),
+            (false, false) => container::Style::default(),
+        };
+        let mut line = row![
+            container(
+                text(left)
+                    .font(Font::MONOSPACE)
+                    .size(11)
+                    .style(theme::muted_text)
+            )
+            .width(Length::Fixed(GUTTER))
+            .padding([5, 8])
+            .style(style)
+        ];
+        for i in 0..wide {
+            let said = cells.get(i).map(String::as_str).unwrap_or("");
+            line = line.push(
+                container(text(said).size(12).wrapping(text::Wrapping::None))
+                    .width(Length::Fixed(CELL))
+                    .padding([5, 8])
+                    .clip(true)
+                    .style(style),
+            );
+        }
+        line.into()
+    };
+    let mut over = column![];
+    if !grid.columns.is_empty() {
+        over = over.push(line(String::new(), &grid.columns, true, false));
+    }
+    if let Some((number, cells)) = &grid.head {
+        let marked = (grid.marked.0..=grid.marked.1).contains(number);
+        over = over.push(line(number.to_string(), cells, !marked, marked));
+    }
+    let mut rows = column![];
+    for (number, cells) in &grid.rows {
+        let marked = (grid.marked.0..=grid.marked.1).contains(number);
+        rows = rows.push(line(number.to_string(), cells, false, marked));
+    }
+    let table = column![
+        over,
+        container(space().height(1))
+            .width(Length::Fixed(total))
+            .style(theme::hairline),
+        scrollable(rows)
+            .width(Length::Fixed(total))
+            .height(Length::Fill)
+            .style(theme::subtle_scrollable)
+            .id(Id::new("grid-rows")),
+    ]
+    .width(Length::Fixed(total));
+    let mut all = column![
+        text(&grid.title).size(13).style(theme::secondary_text),
+        scrollable(table)
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::default()
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::subtle_scrollable)
+            .id(Id::new("grid")),
+    ]
+    .spacing(8)
+    .height(Length::Fill);
+    if grid.cut {
+        all = all.push(
+            text("The file has more rows or columns than are shown here.")
+                .size(11)
+                .style(theme::muted_text),
+        );
+    }
+    all.into()
+}
+
 /// Full document preview pane used in both Search and Browser views.
 fn document_preview<'a>(
     record: Option<&'a Row>,
@@ -357,7 +454,14 @@ fn document_preview<'a>(
             // prose is wrapped at the width of the pane, and any
             // other text has its lines as its file has them, which
             // the pane scrolls sideways for
+            let grid = match read.shown {
+                Some(Shown::Grid(grid)) => Some(grid),
+                _ => None,
+            };
             let content: El = match (read.picture, r.shown()) {
+                // the cells of a sheet or of a table, once they
+                // were read: the text of the record until then
+                _ if grid.is_some() => grid.map_or_else(|| space().into(), grid_view),
                 // a picture fitted to the pane with its proportions,
                 // or zoomed by the wheel and panned by the pointer
                 (Some(picture), _) if read.zoomed => image::viewer(picture.clone())
