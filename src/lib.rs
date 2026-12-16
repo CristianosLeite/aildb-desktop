@@ -351,6 +351,18 @@ fn pictures(turns: &[Turn]) -> impl Iterator<Item = work::Filed> + '_ {
         .filter_map(Row::filed)
 }
 
+/// Whether two sources have one index: the same file, also where one
+/// is the directory and the other the file of its index, or the two
+/// are written in two ways.
+fn same_index(one: &Path, other: &Path) -> bool {
+    let (one, other) = (work::file_of(one), work::file_of(other));
+    one == other
+        || matches!(
+            (one.canonicalize(), other.canonicalize()),
+            (Ok(a), Ok(b)) if a == b
+        )
+}
+
 /// Whether a search of this source wrote its index: one of a
 /// directory refreshes it, unless it was told not to or another
 /// writer had it. One that failed may have, and is taken to.
@@ -1073,15 +1085,18 @@ impl App {
                 ]);
             }
             // of a target that was closed or a session that was
-            // cleared since: what it found is not shown. If its
-            // source is the one in use, its index was refreshed all
-            // the same, and what was read of it is of before then
+            // cleared since: what it found is not shown. If the index
+            // of its source is that of the one in use, which a
+            // directory and the file of its index both are sources
+            // of, it was refreshed all the same, and what was read of
+            // it is of before then
             Message::Found(session, found) if session != self.session => {
                 let source = self.searches.remove(&session);
-                if source.is_some()
-                    && source.as_deref() == self.target()
-                    && refreshed(&source, &found)
-                {
+                let same = match (source.as_deref(), self.target()) {
+                    (Some(of), Some(open)) => same_index(of, open),
+                    _ => false,
+                };
+                if same && refreshed(&source, &found) {
                     self.index_seen += 1;
                     return self.browser_again().unwrap_or_else(Task::none);
                 }

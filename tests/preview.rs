@@ -766,6 +766,44 @@ fn a_search_of_a_session_that_was_cleared_still_has_the_browser_read_again() {
     assert_eq!(app.index_seen(), seen);
     assert_eq!(size(&app), "80 \u{d7} 40");
     assert!(!app.busy());
+
+    // the file of the index is a source too: a search of the
+    // directory that ends while that file is open refreshed what the
+    // browser read of it
+    let other = common::png(70, 30, "sunset beach waves", |_, _| [9, 9, 9]);
+    std::fs::write(dir.join("photos/sunset.png"), other).unwrap();
+    send(
+        &mut app,
+        [
+            Message::Tab(Tab::Search),
+            Message::Query("sunset beach waves".into()),
+            Message::Search,
+        ],
+    );
+    let session = app.session;
+    let asked = app.asked.clone();
+    send(
+        &mut app,
+        [
+            Message::Entry(file.display().to_string()),
+            Message::AddEntry,
+            Message::Tab(Tab::Browser),
+        ],
+    );
+    assert_eq!(app.target(), Some(file.as_path()));
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    assert_eq!(size(&app), "80 \u{d7} 40");
+    let found = work::search_directory(app.engines(), &dir, &asked, None);
+    let seen = app.index_seen();
+    send(&mut app, [Message::Found(session, found)]);
+    assert_ne!(app.index_seen(), seen);
+    assert!(app.turns.is_empty());
+    assert!(app.browsed.report.is_empty() && app.record.is_none());
+    assert!(app.busy());
+    let opened = app.opened;
+    send(&mut app, [Message::Browsed(opened, work::browse(&file))]);
+    assert_eq!(size(&app), "70 \u{d7} 30");
 }
 
 #[test]
