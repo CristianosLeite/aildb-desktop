@@ -15,8 +15,9 @@ use aildb_desktop::theme;
 use iced::Task;
 use iced::futures::StreamExt;
 
+use crate::cache;
 use crate::detect::{self, Choice, Found};
-use crate::fetch::{self, Remote};
+use crate::fetch::Remote;
 use crate::install::{self, Asked, Done, PROCESSOR, Said};
 use crate::licences::{self, Agreed, Licence};
 use crate::manifest::Manifest;
@@ -450,9 +451,7 @@ impl Wizard {
             (Some(payload), _) => payload.clone(),
             (None, Some(file)) if self.variant == "cuda" => Payload::File(file.clone()),
             (None, _) if self.variant == "cuda" => match &self.setup.cuda {
-                Some(remote) => Payload::File(
-                    std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)),
-                ),
+                Some(remote) => Payload::File(cache::place(&self.setup.env, remote)?),
                 None => return Err(detect::unknown(&self.variant, &self.offered())),
             },
             (None, _) => return Err(detect::unknown(&self.variant, &self.offered())),
@@ -797,14 +796,21 @@ impl Job {
                 ));
             }
             hears(Said::Part("Fetching the variant of CUDA"));
-            let whole = fetch::fetch(remote, to, &self.asked.stop, &mut |done, of| {
+            // into the directory of the installer, where the
+            // installation is asked to read it
+            let whole = cache::fetched(&self.env, remote, &self.asked.stop, &mut |done, of| {
                 hears(Said::Fetched { done, of })
             })
             .map_err(said)?;
-            if !whole {
+            if whole.as_ref() != Some(to) {
                 return Err("the fetch of the variant of CUDA was stopped".to_string());
             }
         }
-        install::install(&self.env, &self.asked, hears).map_err(said)
+        let done = install::install(&self.env, &self.asked, hears).map_err(said)?;
+        // installed: what was fetched for it goes
+        if let Some((remote, _)) = &self.cuda {
+            cache::installed(&self.env, remote);
+        }
+        Ok(done)
     }
 }

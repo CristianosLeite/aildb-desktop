@@ -715,7 +715,6 @@ fn fetched(
     // and the file takes its name only while no file has it: what
     // someone puts there while the file is fetched stays
     let how = fetch::How {
-        new: true,
         own: done.manifest.entries.contains(&Entry::Kept(part.clone())),
         part: Some(&part),
     };

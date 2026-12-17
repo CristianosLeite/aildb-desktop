@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use aildb::error::{Error, Result};
+use aildb_installer::cache;
 use aildb_installer::detect;
-use aildb_installer::fetch;
+use aildb_installer::fetch::Remote;
 use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::licences::{self, Agreed};
 use aildb_installer::manifest::Manifest;
@@ -109,17 +110,22 @@ fn installed(dir: Option<PathBuf>) -> Option<PathBuf> {
 
 /// The payload of a variant: the one this executable carries, or
 /// for CUDA the one of the release, which is fetched into the
-/// directory of temporary files, after what a fetch before left.
-fn payload_of(variant: &str) -> Result<Option<Payload>> {
+/// directory of the installer, after what a fetch before left
+/// there, and is named with it so that it goes once it is installed.
+fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<Remote>)>> {
     if let Some(payload) = Payload::of(variant) {
-        return Ok(Some(payload));
+        return Ok(Some((payload, None)));
     }
     let Some(remote) = payload::cuda().filter(|_| variant == "cuda") else {
         return Ok(None);
     };
-    let to = std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256));
-    fetch::fetch(&remote, &to, &Default::default(), &mut |_, _| {})?;
-    Ok(Some(Payload::File(to)))
+    match cache::fetched(env, &remote, &Default::default(), &mut |_, _| {})? {
+        Some(to) => Ok(Some((Payload::File(to), Some(remote)))),
+        // nothing stops it
+        None => Err(Error::invalid(
+            "the fetch of the variant of CUDA was stopped",
+        )),
+    }
 }
 
 /// The window, in an executable that has one.
@@ -210,23 +216,24 @@ fn run(args: Args) -> Result<()> {
                 .to_string(),
         ));
     }
-    let (variant, payload) = match (args.variant, args.payload) {
+    let (variant, payload, fetched) = match (args.variant, args.payload) {
         (variant, Some(file)) => (
             variant.unwrap_or_else(|| install::PROCESSOR.to_string()),
             Payload::File(file),
+            None,
         ),
-        (Some(variant), None) => match payload_of(&variant)? {
-            Some(payload) => (variant, payload),
+        (Some(variant), None) => match payload_of(&env, &variant)? {
+            Some((payload, fetched)) => (variant, payload, fetched),
             None => return Err(detect::unknown(&variant, &offered)),
         },
         (None, None) => {
             let found = detect::look(&env, &offered, Payload::of("vulkan").as_ref())?;
             let taken = match found.recommended() {
-                Some(variant) => payload_of(&variant)?.map(|payload| (variant, payload)),
+                Some(variant) => payload_of(&env, &variant)?.map(|payload| (variant, payload)),
                 None => None,
             };
             match taken {
-                Some((variant, payload)) => (variant, payload),
+                Some((variant, (payload, fetched))) => (variant, payload, fetched),
                 None => {
                     return Err(Error::Usage(
                         "this installer carries no payload: name one with --payload".to_string(),
@@ -271,6 +278,10 @@ fn run(args: Args) -> Result<()> {
             let _ = writeln!(out, "{}", model::fetched_line(&name, &size));
         }
     })?;
+    // installed: the payload that was fetched for it goes
+    if let Some(remote) = &fetched {
+        cache::installed(&env, remote);
+    }
     for line in &done.notes {
         let _ = writeln!(std::io::stderr(), "aildb-installer: {line}");
     }

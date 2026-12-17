@@ -1,8 +1,10 @@
 //! A file fetched from a server, to a file beside its place that
 //! takes its name once it is whole and its SHA-256 is the one that is
-//! expected. A fetch that was interrupted goes on from where it was.
-//! A file that is fetched as a new one takes its name only where no
-//! file has it: one that another program put there meanwhile stays.
+//! expected. A fetch that was interrupted goes on from where it was,
+//! where it is told that what is there is its own. The file takes
+//! its name only where no file has it: one that is there, or that
+//! another program put there meanwhile, stays, and nothing is ever
+//! fetched over a file.
 //! A fetch says whether the file it writes until the other is whole
 //! is there when it ends. That file is one that the fetch made, where
 //! no file had its name, or one that it was told is its to go on
@@ -42,21 +44,6 @@ fn failed(url: &str, why: impl std::fmt::Display) -> Error {
     )
 }
 
-/// The file at `to`: nothing is fetched if it is there with that
-/// SHA-256, and otherwise it is, after what a fetch before this one
-/// left. `progress` is given the bytes that are there and their
-/// number in all, 0 where the server does not say it. It returns
-/// false when `stop` ended it, and what was fetched stays for the
-/// next time.
-pub fn fetch(
-    remote: &Remote,
-    to: &Path,
-    stop: &AtomicBool,
-    progress: &mut dyn FnMut(u64, u64),
-) -> Result<bool> {
-    tried(remote, to, How::AGAIN, stop, progress).ended
-}
-
 /// The SHA-256 of bytes, as `file_sha256` writes that of a file.
 fn sha256(bytes: &[u8]) -> String {
     use sha2::Digest;
@@ -90,9 +77,6 @@ pub fn sha256_of_start(path: &Path, bytes: u64) -> std::io::Result<Option<String
 /// How a file is fetched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct How<'a> {
-    /// The file takes its name only where no file has it, as
-    /// `fetch_new` does it.
-    pub new: bool,
     /// A part that is there when the fetch begins is the one of a
     /// fetch before this one, which goes on from it. Without it the
     /// part is made, and one that is there, or that is put there
@@ -107,16 +91,12 @@ pub struct How<'a> {
 }
 
 impl How<'static> {
-    /// As `fetch` does it.
-    pub const AGAIN: Self = How {
-        new: false,
-        own: true,
-        part: None,
-    };
-    /// As `fetch_new` does it.
+    /// A file that is fetched with nothing of it there yet, by a
+    /// part beside it: a part that is there is someone else's. A
+    /// fetch goes on with a part only where what calls it says that
+    /// the part is its own, since it knows it by more than its name.
     pub const NEW: Self = How {
-        new: true,
-        own: true,
+        own: false,
         part: None,
     };
 }
@@ -124,7 +104,8 @@ impl How<'static> {
 /// How a fetch ended, and what it left.
 #[derive(Debug)]
 pub struct Tried {
-    /// What `fetch` returns, or `fetch_new`.
+    /// Whether the file is there, whole: false when `stop` ended
+    /// the fetch, and what was fetched stays for the next time.
     pub ended: Result<bool>,
     /// Whether the part of the file is there and is this fetch's: the
     /// one it went on with or made, which it neither gave the name
@@ -169,9 +150,15 @@ impl Part {
     }
 }
 
-/// The file at `to` fetched as `how` says, and whether its part is
-/// there after it: what lists the part as its own asks that, and no
-/// file for it.
+/// The file at `to` fetched as `how` says, where nothing has that
+/// name, and whether its part is there after it: what lists the
+/// part as its own asks that, and no file for it. A file that is
+/// there, also one with that SHA-256, is an error before anything
+/// is fetched, and one that is put there while the file is fetched
+/// is an error once it is, and stays as it is; what was fetched
+/// then stays in its part for the next time. `progress` is given
+/// the bytes that are there and their number in all, 0 where the
+/// server does not say it.
 pub fn tried(
     remote: &Remote,
     to: &Path,
@@ -201,10 +188,8 @@ pub fn tried_marking(
         file: None,
         left: false,
     };
-    let ended = begin(&mut part, how.own).and_then(|()| match how.new {
-        true => new_file(remote, to, stop, progress, mark, &mut part),
-        false => again(remote, to, stop, progress, mark, &mut part),
-    });
+    let ended = begin(&mut part, how.own)
+        .and_then(|()| new_file(remote, to, stop, progress, mark, &mut part));
     // a part that was opened is this fetch's only while its name is
     // the one of that file
     let left = part.left && (part.file.is_none() || part.named());
@@ -234,46 +219,12 @@ fn begin(part: &mut Part, own: bool) -> Result<()> {
     Ok(())
 }
 
-fn again(
-    remote: &Remote,
-    to: &Path,
-    stop: &AtomicBool,
-    progress: &mut dyn FnMut(u64, u64),
-    mark: &mut dyn FnMut(u64, &str),
-    part: &mut Part,
-) -> Result<bool> {
-    if to.is_file() && file_sha256(to)? == remote.sha256 {
-        return Ok(true);
-    }
-    if !whole(remote, stop, progress, mark, part)? {
-        return Ok(false);
-    }
-    fs::rename(&part.path, to)
-        .map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
-    part.left = false;
-    Ok(true)
-}
-
 /// What is said of a name that a file has and that was to be made.
 fn taken(to: &Path) -> Error {
     Error::invalid(format!(
         "{} is there already and is no file that was fetched here: it was left as it is",
         to.display()
     ))
-}
-
-/// The file fetched to `to` as `fetch` does it, where nothing has
-/// that name: a file that is there, also one with that SHA-256, is
-/// an error before anything is fetched, and one that is put there
-/// while the file is fetched is an error once it is, and stays as it
-/// is. What was fetched then stays beside it for the next time.
-pub fn fetch_new(
-    remote: &Remote,
-    to: &Path,
-    stop: &AtomicBool,
-    progress: &mut dyn FnMut(u64, u64),
-) -> Result<bool> {
-    tried(remote, to, How::NEW, stop, progress).ended
 }
 
 fn new_file(

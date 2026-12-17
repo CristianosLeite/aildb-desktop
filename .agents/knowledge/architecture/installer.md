@@ -533,6 +533,36 @@ follows was chosen on 2026-12-13 and waits for review.
   bytes, which no later look gives back. Rejected: to take the
   size and the time of a file for its sum, which say nothing of
   what is in it.
+- **The payload of CUDA is fetched into a directory of the
+  installer** (2026-12-16). `Wizard::asked` and `payload_of` of
+  `main.rs` named `aildb-cuda-<sum>.tar.gz` in `std::env::temp_dir()`
+  and called `fetch::fetch`, which took a part under that name as
+  its own and renamed the part over the archive: the two things
+  that the fetch of a model had stopped doing. `cache.rs` keeps the
+  archive, its part and a record in `system::cache`, a directory of
+  the installer among the caches of the user (`XDG_CACHE_HOME` or
+  `~/.cache`, `~/Library/Caches`, `%LOCALAPPDATA%`), made with the
+  mode 0700 on Unix. Nothing is installed yet when the payload is
+  fetched, so there is no manifest to say what the part is: the
+  record is a file beside it, with the sum of the archive and the
+  `Left` of the part, written before the first byte, before a byte
+  is added to a part that was left, and when the fetch returns.
+  `cache::installed` takes the archive and the record away after an
+  installation that was made, by their names, since the directory
+  is the installer's; what a fetch that is never gone on with left
+  stays until a person removes it. Rejected: a directory with a
+  name that is drawn for each run, which has no fetch to go on
+  with after hundreds of megabytes; the directory of the installation, which is
+  not there, nor chosen, when the window fetches; another name for
+  the archive where its name is taken, which leaves the file of
+  someone and a copy of the payload that nothing names.
+- **A fetch never goes on by a name alone, and never writes over a
+  file** (2026-12-16). `fetch::fetch` and `fetch_new`, `How::AGAIN`
+  and the member `new` of `How` are gone, with the rename of a part
+  over a file that is there. `How::NEW`, the one way that has a
+  name, says that a part that is there is someone's; a caller says
+  `own` where it knows the part by a record. The tests of the fetch
+  say `own` themselves for a part they made.
 - **A file of a model has a name of its revision** (2026-12-16). The
   file of a model was `models/<file>`, so the next revision of a
   model was fetched over the one that was installed, file by file,

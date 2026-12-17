@@ -1,0 +1,232 @@
+//! The payload of CUDA from when its fetch begins until it is
+//! installed. It is too large to carry, so the installer fetches it
+//! before it installs anything, and keeps it in a directory of its
+//! own, which no other program writes in: under a name in the
+//! directory of temporary files, which every program of the machine
+//! writes in, a file that was there was gone on with, or written
+//! over, whoever had put it there.
+//!
+//! The directory has three names for a payload, each with the first
+//! characters of the SHA-256 of its archive: the archive, once it is
+//! whole; its part, while it is fetched; and a record, which says
+//! the sum of the archive that the part is of and what the part is
+//! known by, as the manifest of an installation says it of the part
+//! of a model. A part is gone on with only where the record says
+//! that it is the one that was left. An archive that is there is
+//! used only once it was read to its end and has the sum that is
+//! expected. What is under one of the names and is neither is
+//! someone's: it stays as it is, and an error names it. The archive
+//! takes its name only where nothing has it.
+//!
+//! An installation that was made takes the archive and the record
+//! away, and the directory where nothing is left in it. A fetch that
+//! was stopped, or an installation that failed, leaves what came for
+//! the next time.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use aildb::embed::file_sha256;
+use aildb::error::{Error, Result};
+use serde_json::{Value as Json, json};
+
+use crate::fetch::{self, Remote};
+use crate::manifest::Left;
+use crate::system::{self, Env};
+
+/// The names of a payload in the directory of the installer.
+struct Names {
+    dir: PathBuf,
+    archive: PathBuf,
+    part: PathBuf,
+    record: PathBuf,
+}
+
+fn names(env: &Env, remote: &Remote) -> Result<Names> {
+    let dir = system::cache(env).ok_or_else(|| {
+        Error::Usage(
+            "the directory of the user is not known, so the variant of CUDA has no place to be fetched to: name its file"
+                .to_string(),
+        )
+    })?;
+    let short = remote.sha256.get(..12).unwrap_or(&remote.sha256);
+    let archive = dir.join(format!("cuda-{short}.tar.gz"));
+    Ok(Names {
+        part: fetch::part(&archive),
+        record: dir.join(format!("cuda-{short}.json")),
+        archive,
+        dir,
+    })
+}
+
+/// Where the archive of a payload is once it is fetched.
+pub fn place(env: &Env, remote: &Remote) -> Result<PathBuf> {
+    Ok(names(env, remote)?.archive)
+}
+
+/// What the record says: the sum of the archive, and its part.
+fn recorded(record: &Path) -> Option<(String, Option<Left>)> {
+    let all: Json = serde_json::from_slice(&fs::read(record).ok()?).ok()?;
+    let sum = all.get("sha256")?.as_str()?.to_string();
+    let part = all.get("part").filter(|part| !part.is_null());
+    let left = match part {
+        Some(part) => Some(Left {
+            bytes: part.get("bytes")?.as_u64()?,
+            sha256: part.get("sha256")?.as_str()?.to_string(),
+            whole: part.get("whole")?.as_bool()?,
+        }),
+        None => None,
+    };
+    Some((sum, left))
+}
+
+fn record(record: &Path, remote: &Remote, left: Option<&Left>) -> Result<()> {
+    let part = match left {
+        Some(left) => json!({"bytes": left.bytes, "sha256": left.sha256, "whole": left.whole}),
+        None => Json::Null,
+    };
+    let all = json!({"sha256": remote.sha256, "part": part});
+    crate::manifest::replace(record, format!("{all:#}\n").as_bytes())
+        .map_err(|e| Error::io(format!("cannot write {}", record.display()), e))
+}
+
+/// Whether the file under the name of the part is the part that a
+/// fetch left, as its record says: the whole of what was left, by
+/// its length and its sum, or, where the installer was ended while
+/// it fetched, a file that begins with what the part began with; or
+/// a file with no byte, which nothing is lost with.
+fn left(part: &Path, said: Option<&Left>) -> bool {
+    let Ok(file) = fs::symlink_metadata(part) else {
+        return false;
+    };
+    if !file.is_file() {
+        return false;
+    }
+    if file.len() == 0 {
+        return true;
+    }
+    let begins = |left: &Left| {
+        matches!(
+            fetch::sha256_of_start(part, left.bytes),
+            Ok(Some(now)) if now == left.sha256
+        )
+    };
+    match said {
+        Some(left) if left.whole => file.len() == left.bytes && begins(left),
+        Some(left) => left.bytes > 0 && begins(left),
+        None => false,
+    }
+}
+
+fn there(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn someone(path: &Path, what: &str) -> Error {
+    Error::invalid(format!(
+        "{} is there already and is not {what}: it was left as it is. Move it away, and the variant of CUDA is fetched",
+        path.display()
+    ))
+}
+
+/// The archive of the payload fetched, or found there with its sum:
+/// its path, or nothing when `stop` ended the fetch, and what came
+/// stays for the next time. `progress` is as that of a fetch.
+pub fn fetched(
+    env: &Env,
+    remote: &Remote,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Option<PathBuf>> {
+    let names = names(env, remote)?;
+    system::private_directory(&names.dir)
+        .map_err(|e| Error::io(format!("cannot make {}", names.dir.display()), e))?;
+    // a name that leads elsewhere is someone's, the directory too
+    for path in [&names.dir, &names.archive, &names.part, &names.record] {
+        if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+            return Err(someone(path, "a file of this installer"));
+        }
+    }
+    if there(&names.archive) {
+        // used only as the archive that is expected, read to its end
+        let is_it = names.archive.is_file() && file_sha256(&names.archive)? == remote.sha256;
+        return match is_it {
+            true => Ok(Some(names.archive)),
+            false => Err(someone(&names.archive, "the payload that is fetched")),
+        };
+    }
+    // the record is of this archive, or says nothing
+    let said = recorded(&names.record)
+        .filter(|(sum, _)| *sum == remote.sha256)
+        .and_then(|(_, left)| left);
+    let own = there(&names.part);
+    if own && !left(&names.part, said.as_ref()) {
+        return Err(someone(
+            &names.part,
+            "the part of a fetch that this installer left",
+        ));
+    }
+    // from its first byte the part has more than was left: what the
+    // record knew as the whole part is what the part begins with
+    let begins = said.filter(|_| own).map(|left| Left {
+        whole: false,
+        ..left
+    });
+    record(&names.record, remote, begins.as_ref())?;
+    let how = fetch::How {
+        own,
+        part: Some(&names.part),
+    };
+    let mut marked = Ok(());
+    let tried = fetch::tried_marking(
+        remote,
+        &names.archive,
+        how,
+        stop,
+        progress,
+        &mut |bytes, sum| {
+            let begins = Left {
+                bytes,
+                sha256: sum.to_string(),
+                whole: false,
+            };
+            let wrote = record(&names.record, remote, Some(&begins));
+            if marked.is_ok() {
+                marked = wrote;
+            }
+        },
+    );
+    // the whole of what is left, or that nothing is
+    let whole = match tried.part {
+        true => match (fs::metadata(&names.part), file_sha256(&names.part)) {
+            (Ok(file), Ok(sum)) => Some(Left {
+                bytes: file.len(),
+                sha256: sum,
+                whole: true,
+            }),
+            _ => None,
+        },
+        false => None,
+    };
+    if tried.part == whole.is_some() {
+        record(&names.record, remote, whole.as_ref())?;
+    }
+    marked?;
+    Ok(tried.ended?.then_some(names.archive))
+}
+
+/// The archive and its record taken away once the payload is
+/// installed, and the directory where nothing is left in it. A part
+/// is left: there is none after a fetch that came to its end, and
+/// one that is there is of a fetch that someone may go on with.
+pub fn installed(env: &Env, remote: &Remote) {
+    let Ok(names) = names(env, remote) else {
+        return;
+    };
+    let _ = fs::remove_file(&names.archive);
+    if !there(&names.part) {
+        let _ = fs::remove_file(&names.record);
+    }
+    let _ = fs::remove_dir(&names.dir);
+}

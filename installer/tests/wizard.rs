@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use aildb_desktop::settings::Settings;
 use aildb_desktop::work::Indexing;
-use aildb_installer::fetch::Remote;
+use aildb_installer::cache;
+use aildb_installer::fetch::{self, Remote};
 use aildb_installer::install::Said;
 use aildb_installer::model::{self, Model, Offered};
 use aildb_installer::payload::Payload;
@@ -461,8 +462,14 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
         &m.top.path().join("commands/nvidia-smi"),
         b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
     );
-    let fetched_to = std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256));
-    let _ = fs::remove_file(&fetched_to);
+    // it is fetched into a directory of the installer, among the
+    // caches of the user
+    let env = Env::of(&[("HOME", m.home())]);
+    let fetched_to = cache::place(&env, &remote).unwrap();
+    assert_eq!(
+        fetched_to.parent().unwrap(),
+        m.home().join(".cache/aildb-installer")
+    );
 
     let mut w = Wizard::new(m.setup(Some(remote)), false);
     assert_eq!(w.offered(), ["cpu", "vulkan", "cuda"]);
@@ -496,7 +503,159 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
             .agreed
             .contains(&"the licence of the libraries of CUDA".to_string())
     );
-    let _ = fs::remove_file(&fetched_to);
+    // installed, and nothing of the fetch is left
+    assert!(!fetched_to.parent().unwrap().exists());
+}
+
+/// A wizard on a machine with a card of NVIDIA, with the variant of
+/// CUDA taken, its licence agreed to and no model: what is left is
+/// to install.
+fn with_cuda(m: &Machine, remote: &Remote) -> Wizard {
+    script(
+        &m.top.path().join("commands/nvidia-smi"),
+        b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
+    );
+    let mut w = Wizard::new(m.setup(Some(remote.clone())), false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "cuda");
+    send(&mut w, [Message::AgreeCuda(true), Message::Next, NOTHING]);
+    w
+}
+
+/// The variant of CUDA is fetched into a directory of the installer,
+/// and what is there under one of its names is used only where it
+/// is the installer's: the part of a fetch that was cut is gone on
+/// with, and the archive that is expected is installed without a
+/// fetch, once it was read. A file of someone under the name of the
+/// part, or of the archive, stays as it is, the server is not
+/// asked, and the installation says which file is in the way.
+#[test]
+fn the_variant_of_cuda_is_fetched_where_no_file_of_someone_is_touched() {
+    const THEIRS: &[u8] = b"a file of a person, and no payload";
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    // a machine, a server of the payload, and the names of the fetch
+    let begun = |answer: Answer| {
+        let m = Machine::new();
+        let (url, asked, answer) = serve(cuda.clone(), answer);
+        let remote = Remote {
+            url,
+            sha256: sha256(&cuda),
+            bytes: cuda.len() as u64,
+        };
+        let env = Env::of(&[("HOME", m.home())]);
+        let archive = cache::place(&env, &remote).unwrap();
+        let part = fetch::part(&archive);
+        (m, remote, asked, answer, archive, part)
+    };
+    let installed = |w: &Wizard, archive: &Path| {
+        let done = w.perform(&mut |_| {}).unwrap();
+        assert_eq!(done.manifest.variant, "cuda");
+        assert_eq!(done.notes, Vec::<String>::new());
+        assert!(!archive.parent().unwrap().exists());
+    };
+
+    // a connection that is cut after 19 bytes: the part stays, and
+    // the next time goes on from it
+    let (m, remote, asked, answer, archive, part) = begun(Answer::Cut(19));
+    let w = with_cuda(&m, &remote);
+    let cut = w.perform(&mut |_| {}).unwrap_err();
+    assert!(cut.starts_with("cannot fetch"), "{cut}");
+    assert_eq!(fs::read(&part).unwrap(), cuda[..19]);
+    assert!(!archive.exists());
+    assert!(!m.home().join(".local/share/aildb").exists());
+    *answer.lock().unwrap() = Answer::File;
+    installed(&w, &archive);
+    assert_eq!(*asked.lock().unwrap(), ["", "19-"]);
+
+    // a file of someone under the name of the part, where no fetch
+    // of the installer left one: it stays, and no server is asked
+    let (m, remote, asked, _, archive, part) = begun(Answer::File);
+    let w = with_cuda(&m, &remote);
+    fs::create_dir_all(part.parent().unwrap()).unwrap();
+    fs::write(&part, &THEIRS[..17]).unwrap();
+    let refused = w.perform(&mut |_| {}).unwrap_err();
+    assert!(
+        refused.starts_with(&format!(
+            "{} is there already and is not the part of a fetch that this installer left",
+            part.display()
+        )) && refused.contains("Move it away"),
+        "{refused}"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&part).unwrap(), THEIRS[..17]);
+    assert!(!archive.exists());
+    assert!(!m.home().join(".local/share/aildb").exists());
+    // moved away, the variant is fetched and installed
+    fs::remove_file(&part).unwrap();
+    installed(&w, &archive);
+    assert_eq!(*asked.lock().unwrap(), [""]);
+
+    // and where a fetch left a part that someone wrote another file
+    // over, of the same length: it is not gone on with either
+    let (m, remote, asked, answer, archive, part) = begun(Answer::Cut(19));
+    let w = with_cuda(&m, &remote);
+    w.perform(&mut |_| {}).unwrap_err();
+    assert_eq!(fs::read(&part).unwrap(), cuda[..19]);
+    fs::write(&part, &THEIRS[..19]).unwrap();
+    *answer.lock().unwrap() = Answer::File;
+    let refused = w.perform(&mut |_| {}).unwrap_err();
+    assert!(
+        refused.contains("is not the part of a fetch that this installer left"),
+        "{refused}"
+    );
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(&part).unwrap(), THEIRS[..19]);
+    assert!(!archive.exists());
+
+    // a file of someone under the name of the archive: it stays, no
+    // server is asked, and nothing is installed from it
+    let (m, remote, asked, _, archive, part) = begun(Answer::File);
+    let w = with_cuda(&m, &remote);
+    fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    fs::write(&archive, THEIRS).unwrap();
+    let refused = w.perform(&mut |_| {}).unwrap_err();
+    assert!(
+        refused.starts_with(&format!(
+            "{} is there already and is not the payload that is fetched",
+            archive.display()
+        )) && refused.contains("Move it away"),
+        "{refused}"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&archive).unwrap(), THEIRS);
+    assert!(!part.exists());
+    assert!(!m.home().join(".local/share/aildb").exists());
+
+    // a file that is put there while the payload is fetched stays
+    // too, and what was fetched is in the part
+    fs::remove_file(&archive).unwrap();
+    let mut put = false;
+    let refused = w
+        .perform(&mut |s| {
+            if matches!(s, Said::Fetched { done, .. } if done > 0) && !put {
+                put = true;
+                fs::write(&archive, THEIRS).unwrap();
+            }
+        })
+        .unwrap_err();
+    assert!(put && refused.contains("is there already"), "{refused}");
+    assert_eq!(fs::read(&archive).unwrap(), THEIRS);
+    assert_eq!(fs::read(&part).unwrap(), cuda);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    // the name is free again: the part is the archive, with no fetch
+    fs::remove_file(&archive).unwrap();
+    installed(&w, &archive);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+
+    // the archive that is expected, there already: it is read and
+    // installed, and no server is asked
+    let (m, remote, asked, _, archive, _) = begun(Answer::File);
+    let w = with_cuda(&m, &remote);
+    fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    fs::write(&archive, &cuda).unwrap();
+    installed(&w, &archive);
+    assert!(asked.lock().unwrap().is_empty());
 }
 
 /// The file of the settings is where the window of aildb looks for
@@ -557,8 +716,6 @@ fn a_variant_of_cuda_that_is_not_fetched_leads_back_to_the_card() {
         &m.top.path().join("commands/nvidia-smi"),
         b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
     );
-    let _ =
-        fs::remove_file(std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)));
     let mut w = Wizard::new(m.setup(Some(remote)), false);
     send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
     look(&mut w);

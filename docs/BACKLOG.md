@@ -397,3 +397,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   first read answers what is asked until the last, which is made
   anew right before the settings are written
   (`docs/install.md`).
+- [x] The variant of CUDA is fetched into a directory of the
+  installer (2026-12-16): the window and the command line fetched
+  its archive to a name in the directory of temporary files, went
+  on with whatever was under the name of its part, removed that
+  when its sum was another, and wrote the archive over whatever had
+  its name. It is fetched into `aildb-installer` among the caches
+  of the user, with a record of the archive and of its part: a part
+  is gone on with only while it is the one the record says was
+  left, an archive is used only with its SHA-256, a file of someone
+  under either name stays and is named in the error, and the
+  archive takes its name only where nothing has it. A fetch has no
+  way left to go on with a part by its name alone or to write over
+  a file: `fetch` and `fetch_new` are gone (`docs/install.md`).

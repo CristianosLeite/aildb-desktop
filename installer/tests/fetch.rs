@@ -11,6 +11,24 @@ use aildb::error::Error;
 use aildb_installer::fetch::{self, Remote};
 use common::{Answer, serve, sha256};
 
+/// A fetch that is told that the part beside the file is its own,
+/// as what calls a fetch says where it knows the part by more than
+/// its name: it goes on from what is there.
+const OWN: fetch::How = fetch::How {
+    own: true,
+    part: None,
+};
+
+/// Whether the file is there, whole, after a fetch that goes on.
+fn fetch_on(
+    remote: &Remote,
+    to: &std::path::Path,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> aildb::error::Result<bool> {
+    fetch::tried(remote, to, OWN, stop, progress).ended
+}
+
 fn body() -> Vec<u8> {
     (0..300_000u32).map(|i| (i % 251) as u8).collect()
 }
@@ -27,7 +45,7 @@ fn a_file_fetched_whole_and_once() {
     };
     let mut seen = Vec::new();
     let stop = AtomicBool::new(false);
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |done, of| seen.push((done, of))).unwrap());
+    assert!(fetch_on(&remote, &to, &stop, &mut |done, of| seen.push((done, of))).unwrap());
     assert_eq!(fs::read(&to).unwrap(), body());
     assert!(!fetch::part(&to).exists());
     // the progress begins at nothing, grows, and ends at the whole
@@ -36,14 +54,20 @@ fn a_file_fetched_whole_and_once() {
     assert!(seen.windows(2).all(|w| w[0].0 < w[1].0));
     assert_eq!(*asked.lock().unwrap(), [""]);
 
-    // it is there: the server is not asked again
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |_, _| panic!("fetched")).unwrap());
-    assert_eq!(asked.lock().unwrap().len(), 1);
-
-    // a file of that name that is another is fetched over
-    fs::write(&to, b"another").unwrap();
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |_, _| {}).unwrap());
-    assert_eq!(fs::read(&to).unwrap(), body());
+    // it is there: the server is not asked again, and nothing is
+    // fetched over a file, the one that is expected or another
+    for there in [body(), b"another".to_vec()] {
+        fs::write(&to, &there).unwrap();
+        match fetch_on(&remote, &to, &stop, &mut |_, _| panic!("fetched")) {
+            Err(Error::Invalid(text)) => {
+                assert!(text.contains("is there already"), "{text}")
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert_eq!(fs::read(&to).unwrap(), there);
+        assert!(!fetch::part(&to).exists());
+    }
 }
 
 #[test]
@@ -59,7 +83,7 @@ fn a_fetch_that_was_interrupted_goes_on() {
     };
     let stop = AtomicBool::new(false);
     // the connection ends early: what came is kept
-    match fetch::fetch(&remote, &to, &stop, &mut |_, _| {}) {
+    match fetch_on(&remote, &to, &stop, &mut |_, _| {}) {
         Err(Error::Io(text, _)) => assert!(text.starts_with("cannot fetch http://"), "{text}"),
         other => panic!("{other:?}"),
     }
@@ -68,7 +92,7 @@ fn a_fetch_that_was_interrupted_goes_on() {
 
     *answer.lock().unwrap() = Answer::File;
     let mut seen = Vec::new();
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |done, of| seen.push((done, of))).unwrap());
+    assert!(fetch_on(&remote, &to, &stop, &mut |done, of| seen.push((done, of))).unwrap());
     assert_eq!(fs::read(&to).unwrap(), body());
     assert_eq!(*asked.lock().unwrap(), ["", "100000-"]);
     assert_eq!(seen.first(), Some(&(100_000, 300_000)));
@@ -77,14 +101,14 @@ fn a_fetch_that_was_interrupted_goes_on() {
     fs::remove_file(&to).unwrap();
     fs::write(fetch::part(&to), &body()[..7]).unwrap();
     *answer.lock().unwrap() = Answer::Whole;
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |_, _| {}).unwrap());
+    assert!(fetch_on(&remote, &to, &stop, &mut |_, _| {}).unwrap());
     assert_eq!(fs::read(&to).unwrap(), body());
 
     // what was left is longer than the file: it is fetched anew
     fs::remove_file(&to).unwrap();
     fs::write(fetch::part(&to), vec![1u8; 400_000]).unwrap();
     *answer.lock().unwrap() = Answer::File;
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |_, _| {}).unwrap());
+    assert!(fetch_on(&remote, &to, &stop, &mut |_, _| {}).unwrap());
     assert_eq!(fs::read(&to).unwrap(), body());
 }
 
@@ -99,7 +123,7 @@ fn a_fetch_that_is_stopped() {
         bytes: 300_000,
     };
     let stop = AtomicBool::new(false);
-    let whole = fetch::fetch(&remote, &to, &stop, &mut |done, _| {
+    let whole = fetch_on(&remote, &to, &stop, &mut |done, _| {
         if done > 0 {
             stop.store(true, Ordering::Relaxed);
         }
@@ -109,7 +133,7 @@ fn a_fetch_that_is_stopped() {
     let kept = fs::metadata(fetch::part(&to)).unwrap().len();
     assert!(kept > 0 && kept < 300_000, "{kept}");
     stop.store(false, Ordering::Relaxed);
-    assert!(fetch::fetch(&remote, &to, &stop, &mut |_, _| {}).unwrap());
+    assert!(fetch_on(&remote, &to, &stop, &mut |_, _| {}).unwrap());
     assert_eq!(fs::read(&to).unwrap(), body());
 }
 
@@ -124,7 +148,7 @@ fn a_file_that_is_not_the_one_expected() {
         sha256: sha256(b"another file"),
         bytes: 300_000,
     };
-    match fetch::fetch(&other, &to, &stop, &mut |_, _| {}) {
+    match fetch_on(&other, &to, &stop, &mut |_, _| {}) {
         Err(Error::Invalid(text)) => {
             assert!(text.contains("is not the file that is expected"), "{text}");
             assert!(text.contains(&sha256(&body())), "{text}");
@@ -135,7 +159,7 @@ fn a_file_that_is_not_the_one_expected() {
     assert_eq!(fs::read_dir(top.path()).unwrap().count(), 0);
 
     *answer.lock().unwrap() = Answer::Missing;
-    match fetch::fetch(&other, &to, &stop, &mut |_, _| {}) {
+    match fetch_on(&other, &to, &stop, &mut |_, _| {}) {
         Err(Error::Io(_, e)) => assert_eq!(e.to_string(), "status 404"),
         other => panic!("{other:?}"),
     }
@@ -145,7 +169,7 @@ fn a_file_that_is_not_the_one_expected() {
         ..other
     };
     assert!(matches!(
-        fetch::fetch(&gone, &to, &stop, &mut |_, _| {}),
+        fetch_on(&gone, &to, &stop, &mut |_, _| {}),
         Err(Error::Io(..))
     ));
     assert_eq!(fs::read_dir(top.path()).unwrap().count(), 0);
@@ -176,7 +200,7 @@ fn a_file_fetched_where_none_is() {
     // a file that is put there while it is fetched stays, and what
     // was fetched is beside it
     let mut put = false;
-    taken(fetch::fetch_new(&remote, &to, &stop, &mut |done, _| {
+    taken(fetch_on(&remote, &to, &stop, &mut |done, _| {
         if done > 0 && !put {
             put = true;
             fs::write(&to, b"of a person").unwrap();
@@ -186,20 +210,20 @@ fn a_file_fetched_where_none_is() {
     assert_eq!(fs::read(fetch::part(&to)).unwrap(), body());
     // nothing is asked of the server while the name is taken, also by
     // the file that is expected or by a link that leads nowhere
-    taken(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| {}));
+    taken(fetch_on(&remote, &to, &stop, &mut |_, _| {}));
     fs::write(&to, body()).unwrap();
-    taken(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| {}));
+    taken(fetch_on(&remote, &to, &stop, &mut |_, _| {}));
     #[cfg(unix)]
     {
         fs::remove_file(&to).unwrap();
         std::os::unix::fs::symlink(top.path().join("nowhere"), &to).unwrap();
-        taken(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| {}));
+        taken(fetch_on(&remote, &to, &stop, &mut |_, _| {}));
     }
     assert_eq!(asked.lock().unwrap().len(), 1);
     // the name is free: what was fetched takes it, and is not
     // fetched again
     fs::remove_file(&to).unwrap();
-    assert!(fetch::fetch_new(&remote, &to, &stop, &mut |_, _| panic!("fetched")).unwrap());
+    assert!(fetch_on(&remote, &to, &stop, &mut |_, _| panic!("fetched")).unwrap());
     assert_eq!(fs::read(&to).unwrap(), body());
     assert!(!fetch::part(&to).exists());
     assert_eq!(asked.lock().unwrap().len(), 1);
@@ -219,38 +243,26 @@ fn the_part_that_a_fetch_leaves() {
         bytes: 300_000,
     };
     let stop = AtomicBool::new(false);
-    let tried = |remote: &Remote, new: bool, stop: &AtomicBool| {
-        let tried = fetch::tried(
-            remote,
-            &to,
-            fetch::How {
-                new,
-                own: true,
-                part: None,
-            },
-            stop,
-            &mut |done, _| {
-                if done > 0 && new {
-                    stop.store(true, Ordering::Relaxed);
-                }
-            },
-        );
+    let tried = |remote: &Remote, stops: bool, stop: &AtomicBool| {
+        let tried = fetch::tried(remote, &to, OWN, stop, &mut |done, _| {
+            if done > 0 && stops {
+                stop.store(true, Ordering::Relaxed);
+            }
+        });
         // what it says is what is so
         assert_eq!(tried.part, part.exists(), "{tried:?}");
         tried
     };
-    for new in [false, true] {
-        // a server that has no such file, and one that is not there:
-        // nothing was written
-        let none = tried(&remote, new, &stop);
-        assert!(none.ended.is_err() && !none.part, "{none:?}");
-        let gone = Remote {
-            url: "http://127.0.0.1:1/file".to_string(),
-            ..remote.clone()
-        };
-        let none = tried(&gone, new, &stop);
-        assert!(none.ended.is_err() && !none.part, "{none:?}");
-    }
+    // a server that has no such file, and one that is not there:
+    // nothing was written
+    let none = tried(&remote, false, &stop);
+    assert!(none.ended.is_err() && !none.part, "{none:?}");
+    let gone = Remote {
+        url: "http://127.0.0.1:1/file".to_string(),
+        ..remote.clone()
+    };
+    let none = tried(&gone, false, &stop);
+    assert!(none.ended.is_err() && !none.part, "{none:?}");
     // other bytes than the sum says: what came is taken away
     *answer.lock().unwrap() = Answer::File;
     let other = Remote {
@@ -278,7 +290,7 @@ fn the_part_that_a_fetch_leaves() {
     *answer.lock().unwrap() = Answer::File;
     fs::remove_file(&part).unwrap();
     let mut put = false;
-    let taken = fetch::tried(&remote, &to, fetch::How::NEW, &stop, &mut |done, _| {
+    let taken = fetch::tried(&remote, &to, OWN, &stop, &mut |done, _| {
         if done > 0 && !put {
             put = true;
             fs::write(&to, b"of a person").unwrap();
@@ -286,7 +298,7 @@ fn the_part_that_a_fetch_leaves() {
     });
     assert!(taken.ended.is_err() && taken.part && part.is_file());
     fs::remove_file(&to).unwrap();
-    let whole = tried(&remote, true, &stop);
+    let whole = tried(&remote, false, &stop);
     assert!(matches!(whole.ended, Ok(true)) && !whole.part);
     assert_eq!(fs::read(&to).unwrap(), body());
 }
@@ -314,12 +326,8 @@ fn a_part_that_is_not_of_the_fetch() {
             other => panic!("{other:?}"),
         }
     };
-    for new in [false, true] {
-        let how = fetch::How {
-            new,
-            own: false,
-            part: None,
-        };
+    {
+        let how = fetch::How::NEW;
         // there when the fetch begins: the server is not asked
         fs::write(&part, b"of a person").unwrap();
         let before = asked.lock().unwrap().len();
@@ -352,7 +360,8 @@ fn a_part_that_is_not_of_the_fetch() {
         fs::remove_file(&to).unwrap();
     }
     // a part of no bytes that is the fetch's own
-    for how in [fetch::How::AGAIN, fetch::How::NEW] {
+    {
+        let how = OWN;
         fs::write(&part, b"").unwrap();
         let whole = fetch::tried(&remote, &to, how, &stop, &mut |_, _| {});
         assert!(matches!(whole.ended, Ok(true)) && !whole.part, "{whole:?}");
@@ -377,9 +386,9 @@ fn a_part_that_is_another_file_by_the_end() {
         bytes: 300_000,
     };
     for (how, replaced, stops) in [
-        (fetch::How::AGAIN, false, true),
+        (OWN, false, true),
         (fetch::How::NEW, true, true),
-        (fetch::How::AGAIN, true, false),
+        (OWN, true, false),
         (fetch::How::NEW, false, false),
     ] {
         let stop = AtomicBool::new(false);
@@ -433,7 +442,6 @@ fn a_file_fetched_by_a_part_in_another_directory() {
         bytes: 300_000,
     };
     let how = fetch::How {
-        new: true,
         own: false,
         part: Some(&part),
     };
@@ -488,7 +496,7 @@ fn what_a_part_begins_with() {
         fetch::tried_marking(
             &remote,
             &to,
-            fetch::How::NEW,
+            OWN,
             &stop,
             &mut |_, _| {},
             &mut |bytes, sum| {

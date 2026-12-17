@@ -228,9 +228,48 @@ The variant of CUDA has the libraries of CUDA in it and is too
 large to carry. A release has it as a file, and an installer is
 built with its address, its SHA-256 and its size (`AILDB_CUDA_URL`,
 `AILDB_CUDA_SHA256`, `AILDB_CUDA_BYTES`); it then offers `cuda` and
-fetches the file into the directory of temporary files when that
-variant is taken. Built without them it offers no `cuda`, and the
-file is named by `--payload FILE --variant cuda`.
+fetches the file when that variant is taken. Built without them it
+offers no `cuda`, and the file is named by
+`--payload FILE --variant cuda`.
+
+The file is fetched into a directory of the installer among the
+caches of the user, which the installer makes for the user alone
+where the system has such a thing and which no other program
+writes in: `aildb-installer` in `$XDG_CACHE_HOME` or `~/.cache` on
+Linux, in `~/Library/Caches` on macOS and in `%LOCALAPPDATA%` on
+Windows. It has three names there, each with the first 12
+characters of the SHA-256 of the archive: `cuda-<12>.tar.gz`, the
+archive once it is whole; `cuda-<12>.tar.gz.part` while it is
+fetched; and `cuda-<12>.json`, a record of the sum of the archive
+and of what the part is known by, as the manifest says it of the
+part of a model (`bytes`, `sha256`, `whole`). A part is gone on
+with only where the record is of that archive and the file is the
+whole of what the record says was left, or begins so where the
+installer was ended while it added to it, or has no byte. An
+archive that is there is used only once it was read to its end and
+has the SHA-256 that is expected. Any other file under the name of
+the part or of the archive, and a name that is a link, is
+someone's: it stays as it is, no server is asked, and the
+installation fails with a line that names the file and says to
+move it away. The archive takes its name only where nothing has
+it, as a file of a model does. Once the variant is installed the
+archive and the record are taken away, and the directory where
+nothing is left in it; a fetch that was stopped or cut and an
+installation that failed leave what came there for the next time,
+and nothing takes it away if there is none. Until 2026-12-16 the
+file was `aildb-cuda-<SHA-256>.tar.gz` in the directory of
+temporary files, where every program writes: a file that was there
+under the name of its part was added to, and removed when it had
+not the sum, and one under the name of the archive was written
+over. `installer/tests/wizard.rs` has, through the installation of
+the window, a connection that is cut after 19 bytes and the fetch
+that goes on from them, a file of a person under the name of the
+part, with and without a record of a fetch, one under the name of
+the archive, there before the fetch and put there during it, and
+the archive that is expected there already;
+`installer/tests/cache.rs` stops a fetch, goes on with it, puts
+back the record and the part as they were while bytes were added,
+and reads the record at each.
 
 ## The model
 
@@ -293,12 +332,16 @@ and its SHA-256 is that one. The part of a file of a model is in a
 directory of its own in the one of the models,
 `models/fetching/<the first 12 characters of the SHA-256>-<name>.part`,
 where no other program writes ([the manifest](#the-manifest) has
-why); the archive of a variant that the window fetches is written as
-`<name>.part` beside its file, in a directory of the installer. A
+why); the archive of the variant of CUDA is written as
+`<name>.part` beside its file, in a directory of the installer
+([the variant](#the-variant)). A
 fetch that was interrupted goes on
-from the bytes that are there, by a request for the rest; a server
-that answers with the whole file has it written anew. A file that
-is there with that SHA-256 is not fetched.
+from the bytes that are there, by a request for the rest, where
+what is there is known to be its own; a server
+that answers with the whole file has it written anew. Nothing is
+fetched over a file: a file takes its name only where nothing has
+it, and one that is there with that SHA-256 is found by the
+installation, which does not fetch then.
 
 A file under the name of the model that no installation listed is
 someone else's. If it is the file that would be fetched, it is used
