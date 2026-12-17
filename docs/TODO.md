@@ -22,6 +22,13 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
 - [ ] The prefixes of the model that embeds pictures: it is
   installed with none, as aildb measured it, and no other was
   compared.
+- [ ] The licence of a model agreed to only by whoever will use
+  that model, after 0.2.0: it is asked for in one place, where the
+  model is chosen, and no more in a step before the choice, and it
+  is not asked for again where the model is installed already and
+  nothing of it is fetched. In 0.2.0 the step of the options still
+  shows the box and the note of the origin of the files beside the
+  line that says that nothing is fetched.
 
 - [ ] The variant of Vulkan on a card of less than 4 GiB, as the
   GeForce MX110 of the report of 2026-12-15, with what
