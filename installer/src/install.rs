@@ -65,11 +65,17 @@ pub struct Asked {
 pub enum Said {
     /// A part of it begins.
     Part(&'static str),
-    /// This model is about to be fetched, and is about so much, as
-    /// `about 84 MB`: the one that is fetched, which is another than
-    /// the one that was asked for where the variant turned out not
-    /// to compute on a card.
+    /// This model is about to be fetched, and what is fetched of it
+    /// is about so much, as `about 84 MB`: the one that is fetched,
+    /// which is another than the one that was asked for where the
+    /// variant turned out not to compute on a card. It is said once
+    /// the files of the model that are there were looked at, and
+    /// read for their sums, so the size is of the files that are
+    /// missing, which are named where the others are there.
     Model { name: String, size: String },
+    /// Every file of this model is there already and has the sum of
+    /// the model: nothing is fetched.
+    There { name: String },
     /// So many bytes of a file that is fetched are there, of so many,
     /// or of 0 where the server does not say.
     Fetched { done: u64, of: u64 },
@@ -268,6 +274,11 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
 /// then its projector, where the model has one.
 pub const FETCHING: [&str; 2] = ["Fetching the model", "Fetching the projector of the model"];
 
+/// What it says while it looks at the files of a model that are
+/// there already, before it knows whether one is fetched: each is
+/// read to its end for its sum.
+pub const CHECKING: &str = "Checking the model that is installed";
+
 /// What it says once every file of a model that it fetches is there,
 /// before it names the model in the settings of the window.
 pub const NAMING: &str = "Naming the model in the settings";
@@ -296,11 +307,15 @@ fn the_model(
 ) -> Result<()> {
     let (file, named, fetched) = match model {
         Model::Fetch(offered) => {
-            said(Said::Model {
-                name: offered.name.clone(),
-                size: offered.size(),
-            });
-            said(Said::Part(FETCHING[0]));
+            // what is fetched is said once the files that are there
+            // were looked at: until then it reads them, if any is
+            if offered
+                .files()
+                .iter()
+                .any(|(name, remote)| found(&done.places.models, name, remote))
+            {
+                said(Said::Part(CHECKING));
+            }
             done.manifest.directory(&done.places.models)?;
             let mut sums = Sums::default();
             let files: Vec<(PathBuf, &fetch::Remote)> = offered
@@ -313,7 +328,7 @@ fn the_model(
             // then others than the last installation said
             let listed = |to: &PathBuf| done.manifest.entries.contains(&Entry::Kept(to.clone()));
             let newly = files.iter().any(|(to, _)| !listed(to));
-            let fetched = the_files(asked, done, said, &files, &mut sums);
+            let fetched = the_files(asked, done, said, offered, &files, &mut sums);
             // the directory of the parts is there only while a part
             // is, and the one of a revision only while a file is: one
             // that someone has a file in stays
@@ -429,20 +444,55 @@ fn the_files(
     asked: &Asked,
     done: &mut Done,
     said: &mut dyn FnMut(Said),
+    offered: &model::Offered,
     files: &[(PathBuf, &fetch::Remote)],
     sums: &mut Sums,
 ) -> Result<()> {
     // every file is looked at before one is fetched, so that nothing
     // is fetched for a model whose other file cannot be written
     let mut needed = 0u64;
+    let mut there = Vec::new();
+    let mut looked = Ok(());
     for (to, remote) in files {
-        if ours(done, to, remote, sums, said)? {
-            // what its part has is there already
-            let part = part_of(done, to, remote);
-            let have = fs::metadata(&part).map_or(0, |part| part.len());
-            needed += remote.bytes.saturating_sub(have);
+        match ours(done, to, remote, sums, said) {
+            Ok(true) => {
+                // what its part has is there already
+                let part = part_of(done, to, remote);
+                let have = fs::metadata(&part).map_or(0, |part| part.len());
+                needed += remote.bytes.saturating_sub(have);
+                there.push(false);
+            }
+            Ok(false) => there.push(true),
+            Err(e) => {
+                looked = Err(e);
+                break;
+            }
         }
     }
+    // a model that cannot be fetched is said as one that would have
+    // been, whole: the error says why it is not
+    if looked.is_err() {
+        there = Vec::new();
+    }
+    // now it is known what is fetched, and it is said before any of
+    // it is: the files that are missing, or nothing
+    let fetches = match offered.still(&there) {
+        Some(size) => {
+            said(Said::Model {
+                name: offered.name.clone(),
+                size,
+            });
+            said(Said::Part(FETCHING[0]));
+            true
+        }
+        None => {
+            said(Said::There {
+                name: offered.name.clone(),
+            });
+            false
+        }
+    };
+    looked?;
     // nor where the disk has no room for what is still to come: the
     // files that are missing, less what a part has of each. A file
     // takes its name as a second name of its part, which needs none
@@ -453,14 +503,59 @@ fn the_files(
     // what is used, fetched or left. A file that was read for its
     // sum is not read again for that: the last look reads it
     for (at, (to, remote)) in files.iter().enumerate() {
-        if at > 0 {
+        if fetches && at > 0 {
             said(Said::Part(FETCHING[1]));
         }
         if ours(done, to, remote, sums, said)? {
+            // a file that was there at the first look and is gone
+            // by now is fetched after all, and that is said
+            if !fetches {
+                said(Said::Part(FETCHING[at.min(1)]));
+            }
             fetched(asked, done, said, to, remote)?;
         }
     }
     Ok(())
+}
+
+/// Whether something that may be the file `name` of a model is in
+/// the directory of the models, under the name of its revision or
+/// under its name alone: it is read then, before anything is
+/// fetched.
+fn found(models: &Path, name: &str, remote: &fetch::Remote) -> bool {
+    let file = |path: &Path| fs::symlink_metadata(path).is_ok_and(|m| m.is_file());
+    file(&model::place(models, name, &remote.sha256)) || file(&models.join(name))
+}
+
+/// Of each file of a model that is offered, whether the installation
+/// in these places has it already, as far as that is known without
+/// reading it: the manifest lists it, under the name of its revision
+/// or under its name alone, and a file of the length of the model's
+/// is there. It is what a person is told before an installation,
+/// which reads each file for its sum and fetches the one that is
+/// another after all.
+pub fn there(places: &Places, offered: &model::Offered) -> Vec<bool> {
+    let manifest = Manifest::load(&places.files.join(Manifest::NAME)).ok();
+    let listed = |path: &Path| {
+        manifest
+            .as_ref()
+            .is_some_and(|m| m.entries.contains(&Entry::Kept(path.to_path_buf())))
+    };
+    let whole = |path: &Path, remote: &fetch::Remote| {
+        fs::symlink_metadata(path)
+            .is_ok_and(|m| m.is_file() && (remote.bytes == 0 || m.len() == remote.bytes))
+    };
+    offered
+        .files()
+        .into_iter()
+        .map(|(name, remote)| {
+            let revision = model::place(&places.models, name, &remote.sha256);
+            let flat = places.models.join(name);
+            [revision, flat]
+                .iter()
+                .any(|path| listed(path) && whole(path, remote))
+        })
+        .collect()
 }
 
 /// The manifest lists a file of a model only while the file under

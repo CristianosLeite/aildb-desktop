@@ -485,7 +485,26 @@ Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts too
 ```
 
 and with the variant of the processor the model of texts is
-`nomic-embed-text v1.5, about 84 MB`. Under that line are the
+`nomic-embed-text v1.5, about 84 MB`. Since 2026-12-17 the line is
+of what is still fetched where the installation in the directory
+of the files has files of the model: a file that its manifest
+lists, under the name of its revision or under its name alone, and
+that is there with the length of the model's, is not fetched, and
+the line says so, for a model that is whole, for one of two files
+of which one is there, and before an answer:
+
+```
+Qwen3-VL-Embedding-2B is installed already: nothing is fetched. Its files are checked when the installation runs.
+Download: Qwen3-VL-Embedding-2B, about 1.1 GB, the file Qwen3-VL-Embedding-2B-Q4_K_M.gguf: its other file is installed already. It embeds texts too, and is larger and slower than the model of texts.
+Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, installed already.
+```
+
+No file is read for that line, since the step is drawn from it: a
+file that is another with the same length is found by the
+installation, which reads each file for its sum and fetches the
+one that is not the model's. The line follows the directory of the
+files as it is typed. It said `Download:` and the size of the
+whole model whatever was installed. Under that line are the
 agreement to the licence of the model that the answer chose, which
 is asked again when the answer is another, and then the note of
 that model. `Install` gives nothing until the question is answered
@@ -520,7 +539,12 @@ of the model that the installation fetches
 ([without a window](#without-a-window)). The step of the
 installation in the window says the same under the part that runs,
 as `Download: <name>, <size>.`, while the bytes of a fetch are
-shown.
+shown. Where files of the model are there, the installation reads
+them first, under the part `Checking the model that is installed`,
+and says what is fetched once it knows: the size is of the files
+that are missing, with their names, and where none is missing the
+part stays, no part of a fetch is said, and the line is
+`<name> is installed already: nothing is fetched.`
 
 The two files are fetched one after the other, each as the one file
 of a model of texts is: as a part in `models/fetching` until it is whole and its
@@ -1179,7 +1203,14 @@ once the variant that was installed said its devices, right before
 the fetch: with a variant for a card that lists none here it names
 nomic-embed-text and its 84 MB, and with `--picture-model` the pair
 whatever the variant lists. It was printed before the installation
-began, of the model that was asked for.
+began, of the model that was asked for. Since 2026-12-17 it is
+printed once the files of the model that are there were read for
+their sums, and is of what is missing: where one file of two is
+there it ends with `the file <name>: its other file is installed
+already`, and where every file is there the line is `the model
+<name> is installed already: nothing is fetched`. A model that
+cannot be fetched, as one whose name a file of someone has, is
+said whole, and the note says why it was not.
 `installer/tests/command.rs` has both with a payload whose `aildb`
 lists the processor alone.
 It prints one line when it is done, and what a person should know

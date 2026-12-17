@@ -230,6 +230,38 @@ impl Offered {
             _ => format!("{all}, in two files"),
         }
     }
+
+    /// What is still fetched for it where some of its files are
+    /// there already, `there` saying of each file, in the order of
+    /// `files`, whether it is: nothing where every file is, what
+    /// `size` says where none is, and otherwise the size of the
+    /// files that are missing with their names, as `about 819 MB,
+    /// the file mmproj.gguf: its other file is installed already`.
+    pub fn still(&self, there: &[bool]) -> Option<String> {
+        let files = self.files();
+        let is_there = |at: usize| there.get(at).copied().unwrap_or(false);
+        let missing: Vec<&(&str, &Remote)> = files
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !is_there(*at))
+            .map(|(_, file)| file)
+            .collect();
+        if missing.is_empty() {
+            return None;
+        }
+        if missing.len() == files.len() {
+            return Some(self.size());
+        }
+        let size = match missing.iter().any(|(_, remote)| remote.bytes == 0) {
+            true => "of a size that is not known".to_string(),
+            false => about(missing.iter().map(|(_, remote)| remote.bytes).sum()),
+        };
+        let names: Vec<&str> = missing.iter().map(|(name, _)| *name).collect();
+        Some(format!(
+            "{size}, the file {}: its other file is installed already",
+            names.join(", ")
+        ))
+    }
 }
 
 /// A number of bytes that are to be fetched, rounded as a person
@@ -261,6 +293,12 @@ pub fn offered(variant: &str) -> Offered {
 /// about how much.
 pub fn fetched_line(name: &str, size: &str) -> String {
     format!("the model {name} is fetched: {size}")
+}
+
+/// What the command line says where every file of the model is
+/// there already, and was read for its sum: nothing is fetched.
+pub fn there_line(name: &str) -> String {
+    format!("the model {name} is installed already: nothing is fetched")
 }
 
 /// What `--help` says of the models: which is fetched with which

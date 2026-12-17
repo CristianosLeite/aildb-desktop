@@ -306,10 +306,14 @@ fn run(args: Args) -> Result<()> {
     // what is fetched, and about how much, before any of it is: the
     // installation says it once it knows which model that is, after
     // the variant that was installed was asked for its devices
-    let done = install::install(&env, &asked, &mut |said| {
-        if let Said::Model { name, size } = said {
+    let done = install::install(&env, &asked, &mut |said| match said {
+        Said::Model { name, size } => {
             let _ = writeln!(out, "{}", model::fetched_line(&name, &size));
         }
+        Said::There { name } => {
+            let _ = writeln!(out, "{}", model::there_line(&name));
+        }
+        _ => {}
     })?;
     // installed: the payload that was fetched for it goes, while it
     // is the file that was fetched

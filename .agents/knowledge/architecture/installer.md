@@ -1,6 +1,6 @@
 ---
 title: The installer
-last-verified: 2026-12-16
+last-verified: 2026-12-17
 sources: docs/install.md, installer/, tools/dist.sh, Containerfile, .github/workflows/release.yml
 status: current
 ---
@@ -192,6 +192,32 @@ follows was chosen on 2026-12-13 and waits for review.
   `Said` is no `Copy` since then. The line is said also where both
   files are there and nothing is fetched. The wording in the window
   waits for review.
+- **What is said to be fetched is what is missing** (2026-12-17).
+  Over an installation that had the model of pictures, the step of
+  the options said `Download: Qwen3-VL-Embedding-2B, about 1.9 GB,
+  in two files`, the step of the installation ran the part
+  `Fetching the model` while it read the two files for their sums,
+  and the command line printed that the model is fetched: nothing
+  was. The installation now says the model once the first look at
+  its files is done (`the_files`): `Said::Model` with the size of
+  the files that are missing (`Offered::still`), which names them
+  where the others are there, or `Said::There` where none is
+  missing. Until then, where a file is under one of the names, the
+  part is `CHECKING`; the parts of `FETCHING` are said only where
+  something is fetched, or where a file that was there is gone by
+  its turn. A model whose look fails is said whole, so that the
+  line and the note that follows are of the same model. The step
+  of the options asks `install::there`, the manifest of the
+  directory of the files and the length of each file, and reads no
+  file: the step is drawn from it at every event, and a read of 1.9
+  GB there would hold the window; what it says is checked by the
+  installation, and the line says so. Rejected: a file that no
+  manifest lists said to be installed by its length alone, since
+  nothing says whose it is and the installation reads it before it
+  uses it; and the sums read when the step opens, for the seconds
+  it takes. The agreement to the licence of the model is asked for
+  also where nothing is fetched, as before. The manifest is read
+  at each draw of the step, which was not timed.
 - **The model is asked for as what will be indexed** (2026-12-16).
   The step had a row of four badges, `Texts`, `Texts and pictures`,
   `A file on this disk` and `No model`, with the first taken: a

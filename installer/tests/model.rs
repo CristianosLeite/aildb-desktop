@@ -13,7 +13,7 @@ use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::manifest::{Entry, Left, Manifest};
 use aildb_installer::model::{self, Model};
 use aildb_installer::payload::Payload;
-use aildb_installer::system::{Env, Wanted};
+use aildb_installer::system::{self, Env, Wanted};
 use common::{Answer, payload, serve, sha256, tree};
 
 fn settings(at: &Path) -> serde_json::Value {
@@ -1014,12 +1014,20 @@ fn a_projector_that_is_another_when_its_turn_comes() {
     fs::create_dir_all(projector.parent().unwrap()).unwrap();
     fs::write(&file, PICTURES).unwrap();
     fs::write(&projector, PROJECTOR).unwrap();
+    // both files are there, so nothing is fetched and no part of a
+    // fetch is said: its turn has gone when it is read the second
+    // time, for the last look
+    let mut reads = 0;
     let done = install::install(&env, &a, &mut |s| {
-        if s == Said::Part("Fetching the projector of the model") {
-            fs::rename(&file, top.path().join("away")).unwrap();
+        if s == Said::Read(file.clone()) {
+            reads += 1;
+            if reads == 2 {
+                fs::rename(&file, top.path().join("away")).unwrap();
+            }
         }
     })
     .unwrap();
+    assert_eq!(reads, 2);
     assert!(
         done.notes[0].contains("is not the file of the model any more"),
         "{:?}",
@@ -2422,7 +2430,7 @@ fn a_file_of_a_model_that_is_there_is_read_twice() {
     // it is found so by the last read, whatever the first one said
     let mut changed = false;
     let done = install::install(&env, &a, &mut |s| {
-        if s == Said::Part(install::FETCHING[1]) && !changed {
+        if matches!(s, Said::There { .. }) && !changed {
             changed = true;
             fs::write(&alone[0], b"another file by now").unwrap();
         }
@@ -3055,4 +3063,135 @@ fn the_files_of_the_revision_before_are_said_once_with_their_paths() {
     );
     assert_eq!(fs::read(&model).unwrap(), vec![7u8; 2_000_000]);
     assert!(!projector.exists());
+}
+
+/// What an installation says it fetches is what is missing of the
+/// model once the files that are there were read: the whole model
+/// where none is, nothing where every file is, with the part named
+/// for the reading that it does, and the one file that is missing by
+/// its name. What a person is told before, by the manifest and the
+/// length of each file, says the same.
+#[test]
+fn what_is_said_to_be_fetched_is_what_is_missing() {
+    let top = tempfile::tempdir().unwrap();
+    let (offered, servers) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered.clone()));
+    let places = system::places(&env, None).unwrap();
+    let models = home.join(".local/share/aildb/models");
+    let projector = file_of(&models, model::PICTURE_PROJECTOR, PROJECTOR);
+    // the parts and what is said of the model, without the bytes
+    // and the reads
+    let said = |a: &Asked| {
+        let mut all = Vec::new();
+        let done = install::install(&env, a, &mut |s| {
+            if !matches!(s, Said::Fetched { .. } | Said::Read(_)) {
+                all.push(s);
+            }
+        })
+        .unwrap();
+        assert!(done.notes.is_empty(), "{:?}", done.notes);
+        let from = all
+            .iter()
+            .position(|s| {
+                matches!(s, Said::Model { .. } | Said::There { .. })
+                    || *s == Said::Part(install::CHECKING)
+            })
+            .unwrap();
+        all.split_off(from)
+    };
+    let requests = || {
+        (
+            servers[0].1.lock().unwrap().len(),
+            servers[1].1.lock().unwrap().len(),
+        )
+    };
+    let name = "Qwen3-VL-Embedding-2B".to_string();
+
+    // nothing is there: the model is fetched whole, and nothing is
+    // checked before
+    assert_eq!(install::there(&places, &offered), [false, false]);
+    assert_eq!(
+        said(&a),
+        [
+            Said::Model {
+                name: name.clone(),
+                size: offered.size(),
+            },
+            Said::Part(install::FETCHING[0]),
+            Said::Part(install::FETCHING[1]),
+            Said::Part(install::NAMING),
+        ]
+    );
+    assert_eq!(requests(), (1, 1));
+
+    // both files are there: they are read, nothing is fetched, and
+    // no part of a fetch is said
+    assert_eq!(install::there(&places, &offered), [true, true]);
+    assert_eq!(
+        said(&a),
+        [
+            Said::Part(install::CHECKING),
+            Said::There { name: name.clone() },
+            Said::Part(install::NAMING),
+        ]
+    );
+    assert_eq!(requests(), (1, 1));
+    assert_eq!(
+        model::there_line(&name),
+        "the model Qwen3-VL-Embedding-2B is installed already: nothing is fetched"
+    );
+
+    // the projector is gone: it alone is fetched, and is named
+    fs::remove_file(&projector).unwrap();
+    assert_eq!(install::there(&places, &offered), [true, false]);
+    let size = "less than 1 MB, the file mmproj-Qwen3-VL-Embedding-2B-F16.gguf: its other \
+                file is installed already";
+    assert_eq!(offered.still(&[true, false]).as_deref(), Some(size));
+    assert_eq!(
+        said(&a),
+        [
+            Said::Part(install::CHECKING),
+            Said::Model {
+                name: name.clone(),
+                size: size.to_string(),
+            },
+            Said::Part(install::FETCHING[0]),
+            Said::Part(install::FETCHING[1]),
+            Said::Part(install::NAMING),
+        ]
+    );
+    assert_eq!(requests(), (1, 2));
+    assert_eq!(
+        model::fetched_line(&name, size),
+        "the model Qwen3-VL-Embedding-2B is fetched: less than 1 MB, the file \
+         mmproj-Qwen3-VL-Embedding-2B-F16.gguf: its other file is installed already"
+    );
+
+    // what is still fetched of a model, by the files that are there
+    let whole = model::pictures();
+    assert_eq!(whole.still(&[false, false]), Some(whole.size()));
+    assert_eq!(whole.still(&[]), Some(whole.size()));
+    assert_eq!(whole.still(&[true, true]), None);
+    assert_eq!(
+        whole.still(&[false, true]).as_deref(),
+        Some(
+            "about 1.1 GB, the file Qwen3-VL-Embedding-2B-Q4_K_M.gguf: its other file is \
+             installed already"
+        )
+    );
+    assert_eq!(model::nomic().still(&[true]), None);
+    assert_eq!(
+        model::nomic().still(&[false]).as_deref(),
+        Some("about 84 MB")
+    );
+
+    // a file of the right length that the manifest does not list is
+    // not said to be installed, nor one of another length that it
+    // lists: the installation reads the first, and fetches the other
+    let file = file_of(&models, model::PICTURE_FILE, PICTURES);
+    fs::write(&file, &PICTURES[1..]).unwrap();
+    assert_eq!(install::there(&places, &offered), [false, true]);
+    fs::write(&file, PICTURES).unwrap();
+    let other = system::places(&env, Some(&top.path().join("other"))).unwrap();
+    assert_eq!(install::there(&other, &offered), [false, false]);
 }

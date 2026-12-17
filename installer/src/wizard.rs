@@ -303,6 +303,16 @@ impl Wizard {
         Manifest::load(&places.files.join(Manifest::NAME)).ok()
     }
 
+    /// Of each file of a model that is offered, whether the
+    /// installation in the directory of the files has it already,
+    /// by its manifest and the length of the file: no file is read
+    /// for it, since the step is drawn from it.
+    pub fn there(&self, offered: &Offered) -> Vec<bool> {
+        system::places(&self.setup.env, self.directory().as_deref())
+            .map(|places| crate::install::there(&places, offered))
+            .unwrap_or_default()
+    }
+
     /// The programs that have the name of a command already.
     pub fn in_the_way(&self) -> Vec<PathBuf> {
         if !self.wanted.path {
@@ -696,6 +706,9 @@ impl Wizard {
             Message::Said(Said::Read(_)) => {}
             Message::Said(Said::Model { name, size }) => {
                 self.fetches = Some(format!("Download: {name}, {size}."));
+            }
+            Message::Said(Said::There { name }) => {
+                self.fetches = Some(format!("{name} is installed already: nothing is fetched."));
             }
             Message::Stop => self.stop.store(true, Ordering::Relaxed),
             Message::Installed(done) => match done {

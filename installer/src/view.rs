@@ -214,28 +214,43 @@ impl Wizard {
     /// What the step of the options says is fetched, before it is,
     /// with about how much it is: the model that the answers choose,
     /// or, while an answer is missing, the model of either answer, so
-    /// that a person answers knowing both. Nothing where a file or no
-    /// model was taken in the place of an answer.
+    /// that a person answers knowing both. Where the installation in
+    /// the directory of the files has files of the model already, it
+    /// says what is still fetched, which is nothing where it has
+    /// every one. Nothing where a file or no model was taken in the
+    /// place of an answer.
     pub fn download_line(&self) -> Option<String> {
         if self.other.is_some() {
             return None;
         }
         let texts = self.offered_model();
         let pictures = &self.setup.picture_model;
-        Some(match self.chosen() {
-            Some(Chosen::Pictures) => format!(
-                "Download: {}, {}. It embeds texts too, and is larger and slower than the \
-                 model of texts.",
-                pictures.name,
-                pictures.size()
-            ),
-            Some(_) => format!("Download: {}, {}.", texts.name, texts.size()),
+        // what is still fetched of a model, or nothing
+        let still = |offered: &crate::model::Offered| offered.still(&self.there(offered));
+        // what is said of the chosen model
+        let chosen = |offered: &crate::model::Offered, more: &str| match still(offered) {
+            Some(size) => format!("Download: {}, {size}.{more}", offered.name),
             None => format!(
-                "Without pictures: {}, {}. With pictures: {}, {}.",
-                texts.name,
-                texts.size(),
-                pictures.name,
-                pictures.size()
+                "{} is installed already: nothing is fetched. Its files are checked when \
+                 the installation runs.",
+                offered.name
+            ),
+        };
+        // and of one of the two while none is chosen
+        let either = |offered: &crate::model::Offered| match still(offered) {
+            Some(size) => format!("{}, {size}", offered.name),
+            None => format!("{}, installed already", offered.name),
+        };
+        Some(match self.chosen() {
+            Some(Chosen::Pictures) => chosen(
+                pictures,
+                " It embeds texts too, and is larger and slower than the model of texts.",
+            ),
+            Some(_) => chosen(texts, ""),
+            None => format!(
+                "Without pictures: {}. With pictures: {}.",
+                either(texts),
+                either(pictures)
             ),
         })
     }
@@ -358,7 +373,9 @@ impl Wizard {
             Step::Installing => {
                 buttons = buttons.push(space().width(Length::Fill));
                 let stops = self.fetched.is_some();
-                let label = if crate::install::FETCHING.contains(&self.part) {
+                let label = if crate::install::FETCHING.contains(&self.part)
+                    || self.part == crate::install::CHECKING
+                {
                     "Skip the model"
                 } else {
                     "Stop the fetch"
@@ -905,8 +922,11 @@ impl Wizard {
 
     fn view_installing(&self) -> El<'_> {
         let mut progress = column![text(self.part).size(14)].spacing(10);
-        // which model it is, once the installation knows
-        if let Some(fetches) = self.fetches.as_ref().filter(|_| self.fetched.is_some()) {
+        // which model it is, once the installation knows: beside
+        // the bytes of a fetch, or, where nothing is fetched, while
+        // the files that are there are read
+        let shown = self.fetched.is_some() || self.part == crate::install::CHECKING;
+        if let Some(fetches) = self.fetches.as_ref().filter(|_| shown) {
             progress = progress.push(text(fetches).size(12).style(theme::secondary_text));
         }
         match self.fetched {

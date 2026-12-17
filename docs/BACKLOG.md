@@ -475,3 +475,15 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   said to be full, and the part stays for the next time. The
   variant of CUDA is asked for in the same way
   (`docs/install.md`).
+- [x] What is said to be fetched is what is missing: over an
+  installation that has the files of the model, the step of the
+  options said `Download:` and the size of the whole model, the
+  step of the installation ran `Fetching the model` while it read
+  the files, and the command line printed that the model is
+  fetched. The installation says the model once the files that are
+  there were read, with the size and the names of those that are
+  missing, or that the model is installed already and nothing is
+  fetched, under the part `Checking the model that is installed`;
+  the step of the options says the same from the manifest and the
+  length of each file, without reading one (2026-12-17,
+  `docs/install.md`).
