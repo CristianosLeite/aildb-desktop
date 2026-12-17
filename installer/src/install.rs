@@ -1044,7 +1044,14 @@ fn parts_kept(manifest: &Manifest) -> Vec<(PathBuf, u64)> {
 /// fetch begins from its first byte.
 pub fn clean(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
     let mut lines = crate::cache::clean(env);
-    let places = system::places(env, dir)?;
+    // where the place of the system is not known and none is named,
+    // there is no installation to look at, and what was taken away
+    // is still said
+    let places = match system::places(env, dir) {
+        Ok(places) => places,
+        Err(_) if dir.is_none() => return Ok(lines),
+        Err(e) => return Err(e),
+    };
     let at = places.files.join(Manifest::NAME);
     if !at.is_file() {
         return Ok(lines);

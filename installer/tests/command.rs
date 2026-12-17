@@ -345,6 +345,8 @@ fn a_directory_named_from_the_working_directory() {
 /// here a record of the installer, with no part, and a file of
 /// someone beside it, which stays. It takes the directory of an
 /// installation and no other argument.
+// the directory of the installer is where Linux has it
+#[cfg(target_os = "linux")]
 #[test]
 fn what_fetches_left_is_cleaned_without_a_window() {
     let top = tempfile::tempdir().unwrap();
