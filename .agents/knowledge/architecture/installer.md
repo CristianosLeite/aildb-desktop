@@ -556,6 +556,20 @@ follows was chosen on 2026-12-13 and waits for review.
   not there, nor chosen, when the window fetches; another name for
   the archive where its name is taken, which leaves the file of
   someone and a copy of the payload that nothing names.
+- **The record of the payload of CUDA is the installer's only by
+  what is in it** (2026-12-16). `cache::fetched` read a record that
+  it could not parse, or that named another sum, as no record, and
+  `record` then renamed a new one over it. `Record` of `cache.rs`
+  reads the file once: nothing under the name, or a record with
+  exactly the members `sha256` and `part` whose sum is the whole
+  sum of the archive; anything else is an error that names the
+  file, before the archive or the part is looked at, so that the
+  variant is not installed even from an archive that is there. It
+  makes the file with `create_new` and writes it again only while
+  the bytes under the name are the ones it read or wrote last.
+  Rejected: another name for the record where its name is taken,
+  which leaves a part that no record under the expected name says
+  anything of.
 - **A fetch never goes on by a name alone, and never writes over a
   file** (2026-12-16). `fetch::fetch` and `fetch_new`, `How::AGAIN`
   and the member `new` of `How` are gone, with the rename of a part

@@ -410,6 +410,15 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   archive takes its name only where nothing has it. A fetch has no
   way left to go on with a part by its name alone or to write over
   a file: `fetch` and `fetch_new` are gone (`docs/install.md`).
+- [x] The record of a fetch of CUDA is written only where it is the
+  installer's (2026-12-16): a file under the name of the record
+  that could not be read as one, or that was of another archive,
+  was taken for no record, written over by the next fetch and
+  removed once the variant was installed. A record is made only
+  where nothing has its name and written again only while it is
+  the one that was read or written last; any other file there
+  stays, the variant is not fetched, and the error names the file
+  (`docs/install.md`).
 - [x] The room on the disk asked before a model is fetched
   (2026-12-16): a model was fetched whatever room the disk had, and
   a disk that filled ended the fetch of 1.9 GB with the error of

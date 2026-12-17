@@ -247,9 +247,15 @@ with only where the record is of that archive and the file is the
 whole of what the record says was left, or begins so where the
 installer was ended while it added to it, or has no byte. An
 archive that is there is used only once it was read to its end and
-has the SHA-256 that is expected. Any other file under the name of
-the part or of the archive, and a name that is a link, is
-someone's: it stays as it is, no server is asked, and the
+has the SHA-256 that is expected. The record is made only where
+nothing has its name, and written again only while the file under
+its name is, byte for byte, the record that the installer read or
+wrote last. A file under the name of the record that is no record
+as the installer writes one (its two members and no other, with
+the sums as 64 characters), or that is the record of an archive
+with another SHA-256 that begins with the same 12 characters, is
+someone's, and so is any other file under the name of
+the part or of the archive, and a name that is a link: it stays as it is, no server is asked, and the
 installation fails with a line that names the file and says to
 move it away. The archive takes its name only where nothing has
 it, as a file of a model does. Once the variant is installed the
@@ -269,7 +275,10 @@ the archive, there before the fetch and put there during it, and
 the archive that is expected there already;
 `installer/tests/cache.rs` stops a fetch, goes on with it, puts
 back the record and the part as they were while bytes were added,
-and reads the record at each.
+and reads the record at each; it and `wizard.rs` put a file that
+is no record, and the record of another archive, under the name of
+the record, and `cache.rs` writes over the record while the
+payload is fetched.
 
 ## The model
 

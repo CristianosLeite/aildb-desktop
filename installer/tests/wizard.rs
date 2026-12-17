@@ -658,6 +658,57 @@ fn the_variant_of_cuda_is_fetched_where_no_file_of_someone_is_touched() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// A file under the name of the record of the fetch, in the
+/// directory of the installer, that is no record of this payload is
+/// someone's: the variant is not fetched, nothing is installed, the
+/// file stays and the installation names it. Moved away, the variant
+/// is fetched and installed.
+#[test]
+fn the_variant_of_cuda_is_not_fetched_over_a_record_of_someone() {
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    let digest = sha256(&cuda);
+    let mut other = digest.clone();
+    let last = if other.ends_with('0') { "1" } else { "0" };
+    other.replace_range(63.., last);
+    let of_another = format!("{:#}\n", serde_json::json!({"sha256": other, "part": null}));
+    for theirs in [
+        b"{\"of\": \"a person\"}\n".to_vec(),
+        of_another.into_bytes(),
+    ] {
+        let m = Machine::new();
+        let (url, asked, _) = serve(cuda.clone(), Answer::File);
+        let remote = Remote {
+            url,
+            sha256: digest.clone(),
+            bytes: cuda.len() as u64,
+        };
+        let env = Env::of(&[("HOME", m.home())]);
+        let archive = cache::place(&env, &remote).unwrap();
+        let record = archive.with_file_name(format!("cuda-{}.json", &digest[..12]));
+        let w = with_cuda(&m, &remote);
+        fs::create_dir_all(record.parent().unwrap()).unwrap();
+        fs::write(&record, &theirs).unwrap();
+        let refused = w.perform(&mut |_| {}).unwrap_err();
+        assert!(
+            refused.starts_with(&format!(
+                "{} is there already and is not the record of the payload that is fetched",
+                record.display()
+            )) && refused.contains("Move it away"),
+            "{refused}"
+        );
+        assert!(asked.lock().unwrap().is_empty());
+        assert_eq!(fs::read(&record).unwrap(), theirs);
+        assert!(!archive.exists() && !fetch::part(&archive).exists());
+        assert!(!m.home().join(".local/share/aildb").exists());
+        // moved away, the variant is fetched and installed
+        fs::remove_file(&record).unwrap();
+        let done = w.perform(&mut |_| {}).unwrap();
+        assert_eq!(done.manifest.variant, "cuda");
+        assert_eq!(*asked.lock().unwrap(), [""]);
+        assert!(!archive.parent().unwrap().exists());
+    }
+}
+
 /// The file of the settings is where the window of aildb looks for
 /// it.
 #[test]

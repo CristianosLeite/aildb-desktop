@@ -147,3 +147,76 @@ fn the_part_of_a_payload_that_a_fetch_left() {
     assert!(!archive.exists());
     assert_eq!(fs::read(dir.join("of a person")).unwrap(), b"theirs");
 }
+
+/// A file under the name of the record that is no record of this
+/// installer for the archive that is fetched is someone's: one that
+/// is no record at all, and the record of an archive with another
+/// sum that begins with the same characters. It stays as it is, the
+/// server is not asked, and the error names it. A record that
+/// someone writes over while the payload is fetched stays as well.
+#[test]
+fn a_record_that_is_not_of_this_payload_stays() {
+    let top = tempfile::tempdir().unwrap();
+    let env = Env::of(&[("HOME", top.path())]);
+    let (url, asked, _) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: body().len() as u64,
+    };
+    let dir = system::cache(&env).unwrap();
+    let archive = cache::place(&env, &remote).unwrap();
+    let part = fetch::part(&archive);
+    let said = dir.join(format!("cuda-{}.json", &remote.sha256[..12]));
+    let stop = AtomicBool::new(false);
+    fs::create_dir_all(&dir).unwrap();
+
+    // the same first characters, and another sum after them
+    let mut other = remote.sha256.clone();
+    let last = if other.ends_with('0') { "1" } else { "0" };
+    other.replace_range(63.., last);
+    let of_another = format!("{:#}\n", serde_json::json!({"sha256": other, "part": null}));
+    let with_more = format!(
+        "{:#}\n",
+        serde_json::json!({"sha256": remote.sha256, "part": null, "of": "a person"})
+    );
+    for theirs in [
+        b"{\"notes\": \"of a person\"}\n".to_vec(),
+        b"no JSON".to_vec(),
+        of_another.into_bytes(),
+        with_more.into_bytes(),
+    ] {
+        fs::write(&said, &theirs).unwrap();
+        let refused =
+            cache::fetched(&env, &remote, &stop, &mut |_, _| panic!("fetched")).unwrap_err();
+        assert!(
+            refused.to_string().starts_with(&format!(
+                "{} is there already and is not the record of the payload that is fetched",
+                said.display()
+            )) && refused.to_string().contains("Move it away"),
+            "{refused}"
+        );
+        assert!(asked.lock().unwrap().is_empty());
+        assert_eq!(fs::read(&said).unwrap(), theirs);
+        assert!(!part.exists() && !archive.exists());
+    }
+
+    // written over while the payload is fetched: it stays, and the
+    // fetch says so
+    fs::remove_file(&said).unwrap();
+    let mut put = false;
+    let refused = cache::fetched(&env, &remote, &stop, &mut |done, _| {
+        if done > 0 && !put {
+            put = true;
+            fs::write(&said, b"of a person").unwrap();
+        }
+    })
+    .unwrap_err();
+    assert!(
+        put && refused
+            .to_string()
+            .contains("is not the record that this installer wrote"),
+        "{refused}"
+    );
+    assert_eq!(fs::read(&said).unwrap(), b"of a person");
+}

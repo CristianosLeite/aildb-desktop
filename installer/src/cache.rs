@@ -24,6 +24,7 @@
 //! the next time.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -65,30 +66,117 @@ pub fn place(env: &Env, remote: &Remote) -> Result<PathBuf> {
     Ok(names(env, remote)?.archive)
 }
 
-/// What the record says: the sum of the archive, and its part.
-fn recorded(record: &Path) -> Option<(String, Option<Left>)> {
-    let all: Json = serde_json::from_slice(&fs::read(record).ok()?).ok()?;
-    let sum = all.get("sha256")?.as_str()?.to_string();
-    let part = all.get("part").filter(|part| !part.is_null());
-    let left = match part {
-        Some(part) => Some(Left {
-            bytes: part.get("bytes")?.as_u64()?,
-            sha256: part.get("sha256")?.as_str()?.to_string(),
-            whole: part.get("whole")?.as_bool()?,
-        }),
-        None => None,
-    };
-    Some((sum, left))
+/// Whether a text is a SHA-256 as the installer writes one.
+fn is_sum(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn record(record: &Path, remote: &Remote, left: Option<&Left>) -> Result<()> {
-    let part = match left {
-        Some(left) => json!({"bytes": left.bytes, "sha256": left.sha256, "whole": left.whole}),
-        None => Json::Null,
+/// What the bytes of a record say, where they are a record as this
+/// installer writes one and nothing else: the sum of the archive,
+/// and its part. A file with other members, or with a member of
+/// another kind, is no record of the installer.
+fn said_by(bytes: &[u8]) -> Option<(String, Option<Left>)> {
+    let all: Json = serde_json::from_slice(bytes).ok()?;
+    let all = all.as_object().filter(|all| all.len() == 2)?;
+    let sum = all.get("sha256")?.as_str().filter(|sum| is_sum(sum))?;
+    let left = match all.get("part")? {
+        Json::Null => None,
+        part => {
+            let part = part.as_object().filter(|part| part.len() == 3)?;
+            Some(Left {
+                bytes: part.get("bytes")?.as_u64()?,
+                sha256: part
+                    .get("sha256")?
+                    .as_str()
+                    .filter(|sum| is_sum(sum))?
+                    .to_string(),
+                whole: part.get("whole")?.as_bool()?,
+            })
+        }
     };
-    let all = json!({"sha256": remote.sha256, "part": part});
-    crate::manifest::replace(record, format!("{all:#}\n").as_bytes())
-        .map_err(|e| Error::io(format!("cannot write {}", record.display()), e))
+    Some((sum.to_string(), left))
+}
+
+/// The record of a payload, as this installer last read or wrote
+/// it. It is written only where no file has its name, or where the
+/// file under its name is still, byte for byte, the record that was
+/// read or written last: what is there otherwise is someone's.
+struct Record<'a> {
+    path: &'a Path,
+    remote: &'a Remote,
+    /// Its bytes, or none while no file has its name.
+    bytes: Option<Vec<u8>>,
+}
+
+impl<'a> Record<'a> {
+    /// The record that is there, and the part it says, where it is
+    /// one of this installer for the archive that is fetched, by the
+    /// whole of its sum, or where nothing has its name. A file that
+    /// cannot be read, that is no record, or that is the record of
+    /// an archive with another sum whose first characters are the
+    /// same is someone's: an error that names it, and it stays.
+    fn open(path: &'a Path, remote: &'a Remote) -> Result<(Record<'a>, Option<Left>)> {
+        if !there(path) {
+            let none = Record {
+                path,
+                remote,
+                bytes: None,
+            };
+            return Ok((none, None));
+        }
+        let bytes = fs::read(path).ok();
+        match bytes.as_deref().and_then(said_by) {
+            Some((sum, left)) if sum == remote.sha256 => Ok((
+                Record {
+                    path,
+                    remote,
+                    bytes,
+                },
+                left,
+            )),
+            _ => Err(someone(path, "the record of the payload that is fetched")),
+        }
+    }
+
+    /// The record written: that the part is `left`, or that there is
+    /// none.
+    fn write(&mut self, left: Option<&Left>) -> Result<()> {
+        let part = match left {
+            Some(left) => json!({"bytes": left.bytes, "sha256": left.sha256, "whole": left.whole}),
+            None => Json::Null,
+        };
+        let all = json!({"sha256": self.remote.sha256, "part": part});
+        let new = format!("{all:#}\n").into_bytes();
+        let wrote = |e| Error::io(format!("cannot write {}", self.path.display()), e);
+        match &self.bytes {
+            // made, and only where nothing has its name
+            None => {
+                let made = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(self.path);
+                let mut file = match made {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        return Err(someone(self.path, "the record of this installer"));
+                    }
+                    Err(e) => return Err(wrote(e)),
+                };
+                file.write_all(&new)
+                    .and_then(|()| file.sync_all())
+                    .map_err(wrote)?;
+            }
+            // written again while it is the one that was written
+            Some(was) => {
+                if fs::read(self.path).ok().as_ref() != Some(was) {
+                    return Err(someone(self.path, "the record that this installer wrote"));
+                }
+                crate::manifest::replace(self.path, &new).map_err(wrote)?;
+            }
+        }
+        self.bytes = Some(new);
+        Ok(())
+    }
 }
 
 /// Whether the file under the name of the part is the part that a
@@ -148,6 +236,9 @@ pub fn fetched(
             return Err(someone(path, "a file of this installer"));
         }
     }
+    // the record is of this archive, or nothing has its name: one
+    // that is someone's is in the way of the one that is written
+    let (mut record, said) = Record::open(&names.record, remote)?;
     if there(&names.archive) {
         // used only as the archive that is expected, read to its end
         let is_it = names.archive.is_file() && file_sha256(&names.archive)? == remote.sha256;
@@ -156,10 +247,6 @@ pub fn fetched(
             false => Err(someone(&names.archive, "the payload that is fetched")),
         };
     }
-    // the record is of this archive, or says nothing
-    let said = recorded(&names.record)
-        .filter(|(sum, _)| *sum == remote.sha256)
-        .and_then(|(_, left)| left);
     let own = there(&names.part);
     if own && !left(&names.part, said.as_ref()) {
         return Err(someone(
@@ -181,7 +268,7 @@ pub fn fetched(
         whole: false,
         ..left
     });
-    record(&names.record, remote, begins.as_ref())?;
+    record.write(begins.as_ref())?;
     let how = fetch::How {
         own,
         part: Some(&names.part),
@@ -199,7 +286,7 @@ pub fn fetched(
                 sha256: sum.to_string(),
                 whole: false,
             };
-            let wrote = record(&names.record, remote, Some(&begins));
+            let wrote = record.write(Some(&begins));
             if marked.is_ok() {
                 marked = wrote;
             }
@@ -218,7 +305,7 @@ pub fn fetched(
         false => None,
     };
     if tried.part == whole.is_some() {
-        record(&names.record, remote, whole.as_ref())?;
+        record.write(whole.as_ref())?;
     }
     marked?;
     Ok(tried.ended?.then_some(names.archive))
