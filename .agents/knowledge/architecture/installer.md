@@ -548,8 +548,7 @@ follows was chosen on 2026-12-13 and waits for review.
   `Left` of the part, written before the first byte, before a byte
   is added to a part that was left, and when the fetch returns.
   `cache::installed` takes the archive and the record away after an
-  installation that was made, by their names, since the directory
-  is the installer's; what a fetch that is never gone on with left
+  installation that was made; what a fetch that is never gone on with left
   stays until a person removes it. Rejected: a directory with a
   name that is drawn for each run, which has no fetch to go on
   with after hundreds of megabytes; the directory of the installation, which is
@@ -570,6 +569,23 @@ follows was chosen on 2026-12-13 and waits for review.
   Rejected: another name for the record where its name is taken,
   which leaves a part that no record under the expected name says
   anything of.
+- **The archive of CUDA is taken away by what it is, not by its
+  name** (2026-12-16). `cache::installed` removed the archive and
+  the record by name after the installation, minutes after they
+  were read. `cache::fetched` returns `Whole`: the path, a
+  `same_file::Handle` of the archive taken when it was read for its
+  sum or given its name, its length, and the bytes of the record.
+  `installed` takes `Whole` and removes the archive while a handle
+  of its name equals the one that is held and the length is the
+  same, and the record while its bytes are those; what is another
+  is a line, which the window and the command line add to the notes.
+  The handle is held open so that no file that is made meanwhile is
+  the same file to the system; the archive is not read a second
+  time, since hundreds of megabytes were read minutes before and a
+  file that is written in place under the same name by someone, in
+  a directory of the installer, is the one case that this does not
+  see. Rejected: the length and the time of the file alone, which a
+  file that is put there may have.
 - **A fetch never goes on by a name alone, and never writes over a
   file** (2026-12-16). `fetch::fetch` and `fetch_new`, `How::AGAIN`
   and the member `new` of `How` are gone, with the rename of a part

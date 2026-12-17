@@ -56,7 +56,7 @@ fn the_part_of_a_payload_that_a_fetch_left() {
         }
     })
     .unwrap();
-    assert_eq!(stopped, None);
+    assert!(stopped.is_none());
     let first = fs::read(&part).unwrap();
     assert!(!first.is_empty() && first.len() < body().len());
     assert_eq!(
@@ -88,7 +88,7 @@ fn the_part_of_a_payload_that_a_fetch_left() {
         }
     })
     .unwrap();
-    assert_eq!(again, None);
+    assert!(again.is_none());
     assert_eq!(
         asked.lock().unwrap().last().unwrap(),
         &format!("{}-", first.len())
@@ -122,8 +122,10 @@ fn the_part_of_a_payload_that_a_fetch_left() {
     // the part of the installer that was ended, back under its name:
     // the fetch goes on from where it ends, to the archive
     fs::rename(&aside, &part).unwrap();
-    let whole = cache::fetched(&env, &remote, &stop, &mut |_, _| {}).unwrap();
-    assert_eq!(whole.as_deref(), Some(archive.as_path()));
+    let whole = cache::fetched(&env, &remote, &stop, &mut |_, _| {})
+        .unwrap()
+        .unwrap();
+    assert_eq!(whole.archive, archive);
     assert_eq!(asked.lock().unwrap().len(), requests + 1);
     assert_eq!(
         asked.lock().unwrap().last().unwrap(),
@@ -132,20 +134,92 @@ fn the_part_of_a_payload_that_a_fetch_left() {
     assert_eq!(fs::read(&archive).unwrap(), body());
     assert!(!part.exists());
     // there, it is read and not fetched
-    let there = cache::fetched(&env, &remote, &stop, &mut |_, _| panic!("fetched")).unwrap();
-    assert_eq!(there.as_deref(), Some(archive.as_path()));
+    drop(whole);
+    let there = cache::fetched(&env, &remote, &stop, &mut |_, _| panic!("fetched"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(there.archive, archive);
     assert_eq!(asked.lock().unwrap().len(), requests + 1);
 
     // installed: nothing of it is left
-    cache::installed(&env, &remote);
+    assert_eq!(cache::installed(&env, there), Vec::<String>::new());
     assert!(!dir.exists());
     // and a file of someone in the directory keeps it there
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("of a person"), b"theirs").unwrap();
     fs::write(&archive, body()).unwrap();
-    cache::installed(&env, &remote);
+    let there = cache::fetched(&env, &remote, &stop, &mut |_, _| panic!("fetched"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(cache::installed(&env, there), Vec::<String>::new());
     assert!(!archive.exists());
     assert_eq!(fs::read(dir.join("of a person")).unwrap(), b"theirs");
+}
+
+/// What is taken away once the payload is installed is the archive
+/// that was read for its sum and the record that was written: a
+/// file that has one of the two names by then and is another, of
+/// the same bytes or of others, stays, and a line names it.
+#[test]
+fn what_has_the_names_of_a_payload_once_it_is_installed() {
+    let top = tempfile::tempdir().unwrap();
+    let env = Env::of(&[("HOME", top.path())]);
+    let (url, _, _) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: body().len() as u64,
+    };
+    let dir = system::cache(&env).unwrap();
+    let archive = cache::place(&env, &remote).unwrap();
+    let said = dir.join(format!("cuda-{}.json", &remote.sha256[..12]));
+    let stop = AtomicBool::new(false);
+    let fetched = || {
+        cache::fetched(&env, &remote, &stop, &mut |_, _| {})
+            .unwrap()
+            .unwrap()
+    };
+    let not_ours = |path: &std::path::Path| {
+        format!(
+            "{} is not the file that this installer fetched or wrote any more: it was left as it is",
+            path.display()
+        )
+    };
+
+    // the pair as it was fetched: both go, and the directory
+    let whole = fetched();
+    assert!(archive.is_file() && said.is_file());
+    assert_eq!(cache::installed(&env, whole), Vec::<String>::new());
+    assert!(!dir.exists());
+
+    // the archive moved away and another file under its name, with
+    // the same bytes: it is not the file that was fetched
+    let whole = fetched();
+    let aside = top.path().join("aside");
+    fs::rename(&archive, &aside).unwrap();
+    fs::write(&archive, body()).unwrap();
+    assert_eq!(cache::installed(&env, whole), [not_ours(&archive)]);
+    assert_eq!(fs::read(&archive).unwrap(), body());
+    assert!(!said.exists());
+    fs::remove_file(&archive).unwrap();
+    fs::remove_file(&aside).unwrap();
+
+    // a record that someone wrote over, and an archive that is gone
+    let whole = fetched();
+    fs::write(&said, b"of a person").unwrap();
+    fs::remove_file(&archive).unwrap();
+    assert_eq!(cache::installed(&env, whole), [not_ours(&said)]);
+    assert_eq!(fs::read(&said).unwrap(), b"of a person");
+    fs::remove_file(&said).unwrap();
+
+    // an archive that was there with no record, and a record that
+    // came since: the record was not written here
+    fs::write(&archive, body()).unwrap();
+    let whole = fetched();
+    fs::write(&said, b"of a person").unwrap();
+    assert_eq!(cache::installed(&env, whole), [not_ours(&said)]);
+    assert!(!archive.exists());
+    assert_eq!(fs::read(&said).unwrap(), b"of a person");
 }
 
 /// A file under the name of the record that is no record of this

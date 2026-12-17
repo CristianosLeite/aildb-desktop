@@ -11,7 +11,6 @@ use std::process::ExitCode;
 use aildb::error::{Error, Result};
 use aildb_installer::cache;
 use aildb_installer::detect;
-use aildb_installer::fetch::Remote;
 use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::licences::{self, Agreed};
 use aildb_installer::manifest::Manifest;
@@ -112,7 +111,7 @@ fn installed(dir: Option<PathBuf>) -> Option<PathBuf> {
 /// for CUDA the one of the release, which is fetched into the
 /// directory of the installer, after what a fetch before left
 /// there, and is named with it so that it goes once it is installed.
-fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<Remote>)>> {
+fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<cache::Whole>)>> {
     if let Some(payload) = Payload::of(variant) {
         return Ok(Some((payload, None)));
     }
@@ -120,7 +119,7 @@ fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<Remote
         return Ok(None);
     };
     match cache::fetched(env, &remote, &Default::default(), &mut |_, _| {})? {
-        Some(to) => Ok(Some((Payload::File(to), Some(remote)))),
+        Some(whole) => Ok(Some((Payload::File(whole.archive.clone()), Some(whole)))),
         // nothing stops it
         None => Err(Error::invalid(
             "the fetch of the variant of CUDA was stopped",
@@ -278,11 +277,10 @@ fn run(args: Args) -> Result<()> {
             let _ = writeln!(out, "{}", model::fetched_line(&name, &size));
         }
     })?;
-    // installed: the payload that was fetched for it goes
-    if let Some(remote) = &fetched {
-        cache::installed(&env, remote);
-    }
-    for line in &done.notes {
+    // installed: the payload that was fetched for it goes, while it
+    // is the file that was fetched
+    let left = fetched.map_or_else(Vec::new, |whole| cache::installed(&env, whole));
+    for line in done.notes.iter().chain(&left) {
         let _ = writeln!(std::io::stderr(), "aildb-installer: {line}");
     }
     let _ = writeln!(

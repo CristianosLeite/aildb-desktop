@@ -787,6 +787,7 @@ impl Job {
     /// everything `install` does. Nothing is fetched before the
     /// licences are agreed to.
     pub fn run(&self, hears: &mut dyn FnMut(Said)) -> std::result::Result<Done, String> {
+        let mut fetched = None;
         if let Some((remote, to)) = &self.cuda {
             let missing = self.asked.agreed.missing(&self.asked.variant, false);
             if !missing.is_empty() {
@@ -802,14 +803,16 @@ impl Job {
                 hears(Said::Fetched { done, of })
             })
             .map_err(said)?;
-            if whole.as_ref() != Some(to) {
-                return Err("the fetch of the variant of CUDA was stopped".to_string());
+            match whole {
+                Some(whole) if whole.archive == *to => fetched = Some(whole),
+                _ => return Err("the fetch of the variant of CUDA was stopped".to_string()),
             }
         }
-        let done = install::install(&self.env, &self.asked, hears).map_err(said)?;
-        // installed: what was fetched for it goes
-        if let Some((remote, _)) = &self.cuda {
-            cache::installed(&self.env, remote);
+        let mut done = install::install(&self.env, &self.asked, hears).map_err(said)?;
+        // installed: what was fetched for it goes, while it is the
+        // file that was fetched
+        if let Some(whole) = fetched {
+            done.notes.extend(cache::installed(&self.env, whole));
         }
         Ok(done)
     }

@@ -260,7 +260,13 @@ installation fails with a line that names the file and says to
 move it away. The archive takes its name only where nothing has
 it, as a file of a model does. Once the variant is installed the
 archive and the record are taken away, and the directory where
-nothing is left in it; a fetch that was stopped or cut and an
+nothing is left in it. Each goes only while it is the file that
+the installation used: the archive while its name is the one of
+the file that was read for its sum, which the installer holds open
+until then, and has its length; the record while its bytes are the
+ones that were written last. A file that has one of the two names
+by then and is another stays, and a note of the installation names
+it. A fetch that was stopped or cut and an
 installation that failed leave what came there for the next time,
 and nothing takes it away if there is none. Until 2026-12-16 the
 file was `aildb-cuda-<SHA-256>.tar.gz` in the directory of
@@ -278,7 +284,11 @@ back the record and the part as they were while bytes were added,
 and reads the record at each; it and `wizard.rs` put a file that
 is no record, and the record of another archive, under the name of
 the record, and `cache.rs` writes over the record while the
-payload is fetched.
+payload is fetched. `wizard.rs` moves the archive away once it is
+unpacked and puts another file under its name, which is there
+after the installation with a note, and `cache.rs` does it with a
+file of the same bytes, with a record that was written over and
+with one that came where none was.
 
 ## The model
 

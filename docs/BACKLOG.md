@@ -419,6 +419,14 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   the one that was read or written last; any other file there
   stays, the variant is not fetched, and the error names the file
   (`docs/install.md`).
+- [x] What is taken away of the fetch of CUDA is what was fetched
+  (2026-12-16): once the variant was installed the archive and the
+  record were removed by their names, so a file that someone put
+  under one of them while the files were written went with them.
+  The installation keeps the file of the archive that it read, and
+  the bytes of the record that it wrote, and takes each away only
+  while the name is still of that file; another stays, with a note
+  (`docs/install.md`).
 - [x] The room on the disk asked before a model is fetched
   (2026-12-16): a model was fetched whatever room the disk had, and
   a disk that filled ended the fetch of 1.9 GB with the error of

@@ -218,15 +218,51 @@ fn someone(path: &Path, what: &str) -> Error {
     ))
 }
 
-/// The archive of the payload fetched, or found there with its sum:
-/// its path, or nothing when `stop` ended the fetch, and what came
-/// stays for the next time. `progress` is as that of a fetch.
+/// The archive of a payload that is whole, with what it and its
+/// record are known by until the payload is installed: the file
+/// that was read for its sum, which is held open so that no other
+/// file is taken for it, and its length; and the bytes of the
+/// record. What has one of the two names by then and is another
+/// file is someone's.
+#[derive(Debug)]
+pub struct Whole {
+    pub archive: PathBuf,
+    file: Option<same_file::Handle>,
+    bytes: u64,
+    record: Option<Vec<u8>>,
+}
+
+impl Whole {
+    fn of(archive: PathBuf, file: Option<same_file::Handle>, record: Option<Vec<u8>>) -> Whole {
+        Whole {
+            bytes: fs::metadata(&archive).map_or(0, |file| file.len()),
+            archive,
+            file,
+            record,
+        }
+    }
+
+    /// Whether the name of the archive is still the one of the file
+    /// that was read: no link, the same file, of the same length.
+    fn named(&self) -> bool {
+        let now = fs::symlink_metadata(&self.archive);
+        let same = match (&self.file, same_file::Handle::from_path(&self.archive)) {
+            (Some(was), Ok(now)) => *was == now,
+            _ => false,
+        };
+        same && now.is_ok_and(|now| now.is_file() && now.len() == self.bytes)
+    }
+}
+
+/// The archive of the payload fetched, or found there with its sum,
+/// or nothing when `stop` ended the fetch, and what came stays for
+/// the next time. `progress` is as that of a fetch.
 pub fn fetched(
     env: &Env,
     remote: &Remote,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<Whole>> {
     let names = names(env, remote)?;
     system::private_directory(&names.dir)
         .map_err(|e| Error::io(format!("cannot make {}", names.dir.display()), e))?;
@@ -240,11 +276,15 @@ pub fn fetched(
     // that is someone's is in the way of the one that is written
     let (mut record, said) = Record::open(&names.record, remote)?;
     if there(&names.archive) {
-        // used only as the archive that is expected, read to its end
+        // used only as the archive that is expected, read to its
+        // end, and while its name is the one of the file that was
+        // read
+        let file = same_file::Handle::from_path(&names.archive).ok();
         let is_it = names.archive.is_file() && file_sha256(&names.archive)? == remote.sha256;
-        return match is_it {
-            true => Ok(Some(names.archive)),
-            false => Err(someone(&names.archive, "the payload that is fetched")),
+        let whole = Whole::of(names.archive, file, record.bytes);
+        return match is_it && whole.named() {
+            true => Ok(Some(whole)),
+            false => Err(someone(&whole.archive, "the payload that is fetched")),
         };
     }
     let own = there(&names.part);
@@ -308,20 +348,52 @@ pub fn fetched(
         record.write(whole.as_ref())?;
     }
     marked?;
-    Ok(tried.ended?.then_some(names.archive))
+    if !tried.ended? {
+        return Ok(None);
+    }
+    // the file that the fetch read for its sum and gave this name
+    let file = same_file::Handle::from_path(&names.archive).ok();
+    Ok(Some(Whole::of(names.archive, file, record.bytes)))
 }
 
 /// The archive and its record taken away once the payload is
-/// installed, and the directory where nothing is left in it. A part
-/// is left: there is none after a fetch that came to its end, and
-/// one that is there is of a fetch that someone may go on with.
-pub fn installed(env: &Env, remote: &Remote) {
-    let Ok(names) = names(env, remote) else {
-        return;
+/// installed, and the directory where nothing is left in it. Each
+/// goes only while it is the file that `whole` knows: the archive
+/// while its name is the one of the file that was read, and the
+/// record while its bytes are the ones that were written last. One
+/// that is another file by now was put there by someone since: it
+/// stays, and a line names it. A part is left: there is none after
+/// a fetch that came to its end, and one that is there is not of
+/// this fetch.
+pub fn installed(env: &Env, whole: Whole) -> Vec<String> {
+    let mut left = Vec::new();
+    let mut another = |path: &Path| {
+        left.push(format!(
+            "{} is not the file that this installer fetched or wrote any more: it was left as it is",
+            path.display()
+        ));
     };
-    let _ = fs::remove_file(&names.archive);
-    if !there(&names.part) {
-        let _ = fs::remove_file(&names.record);
+    if there(&whole.archive) {
+        match whole.named() {
+            true => drop(fs::remove_file(&whole.archive)),
+            false => another(&whole.archive),
+        }
     }
-    let _ = fs::remove_dir(&names.dir);
+    let record = whole
+        .archive
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".tar.gz"))
+        .map(|name| whole.archive.with_file_name(format!("{name}.json")));
+    if let Some(record) = record.filter(|record| there(record)) {
+        let same = whole.record.is_some() && fs::read(&record).ok() == whole.record;
+        match same {
+            true => drop(fs::remove_file(&record)),
+            false => another(&record),
+        }
+    }
+    if let Some(dir) = system::cache(env) {
+        let _ = fs::remove_dir(dir);
+    }
+    left
 }

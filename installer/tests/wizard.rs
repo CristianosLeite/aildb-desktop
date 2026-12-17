@@ -658,6 +658,52 @@ fn the_variant_of_cuda_is_fetched_where_no_file_of_someone_is_touched() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// What the installation takes away of the fetch of CUDA once the
+/// variant is installed is the archive that it read: one that was
+/// moved away after it was unpacked, with a file of someone under
+/// its name, leaves that file, and a note names it.
+#[test]
+fn an_archive_of_cuda_that_is_another_once_it_is_installed_stays() {
+    const THEIRS: &[u8] = b"a file of a person, and no payload";
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    let m = Machine::new();
+    let (url, _, _) = serve(cuda.clone(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&cuda),
+        bytes: cuda.len() as u64,
+    };
+    let env = Env::of(&[("HOME", m.home())]);
+    let archive = cache::place(&env, &remote).unwrap();
+    let record = archive.with_file_name(format!("cuda-{}.json", &remote.sha256[..12]));
+    let aside = m.top.path().join("aside");
+    let w = with_cuda(&m, &remote);
+    let mut put = false;
+    let done = w
+        .perform(&mut |s| {
+            if s == Said::Part("Asking the installed aildb for its devices") {
+                put = true;
+                assert!(record.is_file());
+                fs::rename(&archive, &aside).unwrap();
+                fs::write(&archive, THEIRS).unwrap();
+            }
+        })
+        .unwrap();
+    assert!(put);
+    assert_eq!(done.manifest.variant, "cuda");
+    assert_eq!(
+        done.notes,
+        [format!(
+            "{} is not the file that this installer fetched or wrote any more: it was left as it is",
+            archive.display()
+        )]
+    );
+    assert_eq!(fs::read(&archive).unwrap(), THEIRS);
+    assert_eq!(fs::read(&aside).unwrap(), cuda);
+    // the record is the one that was written, and goes
+    assert!(!record.exists());
+}
+
 /// A file under the name of the record of the fetch, in the
 /// directory of the installer, that is no record of this payload is
 /// someone's: the variant is not fetched, nothing is installed, the
