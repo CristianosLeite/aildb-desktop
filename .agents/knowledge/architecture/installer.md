@@ -509,9 +509,19 @@ follows was chosen on 2026-12-13 and waits for review.
   not chosen in its place: `place_of` took the copy under the name
   alone first, and `retire` then removed the file that was
   installed. And `retire` leaves the files of other revisions,
-  listed, and says in one note which they are and about how much;
-  a removal takes them, and `--drop-old-models`
-  (`Asked::drop_old_models`) has `retire` do what it did. The parts
+  listed, and says in one note how many they are and about how
+  much; a removal takes them, and `--drop-old-models`
+  (`Asked::drop_old_models`) has `retire` do what it did. The note
+  named every file at every installation; since the same day it
+  names them only where `the_model` found a file of now that the
+  manifest did not keep before (`newly`), which is the installation
+  that made the others the files of before, and the manifest has
+  the paths after that. Nothing new is kept in the manifest for
+  it, whose paths are given another name when the directory is
+  moved (`rebase`). The size is the one of the files on the disk,
+  with no read of a gigabyte for a note, so it counts a file that
+  was changed since, which `retire` with the option would leave;
+  the note says "as they are on the disk now". The parts
   of other revisions go either way. Rejected: to remove by default
   and say how an index is moved to the other model, which breaks
   the refresh of every index at once and costs an embedding of

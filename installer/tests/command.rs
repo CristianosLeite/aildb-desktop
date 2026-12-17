@@ -56,7 +56,11 @@ A model is fetched unless --no-model or --model FILE says otherwise:
     and any variant: it embeds pictures of PNG and JPEG as well as texts,
     and is larger and slower than a model of texts
 The files of a model that was installed before stay, since an index that was
-made with them reads them where they are: --drop-old-models takes them away
+made with them reads them where they are. --drop-old-models takes away those
+of the model that is installed, each while it is the file that was installed;
+an index that was made with one is then given its model again in the window:
+with the same bytes it keeps its records, and with another revision its
+files are embedded again
 A fetch that did not come to its end leaves what came, and the next goes on
 from it: --clean-cache takes that away, of a model and of the variant of CUDA
 ";

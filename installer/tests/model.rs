@@ -2303,7 +2303,8 @@ fn the_path_of_a_model_that_an_index_was_made_with_stays() {
     assert_eq!(fs::read(revision(&home)).unwrap(), BODY);
 
     // another revision: the one that was installed stays where it
-    // is, listed, and a note says so and how much it is
+    // is, listed, and a note says so, how much it is and where
+    const KEPT: &str = "1 file of this model that was installed before is kept, less than 1 MB as it is on the disk now, since an index that was made with it reads it where it is. A removal takes it away, and so does an installation with --drop-old-models, while it is the file that was installed; an index of it is then given its model again";
     let top = tempfile::tempdir().unwrap();
     let (env, mut a, home, _) = installed(top.path());
     let other = serve(NEXT.to_vec(), Answer::File);
@@ -2313,10 +2314,7 @@ fn the_path_of_a_model_that_an_index_was_made_with_stays() {
     assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
     assert_eq!(
         done.notes[0],
-        format!(
-            "what was installed of this model before was kept, less than 1 MB, since an index that was made with it reads it where it is: {}. A removal takes it away, and so does an installation with --drop-old-models",
-            revision(&home).display()
-        )
+        format!("{KEPT}: {}", revision(&home).display())
     );
     assert_eq!(
         settings(&gui(&home))["model"]["file"],
@@ -2326,9 +2324,10 @@ fn the_path_of_a_model_that_an_index_was_made_with_stays() {
     let saved = Manifest::load(&at(&home)).unwrap();
     assert_eq!(saved.sums.get(&revision(&home)), Some(&sha256(BODY)));
     assert_eq!(saved.sums.get(&next), Some(&sha256(NEXT)));
-    // installed again, it stays, and the note says so again
+    // installed again, it stays, and the note says so again, and
+    // how much, without the path that the installation before said
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
-    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert_eq!(done.notes, [KEPT]);
     assert_eq!(fs::read(revision(&home)).unwrap(), BODY);
     assert_eq!(other.1.lock().unwrap().len(), 1);
     // and an installation that is asked to takes it away
@@ -2989,4 +2988,71 @@ fn a_part_that_a_fetch_left_is_named_and_is_taken_away_when_asked() {
         Vec::<String>::new()
     );
     assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
+}
+
+/// The two files of a revision of a model of pictures that stay
+/// when the next is installed are said in one note: how many and
+/// about how much, and where, in the installation that made them
+/// the files of before. The installation after it says the first
+/// without the paths, and counts a file that was changed since as
+/// it is on the disk.
+#[test]
+fn the_files_of_the_revision_before_are_said_once_with_their_paths() {
+    const NEXT_MODEL: &[u8] = b"the next revision of the model of pictures";
+    const NEXT_PROJECTOR: &[u8] = b"and the next revision of its projector";
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let top = tempfile::tempdir().unwrap();
+    let (offered, _servers) = pictures(PROJECTOR);
+    let (env, mut a, home) = asked(top.path(), Model::Fetch(offered));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+
+    let first = serve(NEXT_MODEL.to_vec(), Answer::File);
+    let second = serve(NEXT_PROJECTOR.to_vec(), Answer::File);
+    let remote = |served: &common::Served, body: &[u8]| Remote {
+        url: served.0.clone(),
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    a.model = Some(Model::Fetch(model::Offered {
+        remote: remote(&first, NEXT_MODEL),
+        projector: Some((
+            model::PICTURE_PROJECTOR.to_string(),
+            remote(&second, NEXT_PROJECTOR),
+        )),
+        ..model::pictures()
+    }));
+    const KEPT: &str = "2 files of this model that were installed before are kept, less than 1 MB as they are on the disk now, since an index that was made with them reads them where they are. A removal takes them away, and so does an installation with --drop-old-models, each while it is the file that was installed; an index of them is then given its model again";
+    let model = file_of(&models(&home), model::PICTURE_FILE, PICTURES);
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(
+        done.notes,
+        [format!(
+            "{KEPT}: {}, {}",
+            model.display(),
+            projector.display()
+        )]
+    );
+    // again: the same files stay, and their paths are not said again
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, [KEPT]);
+    // a file that was changed since is counted as it is, though an
+    // installation that is asked to drop them leaves it
+    fs::write(&model, vec![7u8; 2_000_000]).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, [KEPT.replace("less than 1 MB", "about 2 MB")]);
+    a.drop_old_models = true;
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].starts_with(&format!(
+            "{} is not the file that an installation left any more",
+            model.display()
+        )),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(fs::read(&model).unwrap(), vec![7u8; 2_000_000]);
+    assert!(!projector.exists());
 }

@@ -308,6 +308,11 @@ fn the_model(
                 .into_iter()
                 .map(|(name, remote)| (place_of(done, name, remote, &mut sums, said), remote))
                 .collect();
+            // whether a file of now is one that no installation kept
+            // until this one: the files that stay of the model are
+            // then others than the last installation said
+            let listed = |to: &PathBuf| done.manifest.entries.contains(&Entry::Kept(to.clone()));
+            let newly = files.iter().any(|(to, _)| !listed(to));
             let fetched = the_files(asked, done, said, &files, &mut sums);
             // the directory of the parts is there only while a part
             // is, and the one of a revision only while a file is: one
@@ -341,7 +346,7 @@ fn the_model(
                 projector: files.get(1).map(|(to, _)| to.clone()),
             };
             let all: Vec<PathBuf> = files.into_iter().map(|(to, _)| to).collect();
-            (all[0].clone(), named, Some(all))
+            (all[0].clone(), named, Some((all, newly)))
         }
         Model::File(file) => {
             // the prefixes are those of the model that the file
@@ -367,8 +372,8 @@ fn the_model(
     // the settings name the files of now, or there are none to name
     // them: what an installation kept of the same files under other
     // names goes
-    if let Some(files) = fetched {
-        retire(done, &files, asked.drop_old_models)?;
+    if let Some((files, newly)) = fetched {
+        retire(done, &files, asked.drop_old_models, newly)?;
     }
     Ok(())
 }
@@ -515,7 +520,12 @@ fn claims(
 /// A file stays, listed still, so that a removal takes it away: an
 /// index names the path of the model it was made with, and a
 /// refresh of it reads that file, which the installer cannot know
-/// of. A note says which files stay and how much they are. With
+/// of. One note says how many files stay and about how much they
+/// are, as they are on the disk now and without a read of them, so
+/// a file that was changed since is counted though `drop` would
+/// leave it; it names the files only where `newly` says that this
+/// installation is the one that made them the files of before, and
+/// not at every installation after it. With
 /// `drop` they are taken away, each while it is the file that was
 /// listed, by the sum that the manifest kept of it or, in a
 /// manifest of before, the sum of a model that is offered. A part
@@ -523,7 +533,7 @@ fn claims(
 /// was left. One that was changed since, or that the manifest knows
 /// no sum of, is someone's by now: it stays, is listed no more, and
 /// a note names it. The files of other models are not looked at.
-fn retire(done: &mut Done, files: &[PathBuf], drop: bool) -> Result<()> {
+fn retire(done: &mut Done, files: &[PathBuf], drop: bool, newly: bool) -> Result<()> {
     let names: Vec<String> = files
         .iter()
         .filter_map(|to| to.file_name())
@@ -577,15 +587,24 @@ fn retire(done: &mut Done, files: &[PathBuf], drop: bool) -> Result<()> {
     }
     if !stay.is_empty() {
         let all = stay.iter().map(|(_, bytes)| bytes).sum();
-        let paths: Vec<String> = stay
-            .iter()
-            .map(|(path, _)| path.display().to_string())
-            .collect();
-        done.notes.push(format!(
-            "what was installed of this model before was kept, {}, since an index that was made with it reads it where it is: {}. A removal takes it away, and so does an installation with --drop-old-models",
-            model::about(all),
-            paths.join(", ")
-        ));
+        let size = model::about(all);
+        let mut note = match stay.len() {
+            1 => format!(
+                "1 file of this model that was installed before is kept, {size} as it is on the disk now, since an index that was made with it reads it where it is. A removal takes it away, and so does an installation with --drop-old-models, while it is the file that was installed; an index of it is then given its model again"
+            ),
+            files => format!(
+                "{files} files of this model that were installed before are kept, {size} as they are on the disk now, since an index that was made with them reads them where they are. A removal takes them away, and so does an installation with --drop-old-models, each while it is the file that was installed; an index of them is then given its model again"
+            ),
+        };
+        // which files, where this installation made them so
+        if newly {
+            let paths: Vec<String> = stay
+                .iter()
+                .map(|(path, _)| path.display().to_string())
+                .collect();
+            note.push_str(&format!(": {}", paths.join(", ")));
+        }
+        done.notes.push(note);
     }
     Ok(())
 }

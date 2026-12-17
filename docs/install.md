@@ -823,14 +823,25 @@ model by the SHA-256 of its file, so an index goes on with its
 records where the same bytes are named under another path, and
 embeds everything again with a model that is another. The
 installer does not know which indexes there are, so it takes away
-no model that one may read. A note of the installation names the
-files that stay and says about how much they are, both revisions
-of the model of pictures being 3.8 GB, and a removal takes them
-away with the rest. `--drop-old-models` takes them away once the
-settings name the other, each while it has the sum that the
-manifest kept of it, and the directory of a revision with its last
-file; one that was changed stays then, with a note, and is listed
-no more. The window has no such choice yet. The part of a fetch of
+no model that one may read. One note of the installation says how
+many files stay and about how much they are, both revisions of the
+model of pictures being 3.8 GB, and a removal takes them away with
+the rest. The note names the files in the installation that made
+them the files of before, the one that fetched or first listed a
+file of the other revision, and not in each installation after
+it: the manifest lists them. What it says they are is their size
+on the disk at that moment, with no read of them, so a file that
+was changed since is counted though it would be left.
+`--drop-old-models` takes away the files of before of the model
+that is installed, and of no other model, once the settings name
+the other, each while it has the sum that the manifest kept of it,
+and the directory of a revision with its last file; one that was
+changed stays then, with a note, and is listed no more. An index
+that was made with a file that is taken away cannot be refreshed
+until its model is named again in the window: with a file of the
+same bytes it keeps its records and embeds nothing, and with
+another revision every file of it is embedded again. The window of
+the installer has no such choice yet. The part of a fetch of
 a revision before is of no index and goes either way.
 
 A model that an installer of before 2026-12-16 fetched is under its
@@ -1099,8 +1110,11 @@ texts, with its projector, in the place of the model of texts of
 the variant ([a model of pictures](#a-model-of-pictures)); it is
 named with neither `--no-model` nor `--model`. `--drop-old-models`
 takes away the files of the model that an installation before this
-one kept and that the settings name no more
-([the model](#the-model)); without it they stay. `--help` says,
+one kept and that the settings name no more, each while it is the
+file that was installed, and an index that was made with one of
+them is then given its model again, or is embedded again with
+another revision ([the model](#the-model)); without it they stay.
+`--help` says,
 under the lines above, each model that is fetched, with what and
 about how much it is, and what `--drop-old-models` does.
 

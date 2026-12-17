@@ -448,6 +448,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   what a record or the manifest says of them, prints each file
   that it removed or left, and why, and touches no other file
   (`docs/install.md`).
+- [x] The files of a revision before are said in one line
+  (2026-12-16): every installation after a revision of a model was
+  kept named each of its files again in a note, and neither the
+  note nor `--help` said what `--drop-old-models` does to an index.
+  One note says how many files stay and about how much they are on
+  the disk, with their paths only in the installation that made
+  them the files of before; it and `--help` say that the option
+  takes away the files of the model that is installed, each while
+  it is the file that was installed, and that an index of one is
+  then given its model again (`docs/install.md`).
 - [x] The room on the disk asked before a model is fetched
   (2026-12-16): a model was fetched whatever room the disk had, and
   a disk that filled ended the fetch of 1.9 GB with the error of
