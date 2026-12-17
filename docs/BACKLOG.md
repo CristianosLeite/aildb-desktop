@@ -377,3 +377,15 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   says that the part begins with what was left, as it says of a
   part that is begun, and an installation that returns says the
   whole of it again (`docs/install.md`).
+- [x] The path of a model that an index was made with stays
+  (2026-12-16): with the same bytes under the name alone and under
+  the name of the revision, an installation of the same model took
+  the file under the name alone, wrote the settings for it and took
+  the file that was installed away, and an index that named that
+  file could not be refreshed. The place that an installation
+  listed is the place of the model while its file is there, and a
+  copy under the other name is neither used nor removed. And the
+  files of the revision before stay when another revision is
+  installed, listed still, with a note that names them and says how
+  much they are, since an index reads the model where it was made
+  with it; `--drop-old-models` takes them away (`docs/install.md`).

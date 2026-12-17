@@ -24,6 +24,7 @@ Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
                        [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
+                       [--drop-old-models]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -46,6 +47,7 @@ struct Args {
     accept: bool,
     model: Option<PathBuf>,
     pictures: bool,
+    drop_old_models: bool,
 }
 
 fn usage<T>() -> Result<T> {
@@ -73,6 +75,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--replace" => parsed.replace = true,
             "--no-model" => parsed.no_model = true,
             "--picture-model" => parsed.pictures = true,
+            "--drop-old-models" => parsed.drop_old_models = true,
             "--licences" => parsed.licences = true,
             "--accept-licences" => parsed.accept = true,
             "--model" => parsed.model = Some(absolute(value()?)?),
@@ -255,6 +258,7 @@ fn run(args: Args) -> Result<()> {
         model,
         processor_model: Some(Model::Fetch(model::nomic())),
         settings: system::settings(&env),
+        drop_old_models: args.drop_old_models,
         stop: Default::default(),
         agreed: Agreed::ALL,
         mcp: args.mcp.map(|directory| (directory, mcp::clients(&env))),

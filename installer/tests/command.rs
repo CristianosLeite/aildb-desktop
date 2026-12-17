@@ -28,6 +28,7 @@ Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
                        [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
+                       [--drop-old-models]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -53,6 +54,8 @@ A model is fetched unless --no-model or --model FILE says otherwise:
   Qwen3-VL-Embedding-2B, about 1.9 GB, in two files, with --picture-model
     and any variant: it embeds pictures of PNG and JPEG as well as texts,
     and is larger and slower than a model of texts
+The files of a model that was installed before stay, since an index that was
+made with them reads them where they are: --drop-old-models takes them away
 ";
     assert_eq!(
         run(top.path(), &["--help"]),
@@ -67,6 +70,7 @@ A model is fetched unless --no-model or --model FILE says otherwise:
         // alone
         &["--no-model"],
         &["--picture-model"],
+        &["--drop-old-models"],
         // one model at the most
         &[
             "--silent",

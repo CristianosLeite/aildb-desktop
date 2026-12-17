@@ -213,6 +213,7 @@ fn asked(top: &Path, variant: &str, model: bool, agreed: Agreed) -> (Env, Asked)
         }),
         processor_model: None,
         settings: Some(home.join("gui.json")),
+        drop_old_models: false,
         stop: Default::default(),
         agreed,
         mcp: None,

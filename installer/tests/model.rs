@@ -40,6 +40,7 @@ fn asked(top: &Path, model: Model) -> (Env, Asked, PathBuf) {
         model: Some(model),
         processor_model: None,
         settings: Some(home.join(".config/aildb/gui.json")),
+        drop_old_models: false,
         stop: Default::default(),
         agreed: aildb_installer::licences::Agreed::ALL,
         mcp: None,
@@ -1578,6 +1579,7 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     let (env, mut a, home, _) = installed(top.path());
     fs::write(file(&home), EDITED).unwrap();
     let other = serve(NEXT.to_vec(), Answer::File);
+    a.drop_old_models = true;
     a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     beside(&done, &home);
@@ -1591,6 +1593,7 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     let top = tempfile::tempdir().unwrap();
     let (env, mut a, home, _) = installed(top.path());
     let other = serve(NEXT.to_vec(), Answer::File);
+    a.drop_old_models = true;
     a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(done.notes.is_empty(), "{:?}", done.notes);
@@ -1610,6 +1613,7 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     // fetched: it stays, beside the one that was fetched
     let (env, mut a, home, _) = installed(&top.path().join("while"));
     let other = serve(NEXT.to_vec(), Answer::File);
+    a.drop_old_models = true;
     a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
     let mut changed = false;
     let done = install::install(&env, &a, &mut |s| {
@@ -1930,6 +1934,7 @@ fn a_revision_that_is_not_whole_leaves_the_one_that_was_installed() {
             serve(bodies[0].to_vec(), Answer::File),
             serve(bodies[1].to_vec(), Answer::File),
         ];
+        a.drop_old_models = true;
         a.model = Some(Model::Fetch(model::Offered {
             remote: remote_of(&servers[0], bodies[0]),
             projector: Some((
@@ -2070,6 +2075,7 @@ fn a_revision_that_is_not_whole_leaves_the_one_that_was_installed() {
     let (env, mut a, home) = asked(top.path(), Model::Fetch(offered(remote_of(&server, BODY))));
     install::install(&env, &a, &mut |_| {}).unwrap();
     let next = serve(NEXT_MODEL.to_vec(), Answer::Missing);
+    a.drop_old_models = true;
     a.model = Some(Model::Fetch(offered(remote_of(&next, NEXT_MODEL))));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
@@ -2162,6 +2168,7 @@ fn a_model_under_its_name_alone_of_an_installer_of_before() {
             fs::write(alone(&home), EDITED).unwrap();
         }
         let other = serve(NEXT.to_vec(), Answer::File);
+        a.drop_old_models = true;
         a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
         let mut then = None;
         let done = install::install(&env, &a, &mut |s| {
@@ -2203,6 +2210,141 @@ fn a_model_under_its_name_alone_of_an_installer_of_before() {
         assert_eq!(alone(&home).exists(), edited);
         assert!(!next.exists());
     }
+}
+
+/// An index names the path of the model it was made with, and a
+/// refresh of it reads that file. So the path that an installation
+/// uses stays the path: a copy of the model under the other name,
+/// its name alone or the one of its revision, changes nothing, and
+/// is not taken for the model nor taken away. And the files of the
+/// revision that was installed stay when another is installed,
+/// listed still and named in a note with how much they are, until a
+/// removal or an installation that is asked to drop them.
+#[test]
+fn the_path_of_a_model_that_an_index_was_made_with_stays() {
+    const NEXT: &[u8] = b"another revision of that model";
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let alone = |home: &Path| models(home).join(model::FILE);
+    let revision = |home: &Path| file_of(&models(home), model::FILE, BODY);
+    let gui = |home: &Path| home.join(".config/aildb/gui.json");
+    let remote_of = |url: &str, body: &[u8]| Remote {
+        url: url.to_string(),
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    let installed = |top: &Path| {
+        let server = serve(BODY.to_vec(), Answer::File);
+        let (env, a, home) = asked(top, Model::Fetch(offered(remote_of(&server.0, BODY))));
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert!(done.notes.is_empty(), "{:?}", done.notes);
+        (env, a, home, server)
+    };
+    // the settings and the manifest name this file, which is there
+    // with the bytes of the model, and the other name is as it was
+    let uses = |home: &Path, used: &Path, copy: &Path| {
+        assert_eq!(
+            settings(&gui(home))["model"]["file"],
+            used.to_str().unwrap()
+        );
+        assert_eq!(fs::read(used).unwrap(), BODY);
+        assert_eq!(fs::read(copy).unwrap(), BODY);
+        let saved = Manifest::load(&at(home)).unwrap();
+        assert!(saved.entries.contains(&Entry::Kept(used.to_path_buf())));
+        assert!(!saved.entries.contains(&Entry::Kept(copy.to_path_buf())));
+        assert_eq!(saved.sums.get(used), Some(&sha256(BODY)));
+        assert_eq!(saved.sums.len(), 1);
+    };
+
+    // installed under the name of its revision, and a copy of the
+    // same bytes put under the name alone: the same model installed
+    // again is the file of the revision still
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server) = installed(top.path());
+    fs::write(alone(&home), BODY).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+    uses(&home, &revision(&home), &alone(&home));
+    // and a removal leaves the copy, which is someone's
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!revision(&home).exists());
+    assert_eq!(fs::read(alone(&home)).unwrap(), BODY);
+
+    // installed under its name alone, as an installer of before did
+    // it, and a copy put under the name of the revision: the model
+    // is the file under the name alone still
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server) = installed(top.path());
+    fs::rename(revision(&home), alone(&home)).unwrap();
+    for file in [at(&home), gui(&home)] {
+        let text = fs::read_to_string(&file).unwrap();
+        let (now, then) = (revision(&home), alone(&home));
+        assert!(text.contains(now.to_str().unwrap()));
+        fs::write(
+            &file,
+            text.replace(now.to_str().unwrap(), then.to_str().unwrap()),
+        )
+        .unwrap();
+    }
+    fs::write(revision(&home), BODY).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+    uses(&home, &alone(&home), &revision(&home));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!alone(&home).exists());
+    assert_eq!(fs::read(revision(&home)).unwrap(), BODY);
+
+    // another revision: the one that was installed stays where it
+    // is, listed, and a note says so and how much it is
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, home, _) = installed(top.path());
+    let other = serve(NEXT.to_vec(), Answer::File);
+    a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    let next = file_of(&models(&home), model::FILE, NEXT);
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert_eq!(
+        done.notes[0],
+        format!(
+            "what was installed of this model before was kept, less than 1 MB, since an index that was made with it reads it where it is: {}. A removal takes it away, and so does an installation with --drop-old-models",
+            revision(&home).display()
+        )
+    );
+    assert_eq!(
+        settings(&gui(&home))["model"]["file"],
+        next.to_str().unwrap()
+    );
+    assert_eq!(fs::read(revision(&home)).unwrap(), BODY);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(saved.sums.get(&revision(&home)), Some(&sha256(BODY)));
+    assert_eq!(saved.sums.get(&next), Some(&sha256(NEXT)));
+    // installed again, it stays, and the note says so again
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert_eq!(fs::read(revision(&home)).unwrap(), BODY);
+    assert_eq!(other.1.lock().unwrap().len(), 1);
+    // and an installation that is asked to takes it away
+    a.drop_old_models = true;
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert!(!revision(&home).parent().unwrap().exists());
+    assert_eq!(fs::read(&next).unwrap(), NEXT);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(saved.sums.len(), 1);
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
+
+    // without that, a removal takes both revisions away
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, home, _) = installed(top.path());
+    let other = serve(NEXT.to_vec(), Answer::File);
+    a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
+    install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(revision(&home).exists());
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
 }
 
 /// The model of pictures whose projector is these bytes, on servers

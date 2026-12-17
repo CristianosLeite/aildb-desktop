@@ -741,10 +741,7 @@ Another revision of a model that is installed is fetched beside
 it. Every file of it is written under the name of its own revision,
 each is read for its sum once all are there, and only then are the
 settings of the window written, once, a file that takes the place
-of the other (`gui.json`); the files that an installation kept of
-the same model under other names are taken away after that, each
-while it has the sum that the manifest kept of it, and the
-directory of a revision with its last file. So the settings name
+of the other (`gui.json`). So the settings name
 files that are there and are of one revision, those of before or
 those of now, whenever the installer is ended, and whichever file
 could not be fetched: until 2026-12-16 a file was fetched over the
@@ -752,19 +749,42 @@ one of the revision before, and an installer that was ended, or a
 server that had not the second file, left the settings naming a
 model and a projector of two revisions. A file of the next revision
 that was fetched before another could not be stays, listed, for the
-next installation, which fetches what is missing, writes the
-settings and takes the revision before away. While both revisions
-are there they are both on the disk, 3.8 GB for the model of
-pictures. A file of the revision before that was changed stays,
-with a note, and is listed no more.
+next installation, which fetches what is missing and writes the
+settings.
+
+The files of the revision before stay where they are, listed in
+the manifest still. An index keeps the path of the model it was
+made with, and a refresh of it reads that file: the engine knows a
+model by the SHA-256 of its file, so an index goes on with its
+records where the same bytes are named under another path, and
+embeds everything again with a model that is another. The
+installer does not know which indexes there are, so it takes away
+no model that one may read. A note of the installation names the
+files that stay and says about how much they are, both revisions
+of the model of pictures being 3.8 GB, and a removal takes them
+away with the rest. `--drop-old-models` takes them away once the
+settings name the other, each while it has the sum that the
+manifest kept of it, and the directory of a revision with its last
+file; one that was changed stays then, with a note, and is listed
+no more. The window has no such choice yet. The part of a fetch of
+a revision before is of no index and goes either way.
 
 A model that an installer of before 2026-12-16 fetched is under its
 name alone, `models/<file>`. Where it is the file that is asked
 for, by its sum, it is kept where it is and the settings go on
 naming it: nothing is fetched and nothing is moved. Where another
 revision is asked for, that one is fetched under its own name, and
-the file under the name alone is taken away once the settings name
-the other, as the file of any revision before.
+the file under the name alone is as the file of any revision
+before. The place that an installation listed is the place of the
+model for as long as its file is there: a copy of the same bytes
+under the other name, the name alone beside a file of a revision
+or the reverse, is not taken for the model, is not listed and is
+not taken away. Until 2026-12-16 the copy under the name alone was
+taken, the settings were written for it and the file that was
+installed was removed, and an index that named that file was
+refreshed no more. A file under the name alone that no
+installation listed is used, and nothing fetched, only while
+nothing is in the place of the revision.
 `installer/tests/model.rs` has a server that has not the next
 revision of the projector, of the model, of the projector once the
 model was fetched, and of a model of one file, then asks again, and
@@ -774,9 +794,13 @@ projector of the next revision begins, while it comes, and when
 both files are there and the settings are not yet written, puts it
 back once the installation returned, which is what an installer
 that was ended then leaves, reads the settings, and installs again.
-And it has an installation whose model is under its name alone
+It has an installation whose model is under its name alone
 installed over, with the same model, with another revision and
-with another revision after the file was changed.
+with another revision after the file was changed, each asked to
+drop what was there. And it installs the same model again with a
+copy under the other name, in both directions, and another
+revision with and without `--drop-old-models`, and reads the
+settings, the manifest, the note and the files.
 
 A manifest that an installer of before 2026-12-16 wrote has no sum.
 A file that it keeps is taken away where its SHA-256 is that of a
@@ -917,6 +941,7 @@ that is gone is not given to a new index.
 aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                 [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
                 [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
+                [--drop-old-models]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
@@ -945,9 +970,12 @@ manifest is beside it, or the one of the system.
 `--picture-model` fetches the model that embeds pictures as well as
 texts, with its projector, in the place of the model of texts of
 the variant ([a model of pictures](#a-model-of-pictures)); it is
-named with neither `--no-model` nor `--model`. `--help` says, under
-the lines above, each model that is fetched, with what and about
-how much it is.
+named with neither `--no-model` nor `--model`. `--drop-old-models`
+takes away the files of the model that an installation before this
+one kept and that the settings name no more
+([the model](#the-model)); without it they stay. `--help` says,
+under the lines above, each model that is fetched, with what and
+about how much it is, and what `--drop-old-models` does.
 
 Before it fetches a model it prints `the model <name> is fetched:`
 and about how much that is, as `about 1.9 GB, in two files`. Since

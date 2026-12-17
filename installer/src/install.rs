@@ -45,6 +45,12 @@ pub struct Asked {
     pub processor_model: Option<Model>,
     /// The settings of the window, where the model is written.
     pub settings: Option<PathBuf>,
+    /// The files of a model that an installation before this one
+    /// kept, and that the settings name no more once this one named
+    /// its own, are taken away. Without it they stay, listed still,
+    /// since an index that was made with one names its path and is
+    /// refreshed with it.
+    pub drop_old_models: bool,
     /// Set, it ends the fetch of the model.
     pub stop: Arc<AtomicBool>,
     /// A directory whose MCP server is added to these clients.
@@ -323,25 +329,39 @@ fn the_model(
     // them: what an installation kept of the same files under other
     // names goes
     if let Some(files) = fetched {
-        retire(done, &files)?;
+        retire(done, &files, asked.drop_old_models)?;
     }
     Ok(())
 }
 
 /// Where the file `name` of a model is kept: in the directory of the
-/// models, in a directory that has the name of its revision. Where a
-/// file with the sum that is asked for is under the name alone, as
-/// an installer of before 2026-12-16 kept it and as a person may
-/// have put it there, that one is the file: it is used where it is,
-/// and nothing is fetched or moved.
+/// models, in a directory that has the name of its revision. Where
+/// an installation listed the file there and it is there, that is
+/// its place, whatever else has its bytes: an index that was made
+/// with the model names that path. Otherwise a file with the sum
+/// that is asked for under the name alone is the file, as an
+/// installer of before 2026-12-16 kept it and as a person may have
+/// put it there: it is used where it is, and nothing is fetched or
+/// moved. One that no installation listed is used so only while
+/// nothing is in the place of the revision.
 fn place_of(done: &Done, name: &str, remote: &fetch::Remote) -> PathBuf {
     let models = &done.places.models;
     let flat = models.join(name);
-    let is_it = fs::symlink_metadata(&flat).is_ok_and(|m| m.is_file())
-        && aildb::embed::file_sha256(&flat).is_ok_and(|sum| sum == remote.sha256);
+    let revision = model::place(models, name, &remote.sha256);
+    let file = |path: &Path| fs::symlink_metadata(path).is_ok_and(|m| m.is_file());
+    let listed = |path: &Path| {
+        done.manifest
+            .entries
+            .contains(&Entry::Kept(path.to_path_buf()))
+    };
+    if file(&revision) && (listed(&revision) || !listed(&flat)) {
+        return revision;
+    }
+    let is_it =
+        file(&flat) && aildb::embed::file_sha256(&flat).is_ok_and(|sum| sum == remote.sha256);
     match is_it {
         true => flat,
-        false => model::place(models, name, &remote.sha256),
+        false => revision,
     }
 }
 
@@ -427,17 +447,23 @@ fn claims(
 }
 
 /// What an installation kept of the files of a model under other
-/// names than those of now is taken away, once the settings name
-/// the files of now: the file of another revision, and the file
-/// under the name alone that an installer of before 2026-12-16
-/// fetched, each while it is the file that was listed, by the sum
-/// that the manifest kept of it or, in a manifest of before, the
-/// sum of a model that is offered; and the part of a fetch of
-/// another revision, while it is the part that was left. One that
-/// was changed since, or that the manifest knows no sum of, is
-/// someone's by now: it stays, is listed no more, and a note names
-/// it. The files of other models are not looked at.
-fn retire(done: &mut Done, files: &[PathBuf]) -> Result<()> {
+/// names than those of now, once the settings name the files of
+/// now: the file of another revision, the file under the name alone
+/// that an installer of before 2026-12-16 fetched, and the part of
+/// a fetch of another revision.
+///
+/// A file stays, listed still, so that a removal takes it away: an
+/// index names the path of the model it was made with, and a
+/// refresh of it reads that file, which the installer cannot know
+/// of. A note says which files stay and how much they are. With
+/// `drop` they are taken away, each while it is the file that was
+/// listed, by the sum that the manifest kept of it or, in a
+/// manifest of before, the sum of a model that is offered. A part
+/// is of no index, and goes either way while it is the part that
+/// was left. One that was changed since, or that the manifest knows
+/// no sum of, is someone's by now: it stays, is listed no more, and
+/// a note names it. The files of other models are not looked at.
+fn retire(done: &mut Done, files: &[PathBuf], drop: bool) -> Result<()> {
     let names: Vec<String> = files
         .iter()
         .filter_map(|to| to.file_name())
@@ -452,6 +478,7 @@ fn retire(done: &mut Done, files: &[PathBuf]) -> Result<()> {
             _ => None,
         })
         .collect();
+    let mut stay: Vec<(PathBuf, u64)> = Vec::new();
     for path in kept {
         let name = path
             .file_name()
@@ -468,12 +495,16 @@ fn retire(done: &mut Done, files: &[PathBuf]) -> Result<()> {
         if !of_the_model {
             continue;
         }
-        let there = fs::symlink_metadata(&path).is_ok();
+        let there = fs::symlink_metadata(&path);
+        if let (Ok(file), false, false) = (&there, part, drop) {
+            stay.push((path, file.len()));
+            continue;
+        }
         let same = match part {
             true => done.manifest.own_part(&path),
             false => done.manifest.same(&path),
         };
-        if there && !(same && fs::remove_file(&path).is_ok()) {
+        if there.is_ok() && !(same && fs::remove_file(&path).is_ok()) {
             done.notes.push(format!(
                 "{} is not the file that an installation left any more, or cannot be read or removed: it was left where it is and is no file of this installation now",
                 path.display()
@@ -483,6 +514,18 @@ fn retire(done: &mut Done, files: &[PathBuf]) -> Result<()> {
         if let Some(dir) = path.parent().filter(|dir| *dir != done.places.models) {
             tidy(done, dir);
         }
+    }
+    if !stay.is_empty() {
+        let all = stay.iter().map(|(_, bytes)| bytes).sum();
+        let paths: Vec<String> = stay
+            .iter()
+            .map(|(path, _)| path.display().to_string())
+            .collect();
+        done.notes.push(format!(
+            "what was installed of this model before was kept, {}, since an index that was made with it reads it where it is: {}. A removal takes it away, and so does an installation with --drop-old-models",
+            model::about(all),
+            paths.join(", ")
+        ));
     }
     Ok(())
 }

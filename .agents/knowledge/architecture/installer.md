@@ -493,6 +493,30 @@ follows was chosen on 2026-12-13 and waits for review.
   it, as before. Rejected: to have the fetch say so when the server
   answers 206, which is later and reads the part once more for a
   sum that the manifest has.
+- **The files of a revision before stay** (2026-12-16). An index
+  has the path of its model in its configuration
+  (`aildb::index::state::Config::model`), and the window gives a
+  refresh that path (`Indexing::of` in `src/work.rs`); the engine
+  compares two configurations by the SHA-256 of the model
+  (`Config::same_records`), not by the path. So a model whose file
+  is taken away leaves every index that was made with it unable to
+  be refreshed until a person names another file, and where that
+  file is another revision everything is embedded again. The
+  installer cannot know the indexes of a machine. Two things follow.
+  The place that the manifest lists for a file of the model is the
+  place while the file is there, and a copy of the bytes under the
+  other name (the name alone, or the directory of the revision) is
+  not chosen in its place: `place_of` took the copy under the name
+  alone first, and `retire` then removed the file that was
+  installed. And `retire` leaves the files of other revisions,
+  listed, and says in one note which they are and about how much;
+  a removal takes them, and `--drop-old-models`
+  (`Asked::drop_old_models`) has `retire` do what it did. The parts
+  of other revisions go either way. Rejected: to remove by default
+  and say how an index is moved to the other model, which breaks
+  the refresh of every index at once and costs an embedding of
+  everything, for 1.9 GB of disk; to look for indexes, which are in
+  any directory. The window has no control for it yet.
 - **A file of a model has a name of its revision** (2026-12-16). The
   file of a model was `models/<file>`, so the next revision of a
   model was fetched over the one that was installed, file by file,

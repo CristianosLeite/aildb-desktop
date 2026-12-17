@@ -474,6 +474,9 @@ impl Wizard {
             processor_model: matches!(self.chosen(), Some(Chosen::Fetch))
                 .then(|| Model::Fetch(self.setup.model.clone())),
             settings: self.setup.settings.clone(),
+            // the window has no way to ask for it yet: what was
+            // installed before stays
+            drop_old_models: false,
             stop: self.stop.clone(),
             agreed: self.agreed,
             mcp: (!self.mcp_dir.trim().is_empty() && !self.mcp_clients.is_empty())
