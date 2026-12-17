@@ -73,6 +73,40 @@ pub enum Said {
     /// So many bytes of a file that is fetched are there, of so many,
     /// or of 0 where the server does not say.
     Fetched { done: u64, of: u64 },
+    /// A file of a model that is there is read to its end for its
+    /// SHA-256, which takes seconds of a gigabyte: once when it is
+    /// found, and once right before the settings name it. The read
+    /// that a fetch makes of the part it wrote is not said.
+    Read(PathBuf),
+}
+
+/// The SHA-256 of the files of a model as an installation read
+/// them, each file once: what is asked of a file again while the
+/// installation goes on is answered from here, and not by another
+/// read of a gigabyte. What is found here may be of a file that was
+/// changed since, so nothing is written or named on its word alone:
+/// the last look, before the settings are written, reads every file
+/// anew.
+#[derive(Default)]
+struct Sums(std::collections::BTreeMap<PathBuf, String>);
+
+impl Sums {
+    /// The sum of a file, read now.
+    fn read(&mut self, path: &Path, said: &mut dyn FnMut(Said)) -> Result<String> {
+        said(Said::Read(path.to_path_buf()));
+        self.0.remove(path);
+        let sum = aildb::embed::file_sha256(path)?;
+        self.0.insert(path.to_path_buf(), sum.clone());
+        Ok(sum)
+    }
+
+    /// The sum of a file as this installation read it, or read now.
+    fn of(&mut self, path: &Path, said: &mut dyn FnMut(Said)) -> Result<String> {
+        match self.0.get(path) {
+            Some(sum) => Ok(sum.clone()),
+            None => self.read(path, said),
+        }
+    }
 }
 
 /// An installation that was made.
@@ -264,12 +298,13 @@ fn the_model(
             });
             said(Said::Part(FETCHING[0]));
             done.manifest.directory(&done.places.models)?;
+            let mut sums = Sums::default();
             let files: Vec<(PathBuf, &fetch::Remote)> = offered
                 .files()
                 .into_iter()
-                .map(|(name, remote)| (place_of(done, name, remote), remote))
+                .map(|(name, remote)| (place_of(done, name, remote, &mut sums, said), remote))
                 .collect();
-            let fetched = the_files(asked, done, said, &files);
+            let fetched = the_files(asked, done, said, &files, &mut sums);
             // the directory of the parts is there only while a part
             // is, and the one of a revision only while a file is: one
             // that someone has a file in stays
@@ -284,7 +319,7 @@ fn the_model(
             // failed every file is read, and the window is told of
             // files that are there and are the ones of the model,
             // whoever put them there
-            let lost = claims(done, &files, fetched.is_ok())?;
+            let lost = claims(done, &files, fetched.is_ok(), &mut sums, said)?;
             fetched?;
             if let Some(to) = lost {
                 return Err(Error::invalid(format!(
@@ -344,7 +379,13 @@ fn the_model(
 /// put it there: it is used where it is, and nothing is fetched or
 /// moved. One that no installation listed is used so only while
 /// nothing is in the place of the revision.
-fn place_of(done: &Done, name: &str, remote: &fetch::Remote) -> PathBuf {
+fn place_of(
+    done: &Done,
+    name: &str,
+    remote: &fetch::Remote,
+    sums: &mut Sums,
+    said: &mut dyn FnMut(Said),
+) -> PathBuf {
     let models = &done.places.models;
     let flat = models.join(name);
     let revision = model::place(models, name, &remote.sha256);
@@ -357,8 +398,7 @@ fn place_of(done: &Done, name: &str, remote: &fetch::Remote) -> PathBuf {
     if file(&revision) && (listed(&revision) || !listed(&flat)) {
         return revision;
     }
-    let is_it =
-        file(&flat) && aildb::embed::file_sha256(&flat).is_ok_and(|sum| sum == remote.sha256);
+    let is_it = file(&flat) && sums.of(&flat, said).is_ok_and(|sum| sum == remote.sha256);
     match is_it {
         true => flat,
         false => revision,
@@ -381,20 +421,22 @@ fn the_files(
     done: &mut Done,
     said: &mut dyn FnMut(Said),
     files: &[(PathBuf, &fetch::Remote)],
+    sums: &mut Sums,
 ) -> Result<()> {
     // every file is looked at before one is fetched, so that nothing
     // is fetched for a model whose other file cannot be written
     for (to, remote) in files {
-        ours(done, to, remote)?;
+        ours(done, to, remote, sums, said)?;
     }
     // and again when its turn comes, since the fetch of the file
     // before it takes minutes: what is under its name by then is
-    // what is used, fetched or left
+    // what is used, fetched or left. A file that was read for its
+    // sum is not read again for that: the last look reads it
     for (at, (to, remote)) in files.iter().enumerate() {
         if at > 0 {
             said(Said::Part(FETCHING[1]));
         }
-        if ours(done, to, remote)? {
+        if ours(done, to, remote, sums, said)? {
             fetched(asked, done, said, to, remote)?;
         }
     }
@@ -415,6 +457,8 @@ fn claims(
     done: &mut Done,
     files: &[(PathBuf, &fetch::Remote)],
     all: bool,
+    sums: &mut Sums,
+    said: &mut dyn FnMut(Said),
 ) -> Result<Option<PathBuf>> {
     let mut lost = None;
     for (to, remote) in files {
@@ -423,7 +467,8 @@ fn claims(
             continue;
         }
         let sum = match fs::symlink_metadata(to).is_ok_and(|m| m.is_file()) {
-            true => Some(aildb::embed::file_sha256(to)),
+            // anew, whatever was read of it before
+            true => Some(sums.read(to, said)),
             false => None,
         };
         if matches!(&sum, Some(Ok(sum)) if *sum == remote.sha256) {
@@ -553,7 +598,13 @@ fn part_of(done: &Done, to: &Path, remote: &fetch::Remote) -> PathBuf {
 /// file of this installation any more: it is left where it is, a
 /// note names it, and it is not in the way of the fetch, whose part
 /// has another name.
-fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
+fn ours(
+    done: &mut Done,
+    to: &Path,
+    remote: &fetch::Remote,
+    sums: &mut Sums,
+    said: &mut dyn FnMut(Said),
+) -> Result<bool> {
     let part = part_of(done, to, remote);
     let beside = fetch::part(&done.places.models.join(to.file_name().unwrap_or_default()));
     if done.manifest.entries.contains(&Entry::Kept(beside.clone())) {
@@ -596,8 +647,7 @@ fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
     };
     let (file_listed, part_listed) = (listed(to), listed(&part));
     if there(to) {
-        let same =
-            to.is_file() && aildb::embed::file_sha256(to).is_ok_and(|sum| sum == remote.sha256);
+        let same = to.is_file() && sums.of(to, said).is_ok_and(|sum| sum == remote.sha256);
         return match (same, file_listed) {
             (true, true) => {
                 done.manifest.kept_as(to, &remote.sha256)?;

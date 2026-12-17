@@ -389,3 +389,11 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   installed, listed still, with a note that names them and says how
   much they are, since an index reads the model where it was made
   with it; `--drop-old-models` takes them away (`docs/install.md`).
+- [x] A file of a model that is there is read twice (2026-12-16):
+  an installation over a model that is there read each file for its
+  SHA-256 when it chose its place, twice when it looked at what is
+  its own to fetch, and before the settings, 1.9 GB each time for
+  the model of pictures. The sum of the
+  first read answers what is asked until the last, which is made
+  anew right before the settings are written
+  (`docs/install.md`).

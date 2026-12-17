@@ -802,6 +802,24 @@ copy under the other name, in both directions, and another
 revision with and without `--drop-old-models`, and reads the
 settings, the manifest, the note and the files.
 
+A file of a model that is there when an installation begins is read
+to its end twice, 1.9 GB each time for the model of pictures: once
+when the installation finds it, for its SHA-256, and once right
+before the settings are written. What the installation asks of the
+file in between, when the turn of each file comes, is answered by
+the sum of the first read; the last read is of the file as it is
+then, and a file that is another by then is not named in the
+settings. A file that is fetched is read by the fetch, once it is
+whole, and once more before the settings. Until 2026-12-16 the file
+was read each time the installation asked about it, where it chose
+the place of the file and at each of its two looks at what is its
+own to fetch. An installation says each of these reads to
+what listens to it (`Said::Read`), which is how
+`installer/tests/model.rs` counts them, for a model of two files
+that is fetched, that is there under the names of its revisions
+and that is there under its names alone, and changes a file after
+the first read.
+
 A manifest that an installer of before 2026-12-16 wrote has no sum.
 A file that it keeps is taken away where its SHA-256 is that of a
 file of a model that this installer offers, and stays otherwise,

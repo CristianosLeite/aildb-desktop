@@ -96,14 +96,20 @@ fn a_model_fetched_and_kept() {
     let done = install::install(&env, &a, &mut |s| said.push(s)).unwrap();
     assert_eq!(done.notes, Vec::<String>::new());
     assert!(said.contains(&Said::Part("Fetching the model")));
-    // the settings are written once the file is whole
+    // the settings are written once the file is whole, and was
+    // read for its sum
     assert_eq!(
-        said[said.len() - 2..],
+        said[said.len() - 3..],
         [
             Said::Fetched {
                 done: BODY.len() as u64,
                 of: BODY.len() as u64
             },
+            Said::Read(file_of(
+                &home.join(".local/share/aildb/models"),
+                model::FILE,
+                BODY
+            )),
             Said::Part(install::NAMING)
         ]
     );
@@ -2345,6 +2351,92 @@ fn the_path_of_a_model_that_an_index_was_made_with_stays() {
     assert!(revision(&home).exists());
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert!(!home.join(".local/share/aildb").exists());
+}
+
+/// A file of a model is a gigabyte, and to read it for its sum
+/// takes seconds. An installation that finds the file there reads
+/// it twice: once when it finds it, and once right before the
+/// settings name it, whatever it knew of it until then. One that
+/// fetches the file reads it once, before the settings, after the
+/// read that the fetch made of what it wrote.
+#[test]
+fn a_file_of_a_model_that_is_there_is_read_twice() {
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let gui = |home: &Path| home.join(".config/aildb/gui.json");
+    // what an installation said it read, in the order of the reads
+    let reads = |env: &Env, a: &Asked| {
+        let mut read = Vec::new();
+        let done = install::install(env, a, &mut |s| {
+            if let Said::Read(path) = s {
+                read.push(path);
+            }
+        })
+        .unwrap();
+        assert!(done.notes.is_empty(), "{:?}", done.notes);
+        read
+    };
+
+    // the model of two files: fetched, each file is read once
+    let top = tempfile::tempdir().unwrap();
+    let (offered, servers) = pictures(PROJECTOR);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let files = [
+        file_of(&models(&home), model::PICTURE_FILE, PICTURES),
+        file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR),
+    ];
+    assert_eq!(reads(&env, &a), files);
+    // and there under the names of their revisions, each twice: the
+    // two when they are found, and the two before the settings
+    assert_eq!(reads(&env, &a), [files.clone(), files.clone()].concat());
+    assert_eq!(servers[0].1.lock().unwrap().len(), 1);
+    assert_eq!(servers[1].1.lock().unwrap().len(), 1);
+
+    // under their names alone, as an installer of before kept them:
+    // twice as well
+    let alone = [
+        models(&home).join(model::PICTURE_FILE),
+        models(&home).join(model::PICTURE_PROJECTOR),
+    ];
+    for (now, then) in files.iter().zip(&alone) {
+        fs::rename(now, then).unwrap();
+        fs::remove_dir(now.parent().unwrap()).unwrap();
+        for file in [at(&home), gui(&home)] {
+            let text = fs::read_to_string(&file).unwrap();
+            assert!(text.contains(now.to_str().unwrap()));
+            fs::write(
+                &file,
+                text.replace(now.to_str().unwrap(), then.to_str().unwrap()),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(reads(&env, &a), [alone.clone(), alone.clone()].concat());
+    assert_eq!(
+        settings(&gui(&home))["model"]["file"],
+        alone[0].to_str().unwrap()
+    );
+    assert_eq!(servers[0].1.lock().unwrap().len(), 1);
+    assert_eq!(servers[1].1.lock().unwrap().len(), 1);
+
+    // a file that is another by the time the settings are to name
+    // it is found so by the last read, whatever the first one said
+    let mut changed = false;
+    let done = install::install(&env, &a, &mut |s| {
+        if s == Said::Part(install::FETCHING[1]) && !changed {
+            changed = true;
+            fs::write(&alone[0], b"another file by now").unwrap();
+        }
+    })
+    .unwrap();
+    assert!(changed);
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("is not the file of the model any more"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(fs::read(&alone[0]).unwrap(), b"another file by now");
 }
 
 /// The model of pictures whose projector is these bytes, on servers

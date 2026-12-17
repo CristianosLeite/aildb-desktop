@@ -693,6 +693,8 @@ impl Wizard {
                 self.fetched = None;
             }
             Message::Said(Said::Fetched { done, of }) => self.fetched = Some((done, of)),
+            // the part that is shown says what is done meanwhile
+            Message::Said(Said::Read(_)) => {}
             Message::Said(Said::Model { name, size }) => {
                 self.fetches = Some(format!("Download: {name}, {size}."));
             }

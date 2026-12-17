@@ -517,6 +517,22 @@ follows was chosen on 2026-12-13 and waits for review.
   the refresh of every index at once and costs an embedding of
   everything, for 1.9 GB of disk; to look for indexes, which are in
   any directory. The window has no control for it yet.
+- **A file that is there is read twice** (2026-12-16). `place_of`,
+  the two calls of `ours` for each file and `claims` each read a
+  file of the model for its SHA-256. An installation keeps the sums it read (`Sums`
+  in `install.rs`), a file once, and `place_of` and `ours` ask
+  there first; `claims` reads anew whatever is kept, since it is
+  the look right before the settings are written and the fetch of
+  another file took minutes meanwhile. What the sum of the first
+  read decides in between is only that a file is not fetched and,
+  for a listed one, that its sum is in the manifest, and the last
+  read takes both back for a file that is another. Each read is
+  said (`Said::Read`), which a test counts and the window does not
+  show. The part of a fetch is still read each time it is looked
+  at: a part that is another by the time it is added to loses
+  bytes, which no later look gives back. Rejected: to take the
+  size and the time of a file for its sum, which say nothing of
+  what is in it.
 - **A file of a model has a name of its revision** (2026-12-16). The
   file of a model was `models/<file>`, so the next revision of a
   model was fetched over the one that was installed, file by file,
