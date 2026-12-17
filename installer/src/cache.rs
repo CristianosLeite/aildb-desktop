@@ -167,6 +167,14 @@ pub fn fetched(
             "the part of a fetch that this installer left",
         ));
     }
+    // nothing is asked of the server where the disk has no room for
+    // what is still to come
+    let have = fs::metadata(&names.part).map_or(0, |part| part.len());
+    fetch::room_for(
+        remote.bytes.saturating_sub(have),
+        system::room(&names.dir),
+        &names.dir,
+    )?;
     // from its first byte the part has more than was left: what the
     // record knew as the whole part is what the part begins with
     let begins = said.filter(|_| own).map(|left| Left {

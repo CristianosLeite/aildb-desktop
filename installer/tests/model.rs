@@ -2439,6 +2439,111 @@ fn a_file_of_a_model_that_is_there_is_read_twice() {
     assert_eq!(fs::read(&alone[0]).unwrap(), b"another file by now");
 }
 
+/// A model is fetched only where the disk has room for what is
+/// still to come of it, the files that are missing less what a part
+/// has: with less, no server is asked, nothing is written, and the
+/// note says how many bytes are needed and how many are free.
+#[test]
+fn a_model_that_the_disk_has_no_room_for_is_not_fetched() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    // more than any disk has
+    const MUCH: u64 = 1 << 62;
+    let refused = |done: &install::Done, needed: u64, home: &Path| {
+        assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+        let free = aildb_installer::system::room(&models(home)).unwrap();
+        // the room that is free is asked a moment later here
+        let said = &done.notes[0];
+        assert!(
+            said.starts_with(&format!(
+                "the model was not installed, and one is chosen in the window: {needed} bytes are still to be fetched to {}, and ",
+                models(home).display()
+            )) && said.ends_with(
+                " bytes are free on its disk: nothing was fetched. Make room, and it is fetched"
+            ),
+            "{said}"
+        );
+        let told: u64 = said
+            .split(" bytes are free")
+            .next()
+            .and_then(|before| before.rsplit(' ').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(told.abs_diff(free) < 1 << 30, "{told} {free}");
+    };
+
+    // a model of two files, the second of which is too much: neither
+    // server is asked, and the installation is whole without a model
+    let top = tempfile::tempdir().unwrap();
+    let (offered, servers) = pictures(PROJECTOR);
+    let (name, projector) = offered.projector.clone().unwrap();
+    let offered = model::Offered {
+        projector: Some((
+            name,
+            Remote {
+                bytes: MUCH,
+                ..projector
+            },
+        )),
+        ..offered
+    };
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let done = install::install(&env, &a, &mut |s| {
+        assert!(!matches!(s, Said::Fetched { .. }), "{s:?}");
+    })
+    .unwrap();
+    refused(&done, PICTURES.len() as u64 + MUCH, &home);
+    assert!(servers[0].1.lock().unwrap().is_empty());
+    assert!(servers[1].1.lock().unwrap().is_empty());
+    assert!(no_part(&models(&home)));
+    assert!(!home.join(".config/aildb/gui.json").exists());
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(saved.sums.is_empty() && saved.parts.is_empty());
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
+
+    // what a part has is not needed again
+    let top = tempfile::tempdir().unwrap();
+    let big: Vec<u8> = (0..(1u32 << 20)).map(|i| (i % 249) as u8).collect();
+    let (offered, server) = with_projector(&big);
+    let (env, mut a, home) = asked(top.path(), Model::Fetch(offered.clone()));
+    let stop = a.stop.clone();
+    let mut projector = false;
+    install::install(&env, &a, &mut |s| {
+        projector |= s == Said::Part(install::FETCHING[1]);
+        if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    stop.store(false, std::sync::atomic::Ordering::Relaxed);
+    let part = part_of(&models(&home), model::PICTURE_PROJECTOR, &big);
+    let have = fs::metadata(&part).unwrap().len();
+    assert!(have > 0);
+    let (name, projector) = offered.projector.clone().unwrap();
+    a.model = Some(Model::Fetch(model::Offered {
+        projector: Some((
+            name,
+            Remote {
+                bytes: MUCH,
+                ..projector
+            },
+        )),
+        ..offered
+    }));
+    let requests = server.1.lock().unwrap().len();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    // the model is there, so only the rest of the projector is
+    refused(&done, MUCH - have, &home);
+    assert_eq!(server.1.lock().unwrap().len(), requests);
+    // and the part is as it was, listed still, for when there is room
+    assert_eq!(fs::metadata(&part).unwrap().len(), have);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(saved.entries.contains(&Entry::Kept(part.clone())));
+    assert!(saved.own_part(&part));
+}
+
 /// The model of pictures whose projector is these bytes, on servers
 /// of the test, and the server of the projector.
 fn with_projector(body: &[u8]) -> (model::Offered, common::Served) {

@@ -571,6 +571,32 @@ fn only_the_user(builder: &mut fs::DirBuilder) {
 #[cfg(not(unix))]
 fn only_the_user(_: &mut fs::DirBuilder) {}
 
+/// The bytes that the user can still write where `dir` is, or will
+/// be: on the file system of the nearest directory above it that is
+/// there. Nothing where the system does not say, or is not known.
+pub fn room(dir: &Path) -> Option<u64> {
+    let mut at = dir;
+    while !at.is_dir() {
+        at = at.parent()?;
+    }
+    this_room(at)
+}
+
+#[cfg(unix)]
+fn this_room(dir: &Path) -> Option<u64> {
+    unix::room(dir)
+}
+
+#[cfg(windows)]
+fn this_room(dir: &Path) -> Option<u64> {
+    windows::room(dir)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn this_room(_: &Path) -> Option<u64> {
+    None
+}
+
 /// The programs that have the name of a command where the installer
 /// would put it, and are not of an installation in these places.
 pub fn in_the_way(env: &Env, places: &Places) -> Vec<PathBuf> {

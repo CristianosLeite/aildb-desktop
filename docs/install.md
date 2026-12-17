@@ -845,6 +845,31 @@ copy under the other name, in both directions, and another
 revision with and without `--drop-old-models`, and reads the
 settings, the manifest, the note and the files.
 
+Before a model is fetched the installer asks the system how many
+bytes the user can still write on the disk of the directory of the
+models (`statvfs` on Linux and macOS, `GetDiskFreeSpaceExW` on
+Windows), and compares that with what is still to come: the bytes
+of the files that are missing, less what the part of each has.
+With less room than that no server is asked and nothing is written:
+the model is not installed, and the note says how many bytes are
+still to be fetched, to which directory, and how many are free. A
+file takes its name as a second name of its part, so that nothing
+is needed twice. Another revision of a model is fetched beside the
+one that is installed, so it needs the room of its own files while
+the others are there. Where the system does not say what is free,
+and for a file whose size the installer does not know, the fetch
+is tried. A disk that fills while a file is fetched ends the fetch
+with an error that says so; what came stays in the part, listed,
+and the next installation goes on from it. The archive of the
+variant of CUDA is asked for in the same way before it is fetched,
+on the disk of the directory of the installer; the room that its
+files need once they are unpacked is not asked for.
+`installer/tests/fetch.rs` has the comparison with numbers of its
+own and what this system says of a directory, and
+`installer/tests/model.rs` a model with a file of more bytes than
+a disk has, whose servers are not asked, with and without a part
+of it there. No test fills a disk.
+
 A file of a model that is there when an installation begins is read
 to its end twice, 1.9 GB each time for the model of pictures: once
 when the installation finds it, for its SHA-256, and once right

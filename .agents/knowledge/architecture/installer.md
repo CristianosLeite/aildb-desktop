@@ -563,6 +563,25 @@ follows was chosen on 2026-12-13 and waits for review.
   name, says that a part that is there is someone's; a caller says
   `own` where it knows the part by a record. The tests of the fetch
   say `own` themselves for a part they made.
+- **The room of a disk is asked before a fetch** (2026-12-16).
+  `system::room` says the bytes that the user can still write on
+  the file system of a directory, or of the nearest one above it
+  that is there: `rustix::fs::statvfs` on Unix (`f_bavail` times
+  `f_frsize`), with `rustix` named as a dependency of Unix, where
+  it was in the tree already, and `GetDiskFreeSpaceExW` of
+  `windows-sys` on Windows, in `system/unix.rs` and
+  `system/windows.rs`. `fetch::room_for` compares, and is given the
+  number so that a test gives its own. `the_files` sums what is
+  missing after its first look at every file, where `ours` says
+  which are to be fetched, less the length of each part, and
+  `cache::fetched` does it for the archive of CUDA. Nothing is
+  kept back beyond the bytes of the files: the manifest and the
+  settings are small, and a margin would be a number that nothing
+  measured. An answer that the system does not give is no reason
+  to refuse. `ErrorKind::StorageFull` on a write of the part is
+  said as a full disk. The call of Windows was written and not
+  run. Rejected: a crate that hides both calls, which adds a
+  package to the tree for two short functions.
 - **A file of a model has a name of its revision** (2026-12-16). The
   file of a model was `models/<file>`, so the next revision of a
   model was fetched over the one that was installed, file by file,

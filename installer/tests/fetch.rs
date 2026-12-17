@@ -540,3 +540,39 @@ fn what_a_part_begins_with() {
     assert_eq!(marks[1].1, sha256(&body()[..marks[1].0 as usize]));
     assert_eq!(fs::read(&to).unwrap(), body());
 }
+
+/// A fetch is not begun where the disk has less room than what is
+/// still to come, and the error says both numbers and where; with
+/// as much room as that, and where the system does not say, it is.
+/// The system says the room of a directory, and of one that is not
+/// there yet by the directory it will be made in.
+#[test]
+fn the_room_that_a_fetch_needs() {
+    let top = tempfile::tempdir().unwrap();
+    let dir = top.path().join("models");
+    match fetch::room_for(1_000, Some(999), &dir) {
+        Err(Error::Invalid(text)) => assert_eq!(
+            text,
+            format!(
+                "1000 bytes are still to be fetched to {}, and 999 bytes are free on its disk: nothing was fetched. Make room, and it is fetched",
+                dir.display()
+            )
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert!(fetch::room_for(1_000, Some(1_000), &dir).is_ok());
+    assert!(fetch::room_for(0, Some(0), &dir).is_ok());
+    assert!(fetch::room_for(u64::MAX, None, &dir).is_ok());
+
+    // what this machine says of the directory of the test: some
+    // room, and less than every disk there is
+    let free = aildb_installer::system::room(top.path()).unwrap();
+    assert!(free > 0 && free < 1 << 60, "{free}");
+    // a directory that is not there yet is on the disk of the one
+    // above it: the two answers are a moment apart
+    let below = aildb_installer::system::room(&dir.join("fetching")).unwrap();
+    assert!(
+        below > 0 && below.abs_diff(free) < 1 << 30,
+        "{below} {free}"
+    );
+}

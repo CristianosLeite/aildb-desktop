@@ -410,3 +410,13 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   archive takes its name only where nothing has it. A fetch has no
   way left to go on with a part by its name alone or to write over
   a file: `fetch` and `fetch_new` are gone (`docs/install.md`).
+- [x] The room on the disk asked before a model is fetched
+  (2026-12-16): a model was fetched whatever room the disk had, and
+  a disk that filled ended the fetch of 1.9 GB with the error of
+  the write. The installer asks the system what the user can still
+  write where the models are, and fetches nothing where that is
+  less than the files that are missing, less what their parts have:
+  the note says both numbers. A disk that fills during a fetch is
+  said to be full, and the part stays for the next time. The
+  variant of CUDA is asked for in the same way
+  (`docs/install.md`).

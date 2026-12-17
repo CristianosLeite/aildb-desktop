@@ -39,6 +39,12 @@ tar = "0.4.46"
 # as the server sends them
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
+# the room that is free on the disk of a directory, which the
+# standard library does not say: the call of POSIX, which is in the
+# tree through other crates
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
 # Windows keeps the directories of the commands of a user and the
 # list of its installed programs in the registry, and a shortcut of
 # its menu is a file of the format of the shell
@@ -47,7 +53,8 @@ winreg = "0.56.0"
 mslnk = "0.1.8"
 # the one call that tells the running programs of a new Path, in the
 # versions that winreg takes
-windows-sys = { version = ">=0.59, <=0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# and the one that says the room that is free on a disk
+windows-sys = { version = ">=0.59, <=0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = ["window"]

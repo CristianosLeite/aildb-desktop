@@ -425,9 +425,20 @@ fn the_files(
 ) -> Result<()> {
     // every file is looked at before one is fetched, so that nothing
     // is fetched for a model whose other file cannot be written
+    let mut needed = 0u64;
     for (to, remote) in files {
-        ours(done, to, remote, sums, said)?;
+        if ours(done, to, remote, sums, said)? {
+            // what its part has is there already
+            let part = part_of(done, to, remote);
+            let have = fs::metadata(&part).map_or(0, |part| part.len());
+            needed += remote.bytes.saturating_sub(have);
+        }
     }
+    // nor where the disk has no room for what is still to come: the
+    // files that are missing, less what a part has of each. A file
+    // takes its name as a second name of its part, which needs none
+    let models = &done.places.models;
+    fetch::room_for(needed, system::room(models), models)?;
     // and again when its turn comes, since the fetch of the file
     // before it takes minutes: what is under its name by then is
     // what is used, fetched or left. A file that was read for its

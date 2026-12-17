@@ -44,6 +44,40 @@ fn failed(url: &str, why: impl std::fmt::Display) -> Error {
     )
 }
 
+/// Whether what is still to be fetched has room on the disk it is
+/// written to: `needed` bytes, where `free` can be written in
+/// `dir`. Too little is an error that says both, before a server is
+/// asked. Where the system does not say what is free, nothing is
+/// known and the fetch is tried. What calls a fetch asks the system
+/// (`system::room`) and gives the answer here; a test gives a
+/// number of its own, since it cannot fill a disk.
+pub fn room_for(needed: u64, free: Option<u64>, dir: &Path) -> Result<()> {
+    match free {
+        Some(free) if free < needed => Err(Error::invalid(format!(
+            "{} bytes are still to be fetched to {}, and {} bytes are free on its disk: nothing was fetched. Make room, and it is fetched",
+            needed,
+            dir.display(),
+            free
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// What is said of a file that cannot be written: that the disk is
+/// full, where that is why, and that what came stays.
+fn not_written(path: &Path, e: std::io::Error) -> Error {
+    match e.kind() {
+        std::io::ErrorKind::StorageFull => Error::io(
+            format!(
+                "the disk is full, and {} cannot be written: what came of it stays, and the fetch goes on from there once there is room",
+                path.display()
+            ),
+            e,
+        ),
+        _ => Error::io(format!("cannot write {}", path.display()), e),
+    }
+}
+
 /// The SHA-256 of bytes, as `file_sha256` writes that of a file.
 fn sha256(bytes: &[u8]) -> String {
     use sha2::Digest;
@@ -278,7 +312,7 @@ fn whole(
     part: &mut Part,
 ) -> Result<bool> {
     let path = part.path.clone();
-    let wrote = |e| Error::io(format!("cannot write {}", path.display()), e);
+    let wrote = |e| not_written(&path, e);
     let mut have = match &part.file {
         Some(file) => file.metadata().map_err(wrote)?.len(),
         None => 0,
