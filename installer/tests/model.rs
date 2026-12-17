@@ -197,7 +197,7 @@ fn a_model_that_cannot_be_fetched() {
     })
     .unwrap();
     assert!(
-        done.notes[0].ends_with("its fetch was stopped"),
+        done.notes[0].contains("its fetch was stopped; what came of the fetch is kept in "),
         "{:?}",
         done.notes
     );
@@ -842,7 +842,7 @@ fn a_projector_that_is_not_fetched_leaves_no_model() {
     })
     .unwrap();
     assert!(
-        done.notes[0].ends_with("its fetch was stopped"),
+        done.notes[0].contains("its fetch was stopped; what came of the fetch is kept in "),
         "{:?}",
         done.notes
     );
@@ -1250,7 +1250,7 @@ fn a_fetch_that_leaves_no_part_lists_none() {
     })
     .unwrap();
     assert!(
-        done.notes[0].ends_with("its fetch was stopped"),
+        done.notes[0].contains("its fetch was stopped; what came of the fetch is kept in "),
         "{:?}",
         done.notes
     );
@@ -1716,7 +1716,7 @@ fn a_part_that_is_another_file_since_the_installation_returned() {
         })
         .unwrap();
         assert!(
-            done.notes[0].ends_with("its fetch was stopped"),
+            done.notes[0].contains("its fetch was stopped; what came of the fetch is kept in "),
             "{:?}",
             done.notes
         );
@@ -2458,7 +2458,7 @@ fn a_model_that_the_disk_has_no_room_for_is_not_fetched() {
             said.starts_with(&format!(
                 "the model was not installed, and one is chosen in the window: {needed} bytes are still to be fetched to {}, and ",
                 models(home).display()
-            )) && said.ends_with(
+            )) && said.contains(
                 " bytes are free on its disk, of which 33554432 are left free: nothing was fetched. Make room, and it is fetched"
             ),
             "{said}"
@@ -2813,7 +2813,7 @@ fn a_part_that_was_gone_on_with_by_an_installer_that_was_ended() {
     })
     .unwrap();
     assert!(
-        done.notes[0].ends_with("its fetch was stopped"),
+        done.notes[0].contains("its fetch was stopped; what came of the fetch is kept in "),
         "{:?}",
         done.notes
     );
@@ -2897,4 +2897,96 @@ fn a_remote(asked: &Asked) -> Remote {
         Some(Model::Fetch(offered)) => offered.remote.clone(),
         _ => panic!("no model is fetched"),
     }
+}
+
+/// A fetch that is stopped says where what came of it is kept and
+/// how many bytes that is. What is asked to clean takes the part
+/// away while it is the one that was left, lists it no more, and
+/// the next installation fetches from the first byte; a file of
+/// someone under the name of the part stays and is said; the file
+/// of the model that is whole is not touched.
+#[test]
+fn a_part_that_a_fetch_left_is_named_and_is_taken_away_when_asked() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let big: Vec<u8> = (0..(1u32 << 20)).map(|i| (i % 249) as u8).collect();
+    let top = tempfile::tempdir().unwrap();
+    let (offered, server) = with_projector(&big);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let part = part_of(&models(&home), model::PICTURE_PROJECTOR, &big);
+    let model = file_of(&models(&home), model::PICTURE_FILE, PICTURES);
+    let stop = a.stop.clone();
+    let stopped = || {
+        stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        let mut projector = false;
+        let done = install::install(&env, &a, &mut |s| {
+            projector |= s == Said::Part(install::FETCHING[1]);
+            if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        done
+    };
+
+    // stopped: the note names the part and its bytes
+    let done = stopped();
+    let left = fs::read(&part).unwrap().len();
+    assert!(left > 0 && left < big.len());
+    assert_eq!(
+        done.notes,
+        [format!(
+            "the model was not installed, and one is chosen in the window: its fetch was stopped; what came of the fetch is kept in {}, {left} bytes, and the next installation goes on from it; aildb-installer --clean-cache takes it away",
+            part.display()
+        )]
+    );
+
+    // cleaned: the part goes, with its directory, and is listed no
+    // more; the file that is whole stays, listed
+    assert_eq!(
+        install::clean(&env, None).unwrap(),
+        [format!("removed {}, {left} bytes", part.display())]
+    );
+    assert!(!part.exists() && !part.parent().unwrap().exists());
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(!saved.entries.contains(&Entry::Kept(part.clone())));
+    assert!(saved.parts.is_empty());
+    assert!(
+        !saved
+            .entries
+            .contains(&Entry::Directory(part.parent().unwrap().to_path_buf()))
+    );
+    assert!(model.is_file() && saved.entries.contains(&Entry::Kept(model.clone())));
+    // nothing is left to clean
+    assert_eq!(install::clean(&env, None).unwrap(), Vec::<String>::new());
+    // and the next fetch of the projector begins at its first byte
+    stopped();
+    assert_eq!(server.1.lock().unwrap().last().unwrap(), "");
+
+    // a file of someone under the name of the part: it stays, and
+    // is no file of the installation any more
+    let theirs = vec![7u8; fs::read(&part).unwrap().len()];
+    fs::write(&part, &theirs).unwrap();
+    assert_eq!(
+        install::clean(&env, None).unwrap(),
+        [format!(
+            "left {}: it is not the part that an installation left any more, and is no file of this installation now",
+            part.display()
+        )]
+    );
+    assert_eq!(fs::read(&part).unwrap(), theirs);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(!saved.entries.contains(&Entry::Kept(part.clone())));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&part).unwrap(), theirs);
+
+    // where nothing is installed there is nothing to clean
+    let empty = tempfile::tempdir().unwrap();
+    let nowhere = Env::of(&[("HOME", empty.path())]);
+    assert_eq!(
+        install::clean(&nowhere, None).unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 }

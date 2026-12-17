@@ -437,6 +437,17 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   is an error with the numbers and nothing is written. The same
   margin is asked for before a model or the archive of CUDA is
   fetched (`docs/install.md`).
+- [x] What a fetch left is said, and is taken away when asked
+  (2026-12-16): the part of a fetch that was stopped or cut stayed,
+  hundreds of megabytes of the variant of CUDA or of a model, and
+  nothing said where or how much, nor took it away. The note of
+  the model, the error of the variant in the window and a line of
+  the command line say the path of the part and its bytes.
+  `aildb-installer --clean-cache [--dir DIRECTORY]` takes away the
+  parts, the archives and the records that are the installer's by
+  what a record or the manifest says of them, prints each file
+  that it removed or left, and why, and touches no other file
+  (`docs/install.md`).
 - [x] The room on the disk asked before a model is fetched
   (2026-12-16): a model was fetched whatever room the disk had, and
   a disk that filled ended the fetch of 1.9 GB with the error of

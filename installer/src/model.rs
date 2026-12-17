@@ -275,7 +275,9 @@ pub fn help() -> String {
          and any variant: it embeds pictures of PNG and JPEG as well as texts,\n    \
          and is larger and slower than a model of texts\n\
          The files of a model that was installed before stay, since an index that was\n\
-         made with them reads them where they are: --drop-old-models takes them away",
+         made with them reads them where they are: --drop-old-models takes them away\n\
+         A fetch that did not come to its end leaves what came, and the next goes on\n\
+         from it: --clean-cache takes that away, of a model and of the variant of CUDA",
         texts.name,
         texts.size(),
         card.name,

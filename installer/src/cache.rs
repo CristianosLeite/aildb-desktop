@@ -51,14 +51,19 @@ fn names(env: &Env, remote: &Remote) -> Result<Names> {
                 .to_string(),
         )
     })?;
-    let short = remote.sha256.get(..12).unwrap_or(&remote.sha256);
+    Ok(names_in(dir, &remote.sha256))
+}
+
+/// The names of the payload whose archive has this sum, in `dir`.
+fn names_in(dir: PathBuf, sha256: &str) -> Names {
+    let short = sha256.get(..12).unwrap_or(sha256);
     let archive = dir.join(format!("cuda-{short}.tar.gz"));
-    Ok(Names {
+    Names {
         part: fetch::part(&archive),
         record: dir.join(format!("cuda-{short}.json")),
         archive,
         dir,
-    })
+    }
 }
 
 /// Where the archive of a payload is once it is fetched.
@@ -396,4 +401,101 @@ pub fn installed(env: &Env, whole: Whole) -> Vec<String> {
         let _ = fs::remove_dir(dir);
     }
     left
+}
+
+/// The part of this payload that a fetch left and that is there,
+/// with its bytes, where it has any: the part that its record says,
+/// which the next fetch goes on from. A file of someone under the
+/// name of the part is none.
+pub fn kept(env: &Env, remote: &Remote) -> Option<(PathBuf, u64)> {
+    let names = names(env, remote).ok()?;
+    let (sum, said) = said_by(&fs::read(&names.record).ok()?)?;
+    if sum != remote.sha256 || !left(&names.part, said.as_ref()) {
+        return None;
+    }
+    let bytes = fs::metadata(&names.part).ok()?.len();
+    (bytes > 0).then_some((names.part, bytes))
+}
+
+/// What fetches of a payload left in the directory of the installer
+/// taken away, where it is the installer's by what is in it: a
+/// record as the installer writes one, under the name that its sum
+/// gives; the part that the record says was left; and an archive
+/// that has the sum of the record, read to its end. Every other
+/// file stays: one that is no record, a part that no record says or
+/// that is another file, an archive with another sum. A line says
+/// what was taken away, with its bytes, and what was left and why.
+/// The directory goes where nothing is left in it.
+pub fn clean(env: &Env) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Some(dir) = system::cache(env) else {
+        return lines;
+    };
+    if fs::symlink_metadata(&dir).is_ok_and(|dir| dir.is_symlink()) {
+        return vec![format!(
+            "left {}: it is a link, and no directory of this installer",
+            dir.display()
+        )];
+    }
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return lines;
+    };
+    let mut all: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    all.sort();
+    // the records first, each with the files that it says
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let removed = |path: &Path, lines: &mut Vec<String>| {
+        let bytes = fs::metadata(path).map_or(0, |file| file.len());
+        match fs::remove_file(path) {
+            Ok(()) => lines.push(format!("removed {}, {bytes} bytes", path.display())),
+            Err(e) => lines.push(format!("left {}: {e}", path.display())),
+        }
+    };
+    for record in all
+        .iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+    {
+        let link = fs::symlink_metadata(record).is_ok_and(|file| !file.is_file());
+        let said = fs::read(record).ok().filter(|_| !link);
+        let Some((sum, part)) = said.as_deref().and_then(said_by) else {
+            continue;
+        };
+        let names = names_in(dir.clone(), &sum);
+        if names.record != *record {
+            continue;
+        }
+        seen.push(record.clone());
+        if there(&names.part) {
+            seen.push(names.part.clone());
+            match left(&names.part, part.as_ref()) {
+                true => removed(&names.part, &mut lines),
+                false => lines.push(format!(
+                    "left {}: it is not the part of a fetch that this installer left",
+                    names.part.display()
+                )),
+            }
+        }
+        if there(&names.archive) {
+            seen.push(names.archive.clone());
+            let is_it = names.archive.is_file()
+                && !fs::symlink_metadata(&names.archive).is_ok_and(|file| file.is_symlink())
+                && file_sha256(&names.archive).is_ok_and(|now| now == sum);
+            match is_it {
+                true => removed(&names.archive, &mut lines),
+                false => lines.push(format!(
+                    "left {}: it is not the payload that its record says",
+                    names.archive.display()
+                )),
+            }
+        }
+        removed(record, &mut lines);
+    }
+    for path in all.iter().filter(|path| !seen.contains(path)) {
+        lines.push(format!(
+            "left {}: nothing says that it is a file of this installer",
+            path.display()
+        ));
+    }
+    let _ = fs::remove_dir(&dir);
+    lines
 }

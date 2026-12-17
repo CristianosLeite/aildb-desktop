@@ -294,3 +294,128 @@ fn a_record_that_is_not_of_this_payload_stays() {
     );
     assert_eq!(fs::read(&said).unwrap(), b"of a person");
 }
+
+/// What is asked to clean takes away of the directory of the
+/// installer what a record of the installer says is its own: the
+/// part that was left, the archive with the sum of the record, and
+/// the record. A part that is another file, an archive with other
+/// bytes, a file that is no record and one that nothing says
+/// anything of stay, each with a line. A fetch that was stopped
+/// says its part and its bytes until then.
+#[test]
+fn what_fetches_left_in_the_directory_of_the_installer_is_cleaned() {
+    let top = tempfile::tempdir().unwrap();
+    let env = Env::of(&[("HOME", top.path())]);
+    let (url, asked, _) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: body().len() as u64,
+    };
+    let dir = system::cache(&env).unwrap();
+    let archive = cache::place(&env, &remote).unwrap();
+    let part = fetch::part(&archive);
+    let said = dir.join(format!("cuda-{}.json", &remote.sha256[..12]));
+    let stop = AtomicBool::new(false);
+    let stopped = || {
+        stop.store(false, Ordering::Relaxed);
+        let none = cache::fetched(&env, &remote, &stop, &mut |done, _| {
+            if done > 0 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(none.is_none());
+        stop.store(false, Ordering::Relaxed);
+        fs::read(&part).unwrap().len() as u64
+    };
+    // nothing is there, and the directory is not made
+    assert_eq!(cache::clean(&env), Vec::<String>::new());
+    assert_eq!(cache::kept(&env, &remote), None);
+    assert!(!dir.exists());
+
+    // the part of a fetch that was stopped: said, and taken away
+    // with its record and the directory
+    let left = stopped();
+    assert_eq!(cache::kept(&env, &remote), Some((part.clone(), left)));
+    let record = fs::metadata(&said).unwrap().len();
+    assert_eq!(
+        cache::clean(&env),
+        [
+            format!("removed {}, {left} bytes", part.display()),
+            format!("removed {}, {record} bytes", said.display()),
+        ]
+    );
+    assert!(!dir.exists());
+    // the next fetch begins at the first byte
+    stopped();
+    assert_eq!(asked.lock().unwrap().last().unwrap(), "");
+
+    // another file under the name of the part, and files that no
+    // record says anything of: they stay, and only the record goes
+    let theirs = vec![7u8; fs::read(&part).unwrap().len()];
+    fs::write(&part, &theirs).unwrap();
+    assert_eq!(cache::kept(&env, &remote), None);
+    fs::write(dir.join("cuda-000000000000.json"), b"of a person").unwrap();
+    fs::write(dir.join("cuda-000000000000.tar.gz.part"), b"theirs").unwrap();
+    fs::write(dir.join("notes"), b"theirs").unwrap();
+    let record = fs::metadata(&said).unwrap().len();
+    assert_eq!(
+        cache::clean(&env),
+        [
+            format!(
+                "left {}: it is not the part of a fetch that this installer left",
+                part.display()
+            ),
+            format!("removed {}, {record} bytes", said.display()),
+            format!(
+                "left {}: nothing says that it is a file of this installer",
+                dir.join("cuda-000000000000.json").display()
+            ),
+            format!(
+                "left {}: nothing says that it is a file of this installer",
+                dir.join("cuda-000000000000.tar.gz.part").display()
+            ),
+            format!(
+                "left {}: nothing says that it is a file of this installer",
+                dir.join("notes").display()
+            ),
+        ]
+    );
+    assert_eq!(fs::read(&part).unwrap(), theirs);
+    assert_eq!(
+        fs::read(dir.join("cuda-000000000000.json")).unwrap(),
+        b"of a person"
+    );
+    assert_eq!(fs::read(dir.join("notes")).unwrap(), b"theirs");
+    fs::remove_dir_all(&dir).unwrap();
+
+    // an archive that is whole and was not installed goes with its
+    // record; one with other bytes under its name stays
+    let whole = cache::fetched(&env, &remote, &stop, &mut |_, _| {})
+        .unwrap()
+        .unwrap();
+    drop(whole);
+    let record = fs::metadata(&said).unwrap().len();
+    assert_eq!(
+        cache::clean(&env),
+        [
+            format!("removed {}, {} bytes", archive.display(), body().len()),
+            format!("removed {}, {record} bytes", said.display()),
+        ]
+    );
+    assert!(!dir.exists());
+    let whole = cache::fetched(&env, &remote, &stop, &mut |_, _| {})
+        .unwrap()
+        .unwrap();
+    drop(whole);
+    fs::write(&archive, b"of a person").unwrap();
+    assert_eq!(
+        cache::clean(&env)[0],
+        format!(
+            "left {}: it is not the payload that its record says",
+            archive.display()
+        )
+    );
+    assert_eq!(fs::read(&archive).unwrap(), b"of a person");
+}

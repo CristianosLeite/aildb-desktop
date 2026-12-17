@@ -561,6 +561,14 @@ fn the_variant_of_cuda_is_fetched_where_no_file_of_someone_is_touched() {
     let w = with_cuda(&m, &remote);
     let cut = w.perform(&mut |_| {}).unwrap_err();
     assert!(cut.starts_with("cannot fetch"), "{cut}");
+    // and says where what came is kept, and how much it is
+    assert!(
+        cut.ends_with(&format!(
+            "; what came of the fetch is kept in {}, 19 bytes, and the next installation goes on from it; aildb-installer --clean-cache takes it away",
+            part.display()
+        )),
+        "{cut}"
+    );
     assert_eq!(fs::read(&part).unwrap(), cuda[..19]);
     assert!(!archive.exists());
     assert!(!m.home().join(".local/share/aildb").exists());

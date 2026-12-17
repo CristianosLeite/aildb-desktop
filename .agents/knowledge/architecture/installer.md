@@ -586,6 +586,27 @@ follows was chosen on 2026-12-13 and waits for review.
   a directory of the installer, is the one case that this does not
   see. Rejected: the length and the time of the file alone, which a
   file that is put there may have.
+- **What a fetch left is said and can be taken away**
+  (2026-12-16). `fetch::kept_line` is the one sentence: the path of
+  the part, its bytes, that the next installation goes on from it,
+  and the option that removes it. `install` adds it to the note of
+  a model that was not installed for each part that the manifest
+  keeps and that has a byte (`parts_kept`); `Job::run` and
+  `payload_of` add it for the part that `cache::kept` says is the
+  one of the record. `install::clean`, behind `--clean-cache`,
+  calls `cache::clean`, which goes by the records of the directory
+  of the installer and removes, for a record that reads as one and
+  has the name of its sum, the part that `left` knows, an archive
+  with the sum of the record, and the record; then, under the lock
+  of the installation, the parts of `models/fetching` that the
+  manifest keeps and `own_part` knows, releasing each, also one
+  that is another file by now, which stays. The rules are those by
+  which a fetch goes on with a part, so nothing is removed that a
+  fetch would not have written to. It is an option of the command
+  line and not something an installation does by itself, since a
+  part is what makes the next fetch short. Rejected: removing
+  parts older than some days, which needs a clock that the files
+  do not carry reliably and takes a slow connection's work away.
 - **A fetch never goes on by a name alone, and never writes over a
   file** (2026-12-16). `fetch::fetch` and `fetch_new`, `How::AGAIN`
   and the member `new` of `How` are gone, with the rename of a part

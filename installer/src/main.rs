@@ -28,6 +28,7 @@ Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
+       aildb-installer --clean-cache [--dir DIRECTORY]
        aildb-installer --version";
 
 #[derive(Default, PartialEq)]
@@ -48,6 +49,7 @@ struct Args {
     model: Option<PathBuf>,
     pictures: bool,
     drop_old_models: bool,
+    clean_cache: bool,
 }
 
 fn usage<T>() -> Result<T> {
@@ -76,6 +78,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--no-model" => parsed.no_model = true,
             "--picture-model" => parsed.pictures = true,
             "--drop-old-models" => parsed.drop_old_models = true,
+            "--clean-cache" => parsed.clean_cache = true,
             "--licences" => parsed.licences = true,
             "--accept-licences" => parsed.accept = true,
             "--model" => parsed.model = Some(absolute(value()?)?),
@@ -118,7 +121,18 @@ fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<cache:
     let Some(remote) = payload::cuda().filter(|_| variant == "cuda") else {
         return Ok(None);
     };
-    match cache::fetched(env, &remote, &Default::default(), &mut |_, _| {})? {
+    let fetched = cache::fetched(env, &remote, &Default::default(), &mut |_, _| {});
+    if !matches!(fetched, Ok(Some(_)))
+        && let Some((part, bytes)) = cache::kept(env, &remote)
+    {
+        // what the fetch left for the next time, and where
+        let _ = writeln!(
+            std::io::stderr(),
+            "aildb-installer: {}",
+            aildb_installer::fetch::kept_line(&part, bytes)
+        );
+    }
+    match fetched? {
         Some(whole) => Ok(Some((Payload::File(whole.archive.clone()), Some(whole)))),
         // nothing stops it
         None => Err(Error::invalid(
@@ -178,6 +192,26 @@ fn run(args: Args) -> Result<()> {
                 if choice.recommended { ", taken" } else { "" },
                 choice.said
             );
+        }
+        return Ok(());
+    }
+    if args.clean_cache {
+        // alone, or with the directory of an installation
+        if args
+            != (Args {
+                clean_cache: true,
+                dir: args.dir.clone(),
+                ..Args::default()
+            })
+        {
+            return usage();
+        }
+        let lines = install::clean(&env, installed(args.dir).as_deref())?;
+        if lines.is_empty() {
+            let _ = writeln!(out, "nothing of a fetch was there");
+        }
+        for line in lines {
+            let _ = writeln!(out, "{line}");
         }
         return Ok(());
     }

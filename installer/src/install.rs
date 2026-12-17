@@ -250,9 +250,13 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     }
     if let Some(model) = model {
         if let Err(e) = the_model(asked, model, &mut done, said) {
-            done.notes.push(format!(
-                "the model was not installed, and one is chosen in the window: {e}"
-            ));
+            let mut note =
+                format!("the model was not installed, and one is chosen in the window: {e}");
+            // what a fetch left for the next time, and where
+            for (part, bytes) in parts_kept(&done.manifest) {
+                note.push_str(&format!("; {}", fetch::kept_line(&part, bytes)));
+            }
+            done.notes.push(note);
         }
         done.manifest
             .save(&done.places.files.join(Manifest::NAME))?;
@@ -990,6 +994,79 @@ fn undone(manifest: &mut Manifest, e: Error) -> Error {
 /// could not be removed.
 pub fn uninstall(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
     uninstall_knowing(env, dir, &model::sums())
+}
+
+/// The parts of fetches that the manifest keeps and that are there
+/// with a byte, each with its bytes.
+fn parts_kept(manifest: &Manifest) -> Vec<(PathBuf, u64)> {
+    manifest
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Kept(path) if model::fetching(path) => Some(path),
+            _ => None,
+        })
+        .filter_map(|path| {
+            let file = fs::symlink_metadata(path).ok()?;
+            (file.is_file() && file.len() > 0).then(|| (path.clone(), file.len()))
+        })
+        .collect()
+}
+
+/// What fetches that did not come to their end left, taken away:
+/// in the directory of the installer, what `cache::clean` says, and
+/// in the installation of `dir`, or of the place of the system, the
+/// parts of the files of a model that its manifest keeps, each
+/// while it is the part that was left, by what the manifest says of
+/// it. A part that is another file by now stays and is listed no
+/// more. No file of a model that is whole is touched, and nothing
+/// that no record or manifest says is the installer's. The lines
+/// say what was taken away and what was left, and why. After it a
+/// fetch begins from its first byte.
+pub fn clean(env: &Env, dir: Option<&Path>) -> Result<Vec<String>> {
+    let mut lines = crate::cache::clean(env);
+    let places = system::places(env, dir)?;
+    let at = places.files.join(Manifest::NAME);
+    if !at.is_file() {
+        return Ok(lines);
+    }
+    // an installer that is at work in the directory is left to it
+    let _lock = system::lock(&places.files)?;
+    let (mut manifest, left) = Manifest::open(&at)?;
+    lines.extend(left);
+    let parts: Vec<PathBuf> = manifest
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Kept(path) if model::fetching(path) => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
+    for part in parts {
+        if let Ok(file) = fs::symlink_metadata(&part) {
+            if !manifest.own_part(&part) {
+                lines.push(format!(
+                    "left {}: it is not the part that an installation left any more, and is no file of this installation now",
+                    part.display()
+                ));
+            } else if let Err(e) = fs::remove_file(&part) {
+                lines.push(format!("left {}: {e}", part.display()));
+                continue;
+            } else {
+                lines.push(format!("removed {}, {} bytes", part.display(), file.len()));
+            }
+        }
+        manifest.release(&part)?;
+    }
+    let fetching = Entry::Directory(places.models.join(model::FETCHING));
+    if let Entry::Directory(dir) = &fetching
+        && manifest.entries.contains(&fetching)
+        && fs::remove_dir(dir).is_ok()
+    {
+        manifest.entries.retain(|entry| *entry != fetching);
+    }
+    manifest.save(&at)?;
+    Ok(lines)
 }
 
 /// `uninstall`, with other sums than those of the models that the

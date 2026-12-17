@@ -260,7 +260,9 @@ installation fails with a line that names the file and says to
 move it away. The archive takes its name only where nothing has
 it, as a file of a model does. Once the variant is installed the
 archive and the record are taken away, and the directory where
-nothing is left in it. Each goes only while it is the file that
+nothing is left in it; what a fetch that was stopped or cut left
+there is said, with its bytes, and `--clean-cache` takes it away
+([without a window](#without-a-window)). Each goes only while it is the file that
 the installation used: the archive while its name is the one of
 the file that was read for its sum, which the installer holds open
 until then, and has its length; the record while its bytes are the
@@ -1069,6 +1071,7 @@ aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
+aildb-installer --clean-cache [--dir DIRECTORY]
 aildb-installer --version
 ```
 
@@ -1100,6 +1103,33 @@ one kept and that the settings name no more
 ([the model](#the-model)); without it they stay. `--help` says,
 under the lines above, each model that is fetched, with what and
 about how much it is, and what `--drop-old-models` does.
+
+A fetch that does not come to its end, of a file of a model or of
+the variant of CUDA, leaves what came for the next one, and says
+so: the note of the model that was not installed, the error of
+the variant that was not fetched in the window, and a line of the
+standard error of the command line end with `what came of the
+fetch is kept in <path>, <n> bytes, and the next installation goes
+on from it; aildb-installer --clean-cache takes it away`. A part
+with no byte is not said. `--clean-cache` takes away what such
+fetches left, and nothing else: in the directory of the installer
+among the caches of the user, for each record that is one as the
+installer writes it and has the name that its sum gives, the part
+that the record says was left, an archive that has the sum of the
+record, which is read to its end for that, and the record; and in
+the installation of `--dir`, or of the place of the system, or of
+the directory that the executable is in, each part that the
+manifest keeps, while it is the part that was left by what the
+manifest says of it. It prints a line for each file, `removed
+<path>, <n> bytes` or `left <path>: <why>`: a part that is another
+file by now, an archive with other bytes, a file that is no record
+and a file that no record says anything of stay, and a part of the
+installation that is another file is listed no more. No file of a
+model that is whole is touched. Without the option a part stays
+until the fetch goes on with it, whatever time passes.
+`installer/tests/cache.rs`, `model.rs` and `command.rs` have what
+is said, taken away and left, and a fetch from the first byte
+after it.
 
 Before it fetches a model it prints `the model <name> is fetched:`
 and about how much that is, as `about 1.9 GB, in two files`. Since

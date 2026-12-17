@@ -75,6 +75,17 @@ pub fn room_for(needed: u64, free: Option<u64>, dir: &Path) -> Result<()> {
     }
 }
 
+/// What is said of the part of a fetch that did not come to its
+/// end and is kept: where it is and how many bytes it has, that the
+/// next fetch goes on from it, and what takes it away.
+pub fn kept_line(part: &Path, bytes: u64) -> String {
+    format!(
+        "what came of the fetch is kept in {}, {} bytes, and the next installation goes on from it; aildb-installer --clean-cache takes it away",
+        part.display(),
+        bytes
+    )
+}
+
 /// What is said of a file that cannot be written: that the disk is
 /// full, where that is why, and that what came stays.
 fn not_written(path: &Path, e: std::io::Error) -> Error {

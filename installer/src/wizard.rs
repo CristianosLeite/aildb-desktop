@@ -17,7 +17,7 @@ use iced::futures::StreamExt;
 
 use crate::cache;
 use crate::detect::{self, Choice, Found};
-use crate::fetch::Remote;
+use crate::fetch::{self, Remote};
 use crate::install::{self, Asked, Done, PROCESSOR, Said};
 use crate::licences::{self, Agreed, Licence};
 use crate::manifest::Manifest;
@@ -801,11 +801,21 @@ impl Job {
             // installation is asked to read it
             let whole = cache::fetched(&self.env, remote, &self.asked.stop, &mut |done, of| {
                 hears(Said::Fetched { done, of })
-            })
-            .map_err(said)?;
+            });
+            // what a fetch that did not come to its end left there
+            // for the next time, and how much
+            let kept = |why: String| match cache::kept(&self.env, remote) {
+                Some((part, bytes)) => format!("{why}; {}", fetch::kept_line(&part, bytes)),
+                None => why,
+            };
             match whole {
-                Some(whole) if whole.archive == *to => fetched = Some(whole),
-                _ => return Err("the fetch of the variant of CUDA was stopped".to_string()),
+                Ok(Some(whole)) if whole.archive == *to => fetched = Some(whole),
+                Ok(_) => {
+                    return Err(kept(
+                        "the fetch of the variant of CUDA was stopped".to_string(),
+                    ));
+                }
+                Err(e) => return Err(kept(said(e))),
             }
         }
         let mut done = install::install(&self.env, &self.asked, hears).map_err(said)?;

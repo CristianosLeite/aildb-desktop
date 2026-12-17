@@ -32,6 +32,7 @@ Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
+       aildb-installer --clean-cache [--dir DIRECTORY]
        aildb-installer --version
 ";
 
@@ -56,6 +57,8 @@ A model is fetched unless --no-model or --model FILE says otherwise:
     and is larger and slower than a model of texts
 The files of a model that was installed before stay, since an index that was
 made with them reads them where they are: --drop-old-models takes them away
+A fetch that did not come to its end leaves what came, and the next goes on
+from it: --clean-cache takes that away, of a model and of the variant of CUDA
 ";
     assert_eq!(
         run(top.path(), &["--help"]),
@@ -332,4 +335,50 @@ fn a_directory_named_from_the_working_directory() {
     assert!(!files.exists());
     assert!(std::fs::symlink_metadata(&link).is_err());
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+}
+
+/// `--clean-cache` takes away what fetches left and says each file:
+/// here a record of the installer, with no part, and a file of
+/// someone beside it, which stays. It takes the directory of an
+/// installation and no other argument.
+#[test]
+fn what_fetches_left_is_cleaned_without_a_window() {
+    let top = tempfile::tempdir().unwrap();
+    assert_eq!(
+        run(top.path(), &["--clean-cache"]),
+        (
+            Some(0),
+            "nothing of a fetch was there\n".to_string(),
+            String::new()
+        )
+    );
+    let dir = top.path().join(".cache/aildb-installer");
+    std::fs::create_dir_all(&dir).unwrap();
+    let sum = "0123456789abcdef".repeat(4);
+    let record = dir.join("cuda-0123456789ab.json");
+    let said = format!("{{\"sha256\": \"{sum}\", \"part\": null}}\n");
+    std::fs::write(&record, &said).unwrap();
+    let theirs = dir.join("notes");
+    std::fs::write(&theirs, b"of a person").unwrap();
+    assert_eq!(
+        run(top.path(), &["--clean-cache"]),
+        (
+            Some(0),
+            format!(
+                "removed {}, {} bytes\nleft {}: nothing says that it is a file of this installer\n",
+                record.display(),
+                said.len(),
+                theirs.display()
+            ),
+            String::new()
+        )
+    );
+    assert!(!record.exists());
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"of a person");
+    for args in [
+        &["--clean-cache", "--silent"][..],
+        &["--clean-cache", "--uninstall"],
+    ] {
+        assert_eq!(run(top.path(), args).0, Some(2), "{args:?}");
+    }
 }
