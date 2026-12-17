@@ -204,23 +204,28 @@ fn installed_and_uninstalled_without_a_window() {
 #[test]
 fn the_model_that_is_said_to_be_fetched_is_the_one_that_is() {
     use aildb_installer::model;
-    for (option, file, line) in [
+    for (option, file, sum, line) in [
         (
             None,
             model::FILE,
+            model::remote().sha256,
             "the model nomic-embed-text v1.5 is fetched: about 84 MB\n",
         ),
         (
             Some("--picture-model"),
             model::PICTURE_FILE,
+            model::picture_remote().sha256,
             "the model Qwen3-VL-Embedding-2B is fetched: about 1.9 GB, in two files\n",
         ),
     ] {
         let top = tempfile::tempdir().unwrap();
         let home = top.path().join("home");
         let models = home.join(".local/share/aildb/models");
-        std::fs::create_dir_all(&models).unwrap();
-        std::fs::write(models.join(file), b"of a person").unwrap();
+        // a file of a person where the model goes keeps the fetch
+        // from the network
+        let there = model::place(&models, file, &sum);
+        std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+        std::fs::write(&there, b"of a person").unwrap();
         let payload = top.path().join("p.tar.gz");
         // its aildb starts and lists the processor alone
         let aildb = common::aildb(&[common::PROCESSOR]);
@@ -263,7 +268,7 @@ fn the_model_that_is_said_to_be_fetched_is_the_one_that_is() {
             err.contains("is there already and is not the model that is fetched"),
             "{err}"
         );
-        assert_eq!(std::fs::read(models.join(file)).unwrap(), b"of a person");
+        assert_eq!(std::fs::read(&there).unwrap(), b"of a person");
     }
 }
 

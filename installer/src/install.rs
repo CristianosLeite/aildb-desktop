@@ -224,19 +224,33 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
 /// then its projector, where the model has one.
 pub const FETCHING: [&str; 2] = ["Fetching the model", "Fetching the projector of the model"];
 
+/// What it says once every file of a model that it fetches is there,
+/// before it names the model in the settings of the window.
+pub const NAMING: &str = "Naming the model in the settings";
+
 /// The model fetched, if it is to be, and named in the settings of
 /// the window with its prefixes and, where it has one, its
-/// projector. A model of two files is named only once both are
-/// there: one whose second file is not fetched is as one that was
-/// not fetched, and the first stays in the manifest, so that the next
-/// installation does not fetch it again and a removal takes it away.
+/// projector.
+///
+/// A file of a model has a name that is of its revision, the
+/// directory of the first characters of its sum, so that another
+/// revision of the model is never written over the one that is
+/// installed: every file of it is fetched beside that one, each is
+/// read for its sum, and only then are the settings written, once,
+/// and the files of the revision before taken away. Whenever the
+/// installer is ended, the settings name files that are there and
+/// are of one revision, those of before or those of now. A model
+/// whose second file is not fetched is as one that was not fetched:
+/// the settings stay as they were, and the first file stays in the
+/// manifest, so that the next installation does not fetch it again
+/// and a removal takes it away.
 fn the_model(
     asked: &Asked,
     model: &Model,
     done: &mut Done,
     said: &mut dyn FnMut(Said),
 ) -> Result<()> {
-    let (file, named) = match model {
+    let (file, named, fetched) = match model {
         Model::Fetch(offered) => {
             said(Said::Model {
                 name: offered.name.clone(),
@@ -247,20 +261,17 @@ fn the_model(
             let files: Vec<(PathBuf, &fetch::Remote)> = offered
                 .files()
                 .into_iter()
-                .map(|(name, remote)| (done.places.models.join(name), remote))
-                .collect();
-            let before: Vec<Option<String>> = files
-                .iter()
-                .map(|(to, _)| done.manifest.sums.get(to).cloned())
+                .map(|(name, remote)| (place_of(done, name, remote), remote))
                 .collect();
             let fetched = the_files(asked, done, said, &files);
             // the directory of the parts is there only while a part
-            // is: one that someone has a file in stays
-            let parts = done.places.models.join(model::FETCHING);
-            if fs::remove_dir(&parts).is_ok() {
-                done.manifest
-                    .entries
-                    .retain(|entry| *entry != Entry::Directory(parts.clone()));
+            // is, and the one of a revision only while a file is: one
+            // that someone has a file in stays
+            tidy(done, &done.places.models.join(model::FETCHING));
+            for (to, _) in &files {
+                if let Some(dir) = to.parent().filter(|dir| *dir != done.places.models) {
+                    tidy(done, dir);
+                }
             }
             // whatever came of it, the manifest lists no file that
             // is not the one of the model by now: when nothing
@@ -268,24 +279,6 @@ fn the_model(
             // files that are there and are the ones of the model,
             // whoever put them there
             let lost = claims(done, &files, fetched.is_ok())?;
-            if fetched.is_err() || lost.is_some() {
-                // a file that this installation wrote anew beside one
-                // that it did not: the settings that name the two
-                // would name a model of two revisions
-                let anew = files.iter().zip(&before).any(|((to, _), was)| {
-                    let now = done.manifest.sums.get(to);
-                    now.is_some() && now != was.as_ref()
-                });
-                if anew
-                    && let Some(at) = &asked.settings
-                    && forget(at, &files)?
-                {
-                    done.notes.push(format!(
-                        "{} names no model any more, since not every file of the one it named is of one revision now",
-                        at.display()
-                    ));
-                }
-            }
             fetched?;
             if let Some(to) = lost {
                 return Err(Error::invalid(format!(
@@ -293,7 +286,6 @@ fn the_model(
                     to.display()
                 )));
             }
-            let mut files = files;
             let named = Named {
                 document_prefix: offered.document_prefix.clone(),
                 query_prefix: offered.query_prefix.clone(),
@@ -303,7 +295,8 @@ fn the_model(
                 card: offered.projector.is_none().then_some(offered.card),
                 projector: files.get(1).map(|(to, _)| to.clone()),
             };
-            (files.swap_remove(0).0, named)
+            let all: Vec<PathBuf> = files.into_iter().map(|(to, _)| to).collect();
+            (all[0].clone(), named, Some(all))
         }
         Model::File(file) => {
             // the prefixes are those of the model that the file
@@ -317,12 +310,47 @@ fn the_model(
                 card: None,
                 projector: None,
             };
-            (file.clone(), named)
+            (file.clone(), named, None)
         }
     };
-    match &asked.settings {
-        Some(at) => name_the_model(at, &file, &named),
-        None => Ok(()),
+    if let Some(at) = &asked.settings {
+        if fetched.is_some() {
+            said(Said::Part(NAMING));
+        }
+        name_the_model(at, &file, &named)?;
+    }
+    // the settings name the files of now, or there are none to name
+    // them: what an installation kept of the same files under other
+    // names goes
+    if let Some(files) = fetched {
+        retire(done, &files)?;
+    }
+    Ok(())
+}
+
+/// Where the file `name` of a model is kept: in the directory of the
+/// models, in a directory that has the name of its revision. Where a
+/// file with the sum that is asked for is under the name alone, as
+/// an installer of before 2026-12-16 kept it and as a person may
+/// have put it there, that one is the file: it is used where it is,
+/// and nothing is fetched or moved.
+fn place_of(done: &Done, name: &str, remote: &fetch::Remote) -> PathBuf {
+    let models = &done.places.models;
+    let flat = models.join(name);
+    let is_it = fs::symlink_metadata(&flat).is_ok_and(|m| m.is_file())
+        && aildb::embed::file_sha256(&flat).is_ok_and(|sum| sum == remote.sha256);
+    match is_it {
+        true => flat,
+        false => model::place(models, name, &remote.sha256),
+    }
+}
+
+/// A directory that an installation made for a fetch taken away, and
+/// listed no more, where nothing is in it.
+fn tidy(done: &mut Done, dir: &Path) {
+    let made = Entry::Directory(dir.to_path_buf());
+    if done.manifest.entries.contains(&made) && fs::remove_dir(dir).is_ok() {
+        done.manifest.entries.retain(|entry| *entry != made);
     }
 }
 
@@ -346,75 +374,15 @@ fn the_files(
         if at > 0 {
             said(Said::Part(FETCHING[1]));
         }
-        if !ours(done, to, remote)? {
-            continue;
-        }
-        if let Some(over) = held(done, to, remote)? {
-            fetched(asked, done, said, to, remote, over)?;
+        if ours(done, to, remote)? {
+            fetched(asked, done, said, to, remote)?;
         }
     }
     Ok(())
 }
 
-/// How a file of a model that is this installation's to fetch takes
-/// its name: as a new file, or over the file that an installation
-/// listed, which has this SHA-256.
-enum Takes {
-    New,
-    Over(String),
-}
-
-/// What is to be done for the file `to` of a model, which is this
-/// installation's to fetch: nothing where the file that an
-/// installation listed is the one that would be fetched, and
-/// otherwise how the one that is fetched takes the name. A file
-/// that an installation listed is written over only while it is
-/// that file still, by the sum that the manifest kept of it. One
-/// that was changed since, or that a manifest of before lists with
-/// no sum and that is not the file of the model, is someone's: it
-/// is an error, the file stays and is listed no more.
-fn held(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<Option<Takes>> {
-    let listed = done
-        .manifest
-        .entries
-        .contains(&Entry::Kept(to.to_path_buf()));
-    if !listed {
-        return Ok(Some(Takes::New));
-    }
-    if fs::symlink_metadata(to).is_err() {
-        // gone: the name is taken again as any name that is free,
-        // and not over what someone may put there meanwhile
-        done.manifest.release(to)?;
-        return Ok(Some(Takes::New));
-    }
-    let now = match to.is_file() {
-        true => aildb::embed::file_sha256(to).ok(),
-        false => None,
-    };
-    if now.as_deref() == Some(remote.sha256.as_str()) {
-        done.manifest.kept_as(to, &remote.sha256)?;
-        return Ok(None);
-    }
-    match (now, done.manifest.sums.get(to)) {
-        // the file of another revision of the model, as it was
-        // fetched then
-        (Some(now), Some(kept)) if now == *kept => Ok(Some(Takes::Over(now))),
-        _ => {
-            done.manifest.release(to)?;
-            Err(Error::invalid(format!(
-                "{} is not the file that was installed any more, or cannot be read, and is no file of this installation now: it was left as it is",
-                to.display()
-            )))
-        }
-    }
-}
-
 /// The manifest lists a file of a model only while the file under
-/// that name is one that an installation wrote: the one of the model,
-/// or the one that the manifest has the sum of, which is the file of
-/// another revision where the one of this could not be fetched over
-/// it, and stays listed so that the next installation fetches over
-/// it and a removal takes it away. One that is gone, or that is
+/// that name is the one of the model. One that is gone, or that is
 /// another file by now, was taken away or put there by someone else
 /// since it was fetched, and is no file of this installation any
 /// more, so that no removal takes it away. A file that cannot be
@@ -441,8 +409,7 @@ fn claims(
         if matches!(&sum, Some(Ok(sum)) if *sum == remote.sha256) {
             continue;
         }
-        let as_listed = matches!(&sum, Some(Ok(sum)) if done.manifest.sums.get(to) == Some(sum));
-        if listed && !as_listed {
+        if listed {
             done.manifest.release(to)?;
             // a file that cannot be read may be the one that was
             // fetched, and nothing takes it away any more: a person
@@ -459,35 +426,65 @@ fn claims(
     Ok(lost)
 }
 
-/// The settings of the window name no model whose files are of two
-/// revisions: where an installation wrote a file of the model anew
-/// and the model is not whole, the member `model` that names one of
-/// these files is taken out, and a model is chosen in the window.
-/// Settings that name other files, or the files as they were before
-/// this installation, stay. It returns whether the member was taken
-/// out.
-fn forget(at: &Path, files: &[(PathBuf, &fetch::Remote)]) -> Result<bool> {
-    let Some(mut all) = fs::read(at)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
-        .filter(Json::is_object)
-    else {
-        return Ok(false);
-    };
-    let names = |member: &str| {
-        all["model"][member]
-            .as_str()
-            .is_some_and(|named| files.iter().any(|(to, _)| to.to_str() == Some(named)))
-    };
-    if !names("file") && !names("projector") {
-        return Ok(false);
+/// What an installation kept of the files of a model under other
+/// names than those of now is taken away, once the settings name
+/// the files of now: the file of another revision, and the file
+/// under the name alone that an installer of before 2026-12-16
+/// fetched, each while it is the file that was listed, by the sum
+/// that the manifest kept of it or, in a manifest of before, the
+/// sum of a model that is offered; and the part of a fetch of
+/// another revision, while it is the part that was left. One that
+/// was changed since, or that the manifest knows no sum of, is
+/// someone's by now: it stays, is listed no more, and a note names
+/// it. The files of other models are not looked at.
+fn retire(done: &mut Done, files: &[PathBuf]) -> Result<()> {
+    let names: Vec<String> = files
+        .iter()
+        .filter_map(|to| to.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    let kept: Vec<PathBuf> = done
+        .manifest
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Kept(path) if !files.contains(path) => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
+    for path in kept {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let part = model::fetching(&path);
+        let of_the_model = match part {
+            true => names
+                .iter()
+                .any(|file| name.ends_with(&format!("-{file}.part"))),
+            false => names.contains(&name),
+        };
+        if !of_the_model {
+            continue;
+        }
+        let there = fs::symlink_metadata(&path).is_ok();
+        let same = match part {
+            true => done.manifest.own_part(&path),
+            false => done.manifest.same(&path),
+        };
+        if there && !(same && fs::remove_file(&path).is_ok()) {
+            done.notes.push(format!(
+                "{} is not the file that an installation left any more, or cannot be read or removed: it was left where it is and is no file of this installation now",
+                path.display()
+            ));
+        }
+        done.manifest.release(&path)?;
+        if let Some(dir) = path.parent().filter(|dir| *dir != done.places.models) {
+            tidy(done, dir);
+        }
     }
-    if let Some(members) = all.as_object_mut() {
-        members.remove("model");
-    }
-    crate::manifest::replace(at, format!("{all:#}\n").as_bytes())
-        .map_err(|e| Error::io(format!("cannot write {}", at.display()), e))?;
-    Ok(true)
+    Ok(())
 }
 
 /// The part of the file `to` of a model while it is fetched: a file
@@ -499,11 +496,15 @@ fn part_of(done: &Done, to: &Path, remote: &fetch::Remote) -> PathBuf {
 }
 
 /// Whether the file `to` of a model is this installation's to fetch.
-/// It is not where a file of someone else is there under its name
-/// and is the file that would be fetched: that one is used, and it
-/// is never written, nor listed, so that no removal takes it away.
-/// Any other file of someone else under the name, or under the one
-/// of its part, is an error, and so is a name that leads elsewhere.
+/// It is not where the file is there under its name: one that an
+/// installation listed stays listed, with its sum, and one of
+/// someone else is used and is never written, nor listed, so that
+/// no removal takes it away. Any other file under the name, or one
+/// of someone else under the name of its part, is an error, and so
+/// is a name that leads elsewhere: the name is of the sum of the
+/// file, and what has it and is another file was changed, or put
+/// there, by someone. One that an installation listed is listed no
+/// more then.
 ///
 /// A part beside the file, as an installer of before left it, is no
 /// file of this installation any more: it is left where it is, a
@@ -511,7 +512,7 @@ fn part_of(done: &Done, to: &Path, remote: &fetch::Remote) -> PathBuf {
 /// has another name.
 fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
     let part = part_of(done, to, remote);
-    let beside = fetch::part(to);
+    let beside = fetch::part(&done.places.models.join(to.file_name().unwrap_or_default()));
     if done.manifest.entries.contains(&Entry::Kept(beside.clone())) {
         // one with no byte goes, since nothing is lost with it
         let empty = fs::symlink_metadata(&beside).is_ok_and(|m| m.is_file() && m.len() == 0);
@@ -533,8 +534,9 @@ fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
     // is fetched over it
     let models = &done.places.models;
     let parts = models.join(model::FETCHING);
+    let dir = to.parent().unwrap_or(models);
     let leads_elsewhere = system::resolved(models)? != *models
-        || [to, &part, &parts]
+        || [to, dir, &part, &parts]
             .iter()
             .any(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()));
     if leads_elsewhere {
@@ -549,17 +551,34 @@ fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
             .entries
             .contains(&Entry::Kept(path.to_path_buf()))
     };
-    if there(to) && !listed(to) {
-        let same = to.is_file() && aildb::embed::file_sha256(to)? == remote.sha256;
-        if !same {
-            return Err(Error::invalid(format!(
-                "{} is there already and is not the model that is fetched: it was left as it is",
+    let (file_listed, part_listed) = (listed(to), listed(&part));
+    if there(to) {
+        let same =
+            to.is_file() && aildb::embed::file_sha256(to).is_ok_and(|sum| sum == remote.sha256);
+        return match (same, file_listed) {
+            (true, true) => {
+                done.manifest.kept_as(to, &remote.sha256)?;
+                Ok(false)
+            }
+            (true, false) => Ok(false),
+            (false, true) => {
+                done.manifest.release(to)?;
+                Err(Error::invalid(format!(
+                    "{} is not the file that was installed any more, or cannot be read, and is no file of this installation now: it was left as it is. Move it away, and the model is fetched",
+                    to.display()
+                )))
+            }
+            (false, false) => Err(Error::invalid(format!(
+                "{} is there already and is not the model that is fetched: it was left as it is. Move it away, and the model is fetched",
                 to.display()
-            )));
-        }
-        return Ok(false);
+            ))),
+        };
     }
-    if there(&part) && !listed(&part) {
+    if file_listed {
+        // gone: the name is taken again as any name that is free
+        done.manifest.release(to)?;
+    }
+    if there(&part) && !part_listed {
         return Err(Error::invalid(format!(
             "{} is there already and is no file of an installation of aildb: it was left as it is. Move it away, and the model is fetched",
             part.display()
@@ -587,26 +606,24 @@ fn fetched(
     said: &mut dyn FnMut(Said),
     to: &Path,
     remote: &fetch::Remote,
-    takes: Takes,
 ) -> Result<()> {
     let part = part_of(done, to, remote);
     // the directory of the parts is made by the installation, and
     // goes with it once nothing is in it
     done.manifest
         .directory(&done.places.models.join(model::FETCHING))?;
+    // and so is the directory of the revision of the file
+    if let Some(dir) = to.parent() {
+        done.manifest.directory(dir)?;
+    }
     // a part that an installation listed is this one's to go on
     // with, and any other is made by the fetch, which writes over
-    // no file that is put under that name before its first byte
-    // and a name is taken only while no file has it, or while the
-    // file that has it is the one that an installation listed: what
+    // no file that is put under that name before its first byte;
+    // and the file takes its name only while no file has it: what
     // someone puts there while the file is fetched stays
     let how = fetch::How {
-        new: matches!(takes, Takes::New),
+        new: true,
         own: done.manifest.entries.contains(&Entry::Kept(part.clone())),
-        over: match &takes {
-            Takes::Over(sum) => Some(sum),
-            Takes::New => None,
-        },
         part: Some(&part),
     };
     // the part is listed before it is written, and the file only

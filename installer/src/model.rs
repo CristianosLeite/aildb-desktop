@@ -62,6 +62,15 @@ pub fn part(models: &Path, name: &str, sha256: &str) -> PathBuf {
         .join(format!("{}-{name}.part", short(sha256)))
 }
 
+/// Where the file `name` of a model is kept, for the file with this
+/// SHA-256: in a directory of the one of the models that has the
+/// first characters of the sum for its name. Another revision of the
+/// file is another path, so that none is written over another, and
+/// the name of the file is as its authors publish it.
+pub fn place(models: &Path, name: &str, sha256: &str) -> PathBuf {
+    models.join(short(sha256)).join(name)
+}
+
 /// Whether a path is in a directory of the parts, by its name.
 pub fn fetching(path: &Path) -> bool {
     path.parent()

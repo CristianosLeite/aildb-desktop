@@ -479,6 +479,34 @@ follows was chosen on 2026-12-13 and waits for review.
   bytes of someone or leaves the bytes of the installation. Rejected
   too: to leave every part of an installer that was ended, which
   fetches 1.9 GB again and leaves a file that nothing takes away.
+- **A file of a model has a name of its revision** (2026-12-16). The
+  file of a model was `models/<file>`, so the next revision of a
+  model was fetched over the one that was installed, file by file,
+  while the settings named both. A fetch that failed after the
+  first file was answered by taking the model out of the settings,
+  which an installer that is ended cannot do. The file is
+  `models/<12 of its SHA-256>/<file>`: a revision is fetched beside
+  the other, the settings are written once every file is read for
+  its sum, by one rename of `gui.json`, and what the manifest keeps
+  of the same files under other names is taken away after that
+  (`retire`), each while it has the sum that was kept. Nothing is
+  written over, so `fetch::How::over`, `held` and `forget` are gone,
+  and what is under the name of the file that is asked for and is
+  another file is someone's by the name alone. The directory has
+  the sum and the file its name, and not the sum in the name of the
+  file, since the window shows the path and a person reads the name
+  that the authors gave. A directory for each file, and not one for
+  the model, since a revision may change one file of two, and the
+  other is then not fetched again. A file under its name alone that
+  has the sum that is asked for is the model where it is, whoever
+  put it there: an installation of before is not fetched again, nor
+  moved, which would leave the settings naming nothing if it were
+  ended between the two. Rejected: to fetch both files to their
+  parts and rename both at the end, which still has a moment
+  between the two renames; and to take the model out of the
+  settings before the first file is written over, which leaves a
+  window that asks for a model after an installation that was only
+  ended.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

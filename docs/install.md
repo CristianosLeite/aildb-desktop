@@ -240,7 +240,11 @@ by the variant that is installed, or the one that embeds pictures
 where a person chose it ([a model of pictures](#a-model-of-pictures)),
 into the directory `models` of the
 installation, from the repository of its authors at a revision, and
-takes the file only if its SHA-256 is the one below:
+takes the file only if its SHA-256 is the one below. The file is
+kept under a name of its revision,
+`models/<the first 12 characters of its SHA-256>/<file>`, so that
+another revision of a model is never written over the one that is
+installed ([the manifest](#the-manifest)):
 
 | Variant | Model | File | Bytes | Revision | SHA-256 |
 |---|---|---|---|---|---|
@@ -489,11 +493,17 @@ what a picture cost on a processor. The limit of 4 GiB
 by which a variant for a card is taken is as it was. Nothing checks
 the room on the disk before a fetch, of this model or of another.
 
-A file that has the name of the model in that directory already,
-and that no installation fetched, is someone else's. If it is the
-model, by its SHA-256, nothing is fetched and the settings name it;
-otherwise the installer says in a line that it was left as it is.
-In both cases it is in no manifest, and the removal leaves it. The
+A file that is already where the model goes, in the directory of
+its revision, and that no installation fetched, is someone else's.
+If it is the model, by its SHA-256, nothing is fetched and the
+settings name it; otherwise the installer says in a line that it
+was left as it is, and that the model is fetched once it is moved
+away. In both cases it is in no manifest, and the removal leaves it.
+A file with the SHA-256 of the model under its name alone in
+`models`, where an installer of before 2026-12-16 kept it and a
+person may have put it, is the model too, used where it is; any
+other file under that name is not looked at, and is not in the way.
+The
 same holds for a part of a fetch that no installation began, also
 one that is begun while this installation waits for its server: a
 part that no installation listed is made by the fetch when the first
@@ -538,7 +548,7 @@ another file put in its place, and stop the fetch or let it end.
 | What | Where |
 |---|---|
 | The files of the payload, the installer itself as `aildb-installer`, and `installed.json` | `$XDG_DATA_HOME/aildb`, or `~/.local/share/aildb` |
-| The model | `models` in that directory |
+| The model | `models` in that directory, each file in a directory of its revision |
 | Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
 | The desktop entry `aildb-desktop.desktop` | `applications` of `$XDG_DATA_HOME` |
 | Its icon `aildb-desktop.svg` | `icons/hicolor/scalable/apps` of `$XDG_DATA_HOME` |
@@ -570,7 +580,7 @@ in no manifest, and the removal leaves it.
 |---|---|
 | The files of the payload, the installer itself and `installed.json` | `~/Applications/aildb.app/Contents/MacOS` |
 | `Info.plist`, which makes that directory an application whose executable is the window | `~/Applications/aildb.app/Contents` |
-| The model | `~/Library/Application Support/aildb/models` |
+| The model | `~/Library/Application Support/aildb/models`, each file in a directory of its revision |
 | Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
 
 The bundle is the window among the applications, so it is the
@@ -591,7 +601,7 @@ bundle, which waits for review.
 | What | Where |
 |---|---|
 | The files of the payload, the installer itself as `aildb-installer.exe`, and `installed.json` | `%LOCALAPPDATA%\Programs\aildb` |
-| The model | `models` in that directory |
+| The model | `models` in that directory, each file in a directory of its revision |
 | The directory of the files, among those of the commands | the value `Path` of `HKEY_CURRENT_USER\Environment` |
 | The shortcut `aildb.lnk` | `Microsoft\Windows\Start Menu\Programs` of `%APPDATA%` |
 | The entry of the installed programs | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\aildb` |
@@ -649,20 +659,21 @@ the model and, where it has one, its projector. No other entry has
 a sum. The files of the payload are written again by every
 installation and are not kept across one, and the part of a file
 that is being fetched is known in another way, below. A file of a
-model is taken away by the removal, and written
-over by an installation that fetches another revision of it, only
+model is taken away, by the removal and by an installation that
+has another revision of it in its place, only
 while it has the sum that was kept: one that was changed since, or
 that someone put under the name, or that cannot be read, stays
-where it is, is listed no more, and a line names it. An
-installation that finds such a file under the name of its model
-installs no model, as it does for a file of someone else, and the
-window asks for one. The file that is written over is read once
-more when the other is whole, since a fetch takes minutes, and one
-that was changed meanwhile stays with what was fetched beside it.
-A file that an installation listed and that is gone is fetched as
-a new one, which takes the name only while no file has it. That is
-a read of every file of the model, 1.9 GB for the model of
-pictures, in a removal and in an installation over another.
+where it is, is listed no more, and a line names it. No
+installation writes over a file of a model: the name of a file is
+of its sum, so what is under the name of the file that is asked for
+and is another file was changed, or put there, by someone, and an
+installation that finds it installs no model, says which file it
+is and that the model is fetched once it is moved away, and the
+window asks for a model. A file that an installation listed and
+that is gone is fetched again, and takes the name only while no
+file has it. That is a read of every file of the model, 1.9 GB for
+the model of pictures, in a removal and in an installation over
+another.
 
 The part of a file of a model that is being fetched is written in
 `models/fetching`, a directory that the installation makes for a
@@ -719,23 +730,46 @@ with more bytes, with other bytes, with fewer and with none, of
 both kinds, and beside a file, and `installer/tests/fetch.rs` what
 a fetch says of a part it begins.
 
-A revision that cannot be fetched over the one that is installed
-leaves that one as it was. The file of the other revision stays
-listed with the sum that was kept of it, since it is the file that
-an installation wrote, whatever revision is asked for now: the next
-installation fetches over it, and a removal takes it away. The
-settings of the window are written only once every file has the
-sum that was asked for. Until then they name what they named, the
-model that was installed, while its files are as they were. Where
-the model of two files has one file of the next revision and one of
-the revision before, since the first was fetched and the second was
-not, the member `model` that names them is taken out of `gui.json`,
-a note says so, and a model is chosen in the window: the two files
-were not published as one model. `installer/tests/model.rs` has a
-server that has not the next revision of the projector, of the
-model, of the projector once the model was fetched, and of a model
-of one file, then asks again, and reads the manifest, the files and
-the settings after each.
+Another revision of a model that is installed is fetched beside
+it. Every file of it is written under the name of its own revision,
+each is read for its sum once all are there, and only then are the
+settings of the window written, once, a file that takes the place
+of the other (`gui.json`); the files that an installation kept of
+the same model under other names are taken away after that, each
+while it has the sum that the manifest kept of it, and the
+directory of a revision with its last file. So the settings name
+files that are there and are of one revision, those of before or
+those of now, whenever the installer is ended, and whichever file
+could not be fetched: until 2026-12-16 a file was fetched over the
+one of the revision before, and an installer that was ended, or a
+server that had not the second file, left the settings naming a
+model and a projector of two revisions. A file of the next revision
+that was fetched before another could not be stays, listed, for the
+next installation, which fetches what is missing, writes the
+settings and takes the revision before away. While both revisions
+are there they are both on the disk, 3.8 GB for the model of
+pictures. A file of the revision before that was changed stays,
+with a note, and is listed no more.
+
+A model that an installer of before 2026-12-16 fetched is under its
+name alone, `models/<file>`. Where it is the file that is asked
+for, by its sum, it is kept where it is and the settings go on
+naming it: nothing is fetched and nothing is moved. Where another
+revision is asked for, that one is fetched under its own name, and
+the file under the name alone is taken away once the settings name
+the other, as the file of any revision before.
+`installer/tests/model.rs` has a server that has not the next
+revision of the projector, of the model, of the projector once the
+model was fetched, and of a model of one file, then asks again, and
+reads the manifest, the files and the settings after each. It
+keeps what is in the directory of a person when the fetch of the
+projector of the next revision begins, while it comes, and when
+both files are there and the settings are not yet written, puts it
+back once the installation returned, which is what an installer
+that was ended then leaves, reads the settings, and installs again.
+And it has an installation whose model is under its name alone
+installed over, with the same model, with another revision and
+with another revision after the file was changed.
 
 A manifest that an installer of before 2026-12-16 wrote has no sum.
 A file that it keeps is taken away where its SHA-256 is that of a

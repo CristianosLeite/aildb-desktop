@@ -342,6 +342,21 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   directory. A part beside its file is left where it is, listed no
   more and named in a note, and is not in the way of the fetch
   (`docs/install.md`).
+- [x] A revision of a model fetched beside the one that is
+  installed (2026-12-16): the file of a model had the name its
+  authors give it, so another revision was fetched over the one
+  that was installed, the model first and its projector after it,
+  and the settings named both files all along. An installer that
+  was ended between the two left the settings naming a model of
+  one revision and a projector of another. A file of a model is
+  kept as `models/<12 of its SHA-256>/<file>`: every file of
+  another revision is fetched under its own name, each is read for
+  its sum, the settings are written once, and the files of the
+  revision before are taken away after that, each while it has the
+  sum that was kept of it. No file of a model is written over any
+  more. A model under its name alone, of an installer of before, is
+  kept where it is while it is the one that is asked for, and goes
+  as the file of a revision before otherwise (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

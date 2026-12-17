@@ -53,6 +53,12 @@ fn part_of(models: &Path, name: &str, body: &[u8]) -> PathBuf {
     model::part(models, name, &sha256(body))
 }
 
+/// Where the file `name` of a model is kept, for the file with
+/// these bytes.
+fn file_of(models: &Path, name: &str, body: &[u8]) -> PathBuf {
+    model::place(models, name, &sha256(body))
+}
+
 /// Whether the directory of the parts has no file in it.
 fn no_part(models: &Path) -> bool {
     fs::read_dir(models.join(model::FETCHING)).map_or(true, |mut all| all.next().is_none())
@@ -89,15 +95,22 @@ fn a_model_fetched_and_kept() {
     let done = install::install(&env, &a, &mut |s| said.push(s)).unwrap();
     assert_eq!(done.notes, Vec::<String>::new());
     assert!(said.contains(&Said::Part("Fetching the model")));
+    // the settings are written once the file is whole
     assert_eq!(
-        said.last(),
-        Some(&Said::Fetched {
-            done: BODY.len() as u64,
-            of: BODY.len() as u64
-        })
+        said[said.len() - 2..],
+        [
+            Said::Fetched {
+                done: BODY.len() as u64,
+                of: BODY.len() as u64
+            },
+            Said::Part(install::NAMING)
+        ]
     );
-    let file = home.join(".local/share/aildb/models").join(model::FILE);
-    assert_eq!(done.places.models, file.parent().unwrap());
+    // under a name that is of its revision
+    let models = home.join(".local/share/aildb/models");
+    let file = file_of(&models, model::FILE, BODY);
+    assert_eq!(file, models.join(&sha256(BODY)[..12]).join(model::FILE));
+    assert_eq!(done.places.models, models);
     assert_eq!(fs::read(&file).unwrap(), BODY);
     assert!(no_part(&done.places.models));
     assert_eq!(
@@ -386,8 +399,8 @@ fn a_model_that_was_there_is_left() {
     };
     let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote.clone())));
     let models = home.join(".local/share/aildb/models");
-    let model = models.join(model::FILE);
-    fs::create_dir_all(&models).unwrap();
+    let model = file_of(&models, model::FILE, BODY);
+    fs::create_dir_all(model.parent().unwrap()).unwrap();
     fs::write(&model, b"the model of a person").unwrap();
     let before = tree(&home);
     for _ in 0..2 {
@@ -421,6 +434,39 @@ fn a_model_that_was_there_is_left() {
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert_eq!(tree(&home), before);
 
+    // and so is the model under its name alone, where an installer
+    // of before kept it and a person may have put it
+    fs::remove_file(&model).unwrap();
+    fs::remove_dir(model.parent().unwrap()).unwrap();
+    let alone = models.join(model::FILE);
+    fs::write(&alone, BODY).unwrap();
+    let before = tree(&home);
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert_eq!(
+        settings(a.settings.as_ref().unwrap())["model"]["file"],
+        alone.to_str().unwrap()
+    );
+    assert_eq!(requests.lock().unwrap().len(), 0);
+    assert!(!done.manifest.entries.contains(&Entry::Kept(alone.clone())));
+    fs::remove_file(a.settings.as_ref().unwrap()).unwrap();
+    fs::remove_dir(a.settings.as_ref().unwrap().parent().unwrap()).unwrap();
+    fs::remove_dir(home.join(".config")).unwrap();
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(tree(&home), before);
+    // another file under the name alone is not the model, and is
+    // not in the way: the model is asked of its server
+    fs::write(&alone, b"another file of a person").unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes[0].contains("cannot fetch"), "{:?}", done.notes);
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&alone).unwrap(), b"another file of a person");
+    fs::remove_file(&alone).unwrap();
+    requests.lock().unwrap().clear();
+    fs::create_dir(model.parent().unwrap()).unwrap();
+    fs::write(&model, BODY).unwrap();
+
     // a part of a fetch that no installation began
     fs::remove_file(&model).unwrap();
     let part = part_of(&models, model::FILE, BODY);
@@ -441,6 +487,7 @@ fn a_model_that_was_there_is_left() {
     fs::remove_file(&part).unwrap();
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(done.notes[0].contains("cannot fetch"), "{:?}", done.notes);
+    fs::create_dir_all(model.parent().unwrap()).unwrap();
     fs::write(&model, b"put there afterwards").unwrap();
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert_eq!(fs::read(&model).unwrap(), b"put there afterwards");
@@ -461,7 +508,9 @@ fn a_directory_of_the_models_that_is_a_link_by_now() {
     let (env, a, home) = asked(top.path(), Model::Fetch(offered(remote)));
     let models = home.join(".local/share/aildb/models");
     install::install(&env, &a, &mut |_| {}).unwrap();
-    assert_eq!(fs::read(models.join(model::FILE)).unwrap(), BODY);
+    let file = file_of(&models, model::FILE, BODY);
+    let revision = file.parent().unwrap();
+    assert_eq!(fs::read(&file).unwrap(), BODY);
     let fetched = requests.lock().unwrap().len();
 
     // the directory is moved aside, and its name leads to another
@@ -470,6 +519,12 @@ fn a_directory_of_the_models_that_is_a_link_by_now() {
     fs::create_dir(&other).unwrap();
     fs::create_dir(other.join("empty")).unwrap();
     fs::write(other.join(model::FILE), b"of a person").unwrap();
+    fs::create_dir(other.join(revision.file_name().unwrap())).unwrap();
+    fs::write(
+        other.join(revision.file_name().unwrap()).join(model::FILE),
+        b"of a person too",
+    )
+    .unwrap();
     fs::rename(&models, home.join("moved")).unwrap();
     std::os::unix::fs::symlink(&other, &models).unwrap();
     let of_a_person = tree(&other);
@@ -488,7 +543,21 @@ fn a_directory_of_the_models_that_is_a_link_by_now() {
     // the same for the name of the model alone
     fs::remove_file(&models).unwrap();
     fs::create_dir(&models).unwrap();
-    std::os::unix::fs::symlink(other.join(model::FILE), models.join(model::FILE)).unwrap();
+    fs::create_dir(revision).unwrap();
+    std::os::unix::fs::symlink(other.join(model::FILE), &file).unwrap();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(
+        done.notes.iter().any(|n| n.contains("leads elsewhere")),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(requests.lock().unwrap().len(), fetched);
+    assert_eq!(tree(&other), of_a_person);
+
+    // and for the name of the directory of its revision
+    fs::remove_file(&file).unwrap();
+    fs::remove_dir(revision).unwrap();
+    std::os::unix::fs::symlink(other.join("empty"), revision).unwrap();
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(
         done.notes.iter().any(|n| n.contains("leads elsewhere")),
@@ -499,13 +568,13 @@ fn a_directory_of_the_models_that_is_a_link_by_now() {
     assert_eq!(tree(&other), of_a_person);
 
     // and the removal leaves the other directory as it is
-    fs::remove_file(models.join(model::FILE)).unwrap();
+    fs::remove_file(revision).unwrap();
     fs::remove_dir(&models).unwrap();
     std::os::unix::fs::symlink(&other, &models).unwrap();
     let _ = install::uninstall(&env, None).unwrap();
     assert_eq!(tree(&other), of_a_person);
     assert_eq!(
-        fs::read(home.join("moved").join(model::FILE)).unwrap(),
+        fs::read(file_of(&home.join("moved"), model::FILE, BODY)).unwrap(),
         BODY
     );
 }
@@ -621,13 +690,17 @@ fn a_model_of_two_files_fetched_and_kept() {
     let done = install::install(&env, &a, &mut |s| common::part(&mut parts, s)).unwrap();
     assert_eq!(done.notes, Vec::<String>::new());
     assert_eq!(
-        parts[parts.len() - 2..],
-        ["Fetching the model", "Fetching the projector of the model"]
+        parts[parts.len() - 3..],
+        [
+            "Fetching the model",
+            "Fetching the projector of the model",
+            "Naming the model in the settings"
+        ]
     );
     let models = home.join(".local/share/aildb/models");
     let (file, projector) = (
-        models.join(model::PICTURE_FILE),
-        models.join(model::PICTURE_PROJECTOR),
+        file_of(&models, model::PICTURE_FILE, PICTURES),
+        file_of(&models, model::PICTURE_PROJECTOR, PROJECTOR),
     );
     assert_eq!(fs::read(&file).unwrap(), PICTURES);
     assert_eq!(fs::read(&projector).unwrap(), PROJECTOR);
@@ -694,8 +767,8 @@ fn a_projector_that_is_not_fetched_leaves_no_model() {
     );
     let models = home.join(".local/share/aildb/models");
     let (file, projector) = (
-        models.join(model::PICTURE_FILE),
-        models.join(model::PICTURE_PROJECTOR),
+        file_of(&models, model::PICTURE_FILE, PICTURES),
+        file_of(&models, model::PICTURE_PROJECTOR, PROJECTOR),
     );
     assert!(home.join(".local/share/aildb/aildb").is_file());
     assert!(!a.settings.as_ref().unwrap().exists());
@@ -767,7 +840,7 @@ fn a_projector_that_is_not_fetched_leaves_no_model() {
         done.notes
     );
     let models = home.join(".local/share/aildb/models");
-    assert!(models.join(model::PICTURE_FILE).is_file());
+    assert!(file_of(&models, model::PICTURE_FILE, PICTURES).is_file());
     assert!(part_of(&models, model::PICTURE_PROJECTOR, &big).is_file());
     assert!(!a.settings.as_ref().unwrap().exists());
     assert!(install::uninstall(&env, None).unwrap().is_empty());
@@ -779,8 +852,9 @@ fn a_projector_that_is_not_fetched_leaves_no_model() {
     let (offered, [first, second]) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
     let models = home.join(".local/share/aildb/models");
-    fs::create_dir_all(&models).unwrap();
-    fs::write(models.join(model::PICTURE_PROJECTOR), b"of a person").unwrap();
+    let projector = file_of(&models, model::PICTURE_PROJECTOR, PROJECTOR);
+    fs::create_dir_all(projector.parent().unwrap()).unwrap();
+    fs::write(&projector, b"of a person").unwrap();
     let before = tree(&home);
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(
@@ -813,11 +887,12 @@ fn a_projector_that_is_another_when_its_turn_comes() {
     let top = tempfile::tempdir().unwrap();
     let (offered, [first, second]) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR);
     let mut put = false;
     let done = install::install(&env, &a, &mut |s| {
         if fetching(&s) && !put {
             put = true;
+            fs::create_dir_all(projector.parent().unwrap()).unwrap();
             fs::write(&projector, b"of a person").unwrap();
         }
     })
@@ -846,14 +921,14 @@ fn a_projector_that_is_another_when_its_turn_comes() {
     assert!(!a.settings.as_ref().unwrap().exists());
     install::uninstall(&env, None).unwrap();
     assert_eq!(fs::read(&projector).unwrap(), b"of a person");
-    assert!(!models(&home).join(model::PICTURE_FILE).exists());
+    assert!(!file_of(&models(&home), model::PICTURE_FILE, PICTURES).exists());
 
     // and while the projector itself is fetched: the file that was
     // fetched does not take the name
     let top = tempfile::tempdir().unwrap();
     let (offered, [_, second]) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR);
     let mut its_turn = false;
     let done = install::install(&env, &a, &mut |s| {
         its_turn |= s == Said::Part("Fetching the projector of the model");
@@ -887,8 +962,8 @@ fn a_projector_that_is_another_when_its_turn_comes() {
     let top = tempfile::tempdir().unwrap();
     let (offered, [first, second]) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let projector = models(&home).join(model::PICTURE_PROJECTOR);
-    fs::create_dir_all(models(&home)).unwrap();
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR);
+    fs::create_dir_all(projector.parent().unwrap()).unwrap();
     fs::write(&projector, PROJECTOR).unwrap();
     let away = top.path().join("away");
     let mut moved = false;
@@ -925,10 +1000,11 @@ fn a_projector_that_is_another_when_its_turn_comes() {
     let (offered, _) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
     let (file, projector) = (
-        models(&home).join(model::PICTURE_FILE),
-        models(&home).join(model::PICTURE_PROJECTOR),
+        file_of(&models(&home), model::PICTURE_FILE, PICTURES),
+        file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR),
     );
-    fs::create_dir_all(models(&home)).unwrap();
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::create_dir_all(projector.parent().unwrap()).unwrap();
     fs::write(&file, PICTURES).unwrap();
     fs::write(&projector, PROJECTOR).unwrap();
     let done = install::install(&env, &a, &mut |s| {
@@ -965,8 +1041,8 @@ fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
     let (offered, _) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
     let (file, projector) = (
-        models(&home).join(model::PICTURE_FILE),
-        models(&home).join(model::PICTURE_PROJECTOR),
+        file_of(&models(&home), model::PICTURE_FILE, PICTURES),
+        file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR),
     );
     let away = top.path().join("away");
     let done = install::install(&env, &a, &mut |s| {
@@ -1000,7 +1076,7 @@ fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
     let (offered, [_, second]) = pictures(PROJECTOR);
     *second.2.lock().unwrap() = Answer::Missing;
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let file = models(&home).join(model::PICTURE_FILE);
+    let file = file_of(&models(&home), model::PICTURE_FILE, PICTURES);
     let done = install::install(&env, &a, &mut |s| {
         if s == Said::Part(install::FETCHING[1]) {
             fs::write(&file, b"of a person").unwrap();
@@ -1017,7 +1093,7 @@ fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
     let top = tempfile::tempdir().unwrap();
     let (offered, _) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let file = models(&home).join(model::PICTURE_FILE);
+    let file = file_of(&models(&home), model::PICTURE_FILE, PICTURES);
     let done = install::install(&env, &a, &mut |s| {
         if s == Said::Part(install::FETCHING[1]) {
             fs::remove_file(&file).unwrap();
@@ -1030,6 +1106,7 @@ fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
         done.notes
     );
     assert!(!saved(&home).contains(&Entry::Kept(file.clone())));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, b"of a person").unwrap();
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert_eq!(fs::read(&file).unwrap(), b"of a person");
@@ -1040,12 +1117,12 @@ fn a_model_that_is_another_once_it_was_fetched_is_not_listed() {
     let top = tempfile::tempdir().unwrap();
     let (offered, [_, second]) = pictures(PROJECTOR);
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let file = models(&home).join(model::PICTURE_FILE);
+    let file = file_of(&models(&home), model::PICTURE_FILE, PICTURES);
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(done.notes, Vec::<String>::new());
     assert!(saved(&home).contains(&Entry::Kept(file.clone())));
     *second.2.lock().unwrap() = Answer::Missing;
-    fs::remove_file(models(&home).join(model::PICTURE_PROJECTOR)).unwrap();
+    fs::remove_file(file_of(&models(&home), model::PICTURE_PROJECTOR, PROJECTOR)).unwrap();
     let done = install::install(&env, &a, &mut |s| {
         if s == Said::Part(install::FETCHING[1]) {
             fs::write(&file, b"of a person").unwrap();
@@ -1084,9 +1161,9 @@ fn a_fetch_that_leaves_no_part_lists_none() {
             assert!(!part.exists());
             for entries in [&done.manifest.entries, &saved(home)] {
                 assert!(!entries.contains(&Entry::Kept(part.clone())), "{why}");
-                assert!(!entries.contains(&Entry::Kept(models(home).join(failed))));
+                assert!(!entries.contains(&Entry::Kept(file_of(&models(home), failed, body))));
                 for name in fetched {
-                    assert!(entries.contains(&Entry::Kept(models(home).join(name))));
+                    assert!(entries.contains(&Entry::Kept(file_of(&models(home), name, PICTURES))));
                 }
             }
             // a fetch of someone else under that name, begun later
@@ -1095,7 +1172,7 @@ fn a_fetch_that_leaves_no_part_lists_none() {
             assert!(install::uninstall(env, None).unwrap().is_empty());
             assert_eq!(fs::read(&part).unwrap(), b"of a person");
             for name in fetched {
-                assert!(!models(home).join(name).exists());
+                assert!(!file_of(&models(home), name, PICTURES).exists());
             }
         };
 
@@ -1221,11 +1298,11 @@ fn a_part_that_is_put_there_before_the_first_byte_is_left() {
             done.notes
         );
         assert_eq!(fs::read(&part).unwrap(), b"of a person");
-        assert!(!models(home).join(name).exists());
+        assert!(!file_of(&models(home), name, body).exists());
         assert!(!a.settings.as_ref().unwrap().exists());
         for entries in [&done.manifest.entries, &saved(home)] {
             assert!(!entries.contains(&Entry::Kept(part.clone())));
-            assert!(!entries.contains(&Entry::Kept(models(home).join(name))));
+            assert!(!entries.contains(&Entry::Kept(file_of(&models(home), name, body))));
         }
         assert_eq!(server.1.lock().unwrap().len(), 1);
         assert!(install::uninstall(env, None).unwrap().is_empty());
@@ -1255,7 +1332,7 @@ fn a_part_that_is_put_there_before_the_first_byte_is_left() {
         &second,
         (model::PICTURE_PROJECTOR, PROJECTOR),
     );
-    assert!(!models(&home).join(model::PICTURE_FILE).exists());
+    assert!(!file_of(&models(&home), model::PICTURE_FILE, PICTURES).exists());
 }
 
 /// A fetch that is stopped leaves its part to the installation only
@@ -1309,7 +1386,11 @@ fn a_part_that_was_moved_when_its_fetch_is_stopped_is_not_listed() {
             .entries;
         for entries in [&done.manifest.entries, &saved] {
             assert!(!entries.contains(&Entry::Kept(part.clone())), "{replaced}");
-            assert!(entries.contains(&Entry::Kept(models(&home).join(model::PICTURE_FILE))));
+            assert!(entries.contains(&Entry::Kept(file_of(
+                &models(&home),
+                model::PICTURE_FILE,
+                PICTURES
+            ))));
         }
         // a fetch of someone else under that name, then or later
         fs::create_dir_all(part.parent().unwrap()).unwrap();
@@ -1317,7 +1398,7 @@ fn a_part_that_was_moved_when_its_fetch_is_stopped_is_not_listed() {
         assert!(install::uninstall(&env, None).unwrap().is_empty());
         assert_eq!(fs::read(&part).unwrap(), b"of a person");
         assert!(aside.is_file());
-        assert!(!models(&home).join(model::PICTURE_FILE).exists());
+        assert!(!file_of(&models(&home), model::PICTURE_FILE, PICTURES).exists());
     }
 }
 
@@ -1333,9 +1414,11 @@ fn a_model_that_cannot_be_read_is_named_when_it_is_released() {
     let (offered, [_, second]) = pictures(PROJECTOR);
     *second.2.lock().unwrap() = Answer::Missing;
     let (env, a, home) = asked(top.path(), Model::Fetch(offered));
-    let file = home
-        .join(".local/share/aildb/models")
-        .join(model::PICTURE_FILE);
+    let file = file_of(
+        &home.join(".local/share/aildb/models"),
+        model::PICTURE_FILE,
+        PICTURES,
+    );
     let mode = |mode: u32| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
     let mut readable = true;
     let done = install::install(&env, &a, &mut |s| {
@@ -1366,17 +1449,21 @@ fn a_model_that_cannot_be_read_is_named_when_it_is_released() {
 }
 
 /// The manifest keeps the SHA-256 of a model that was fetched, and
-/// the file is taken away, or written over by a later installation,
-/// only while it has that sum: one that was changed since stays,
-/// is listed no more, and a line names it. A manifest of before,
-/// which has no sum, is read: its model is taken away where it is a
-/// model that the installer offers, and stays otherwise.
+/// the file is taken away, by a removal or by an installation that
+/// has another revision in its place, only while it has that sum:
+/// one that was changed since stays, is listed no more, and a line
+/// names it. No installation writes over it, since the file of
+/// another revision has another name. A manifest of before, which
+/// has no sum, is read: its model is taken away where it is a model
+/// that the installer offers, and stays otherwise.
 #[test]
 fn a_model_that_was_changed_since_it_was_installed_stays() {
     const EDITED: &[u8] = b"a model of GGUF, and a line of a person";
     const NEXT: &[u8] = b"another revision of that model";
     let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
-    let file = |home: &Path| home.join(".local/share/aildb/models").join(model::FILE);
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let file = |home: &Path| file_of(&models(home), model::FILE, BODY);
+    let next = |home: &Path| file_of(&models(home), model::FILE, NEXT);
     let remote_of = |url: &str, body: &[u8]| Remote {
         url: url.to_string(),
         sha256: sha256(body),
@@ -1415,7 +1502,7 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
             done.notes[0].contains(&format!(
                 "{} is not the file that was installed any more",
                 file(home).display()
-            )),
+            )) && done.notes[0].contains("Move it away"),
             "{:?}",
             done.notes
         );
@@ -1424,7 +1511,31 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
         assert!(!saved.entries.contains(&Entry::Kept(file(home))));
         assert!(saved.sums.is_empty());
         assert_eq!(fs::read(file(home)).unwrap(), EDITED);
-        assert!(no_part(file(home).parent().unwrap()));
+        assert!(no_part(&models(home)));
+    };
+    // what an installation of the next revision leaves of a file of
+    // the one before that was changed: the file, with a note, and
+    // the next revision installed beside it
+    let beside = |done: &install::Done, home: &Path| {
+        assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+        assert!(
+            done.notes[0].starts_with(&format!(
+                "{} is not the file that an installation left any more",
+                file(home).display()
+            )),
+            "{:?}",
+            done.notes
+        );
+        assert_eq!(fs::read(file(home)).unwrap(), EDITED);
+        assert_eq!(fs::read(next(home)).unwrap(), NEXT);
+        let saved = Manifest::load(&at(home)).unwrap();
+        assert!(!saved.entries.contains(&Entry::Kept(file(home))));
+        assert_eq!(saved.sums.get(&next(home)), Some(&sha256(NEXT)));
+        assert_eq!(saved.sums.len(), 1);
+        assert_eq!(
+            settings(&home.join(".config/aildb/gui.json"))["model"]["file"],
+            next(home).to_str().unwrap()
+        );
     };
 
     // changed, and removed: it stays
@@ -1445,36 +1556,58 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert!(!home.join(".local/share/aildb").exists());
 
-    // changed, and installed over: it is not written over, by the
-    // same model or by another revision of it, and the removal
-    // leaves it
-    for next in [BODY, NEXT] {
-        let top = tempfile::tempdir().unwrap();
-        let (env, mut a, home, server) = installed(top.path());
-        fs::write(file(&home), EDITED).unwrap();
-        let other = serve(next.to_vec(), Answer::File);
-        a.model = Some(Model::Fetch(offered(remote_of(&other.0, next))));
-        let done = install::install(&env, &a, &mut |_| {}).unwrap();
-        left_by(&done, &home);
-        assert_eq!(server.1.lock().unwrap().len(), 1);
-        assert!(other.1.lock().unwrap().is_empty());
-        assert!(install::uninstall(&env, None).unwrap().is_empty());
-        assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
-    }
+    // changed, and the same model installed over it: the name is
+    // the one of that model, and it is not written over, nor is the
+    // server asked; the removal leaves it
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, home, server) = installed(top.path());
+    fs::write(file(&home), EDITED).unwrap();
+    let other = serve(BODY.to_vec(), Answer::File);
+    a.model = Some(Model::Fetch(offered(remote_of(&other.0, BODY))));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    left_by(&done, &home);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+    assert!(other.1.lock().unwrap().is_empty());
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
 
-    // as it was, and another revision is installed over it: that
-    // one is fetched and has the name, with its sum
+    // changed, and another revision installed: that one is fetched
+    // beside it, and the file that was changed stays through this
+    // installation and the removal
+    let top = tempfile::tempdir().unwrap();
+    let (env, mut a, home, _) = installed(top.path());
+    fs::write(file(&home), EDITED).unwrap();
+    let other = serve(NEXT.to_vec(), Answer::File);
+    a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    beside(&done, &home);
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
+    assert!(!next(&home).exists());
+
+    // as it was, and another revision is installed: that one is
+    // fetched under its own name, the settings name it, and the one
+    // before goes with the directory of its revision
     let top = tempfile::tempdir().unwrap();
     let (env, mut a, home, _) = installed(top.path());
     let other = serve(NEXT.to_vec(), Answer::File);
     a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(done.notes.is_empty(), "{:?}", done.notes);
-    assert_eq!(fs::read(file(&home)).unwrap(), NEXT);
+    assert_eq!(fs::read(next(&home)).unwrap(), NEXT);
+    assert!(!file(&home).parent().unwrap().exists());
     let saved = Manifest::load(&at(&home)).unwrap();
-    assert_eq!(saved.sums.get(&file(&home)), Some(&sha256(NEXT)));
+    assert_eq!(saved.sums.get(&next(&home)), Some(&sha256(NEXT)));
+    assert_eq!(saved.sums.len(), 1);
+    assert!(!saved.entries.contains(&Entry::Kept(file(&home))));
+    assert_eq!(
+        settings(&home.join(".config/aildb/gui.json"))["model"]["file"],
+        next(&home).to_str().unwrap()
+    );
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
     // and the same when the file is changed while the other is
-    // fetched: it stays, with what was fetched beside it
+    // fetched: it stays, beside the one that was fetched
     let (env, mut a, home, _) = installed(&top.path().join("while"));
     let other = serve(NEXT.to_vec(), Answer::File);
     a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
@@ -1487,20 +1620,10 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     })
     .unwrap();
     assert!(changed);
-    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
-    assert!(
-        done.notes[0].contains("is there already"),
-        "{:?}",
-        done.notes
-    );
-    assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
-    let saved = Manifest::load(&at(&home)).unwrap();
-    assert!(!saved.entries.contains(&Entry::Kept(file(&home))));
-    let part = part_of(file(&home).parent().unwrap(), model::FILE, NEXT);
-    assert!(saved.entries.contains(&Entry::Kept(part.clone())));
+    beside(&done, &home);
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert_eq!(fs::read(file(&home)).unwrap(), EDITED);
-    assert!(!part.exists());
+    assert!(no_part(&models(&home)) && !next(&home).exists());
 
     // a manifest of before, whose model is one that is offered: it
     // goes with the installation
@@ -1626,7 +1749,7 @@ fn a_part_that_is_another_file_since_the_installation_returned() {
         server.1.lock().unwrap().last().unwrap(),
         &format!("{length}-")
     );
-    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, &big);
     assert_eq!(fs::read(&projector).unwrap(), big);
     let saved = Manifest::load(&at(&home)).unwrap();
     assert!(saved.parts.is_empty());
@@ -1676,14 +1799,14 @@ fn a_part_that_is_another_file_since_the_installation_returned() {
     let saved = Manifest::load(&at(&home)).unwrap();
     assert!(!saved.entries.contains(&Entry::Kept(part.clone())));
     assert!(saved.parts.is_empty());
-    assert!(
-        saved
-            .entries
-            .contains(&Entry::Kept(models(&home).join(model::PICTURE_FILE)))
-    );
+    assert!(saved.entries.contains(&Entry::Kept(file_of(
+        &models(&home),
+        model::PICTURE_FILE,
+        PICTURES
+    ))));
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     theirs(&part);
-    assert!(!models(&home).join(model::PICTURE_FILE).exists());
+    assert!(!file_of(&models(&home), model::PICTURE_FILE, PICTURES).exists());
 
     // a part that a manifest of before lists, which says nothing of
     // it, is no one's to go on with or to take away
@@ -1707,12 +1830,60 @@ fn a_part_that_is_another_file_since_the_installation_returned() {
     assert_eq!(fs::read(&part).unwrap(), was);
 }
 
-/// A revision of a model that cannot be fetched over the one that
-/// is installed leaves that one as it was: its files stay listed
-/// with their sums, so the next installation fetches over them, and
-/// the settings name them while they are of one revision.
+/// A name under a directory: a file with its bytes, a link with
+/// where it goes, or a directory.
+type Name = (PathBuf, Option<Vec<u8>>, Option<PathBuf>);
+
+/// Every name under a directory.
+fn kept(top: &Path) -> Vec<Name> {
+    let mut all = Vec::new();
+    let mut dirs = vec![top.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let kind = fs::symlink_metadata(&path).unwrap();
+            if kind.is_symlink() {
+                all.push((path.clone(), None, Some(fs::read_link(&path).unwrap())));
+            } else if kind.is_dir() {
+                all.push((path.clone(), None, None));
+                dirs.push(path);
+            } else {
+                all.push((path.clone(), Some(fs::read(&path).unwrap()), None));
+            }
+        }
+    }
+    all.sort();
+    all
+}
+
+/// The directory `top` made what `kept` said of it: what an
+/// installer that was ended at that moment left.
+fn put_back(top: &Path, kept: &[Name]) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::remove_dir_all(top).unwrap();
+    fs::create_dir(top).unwrap();
+    for (path, bytes, link) in kept {
+        match (bytes, link) {
+            (Some(bytes), _) => {
+                fs::write(path, bytes).unwrap();
+                fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            (None, Some(to)) => std::os::unix::fs::symlink(to, path).unwrap(),
+            (None, None) => fs::create_dir(path).unwrap(),
+        }
+    }
+}
+
+/// A revision of a model is fetched beside the one that is
+/// installed, under names of its own, and the settings are written
+/// once, when every file of it is there: a revision that cannot be
+/// fetched, and an installer that is ended while it fetches one,
+/// leave the settings naming the model that was installed, whose
+/// files are as they were, and never one file of each revision. The
+/// next installation ends what was begun, and takes the files of
+/// the revision before away.
 #[test]
-fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
+fn a_revision_that_is_not_whole_leaves_the_one_that_was_installed() {
     const NEXT_MODEL: &[u8] = b"the next revision of the model of pictures";
     const NEXT_PROJECTOR: &[u8] = b"and the next revision of its projector";
     let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
@@ -1723,44 +1894,35 @@ fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
         bytes: body.len() as u64,
     };
     let listed = |home: &Path, name: &str, body: &[u8]| {
-        let file = models(home).join(name);
+        let file = file_of(&models(home), name, body);
         let saved = Manifest::load(&at(home)).unwrap();
         assert!(saved.entries.contains(&Entry::Kept(file.clone())), "{name}");
         assert_eq!(saved.sums.get(&file), Some(&sha256(body)), "{name}");
         assert_eq!(fs::read(&file).unwrap(), body, "{name}");
-        assert!(no_part(&models(home)));
     };
-    let named = |home: &Path| {
+    // the settings name these two files, which are there
+    let named = |home: &Path, bodies: [&[u8]; 2]| {
         let model = settings(&home.join(".config/aildb/gui.json"))["model"].clone();
-        assert_eq!(
-            model["file"],
-            models(home).join(model::PICTURE_FILE).to_str().unwrap()
-        );
-        assert_eq!(
-            model["projector"],
-            models(home)
-                .join(model::PICTURE_PROJECTOR)
-                .to_str()
-                .unwrap()
-        );
+        let files = [
+            file_of(&models(home), model::PICTURE_FILE, bodies[0]),
+            file_of(&models(home), model::PICTURE_PROJECTOR, bodies[1]),
+        ];
+        assert_eq!(model["file"], files[0].to_str().unwrap());
+        assert_eq!(model["projector"], files[1].to_str().unwrap());
+        assert_eq!(fs::read(&files[0]).unwrap(), bodies[0]);
+        assert_eq!(fs::read(&files[1]).unwrap(), bodies[1]);
     };
-    // which of the two files have another revision, and which of
-    // their servers has it not at first
-    for (model, projector, fails) in [
-        (false, true, 1),
-        (true, true, 0),
-        (true, true, 1),
-        (true, false, 0),
-    ] {
-        let case = format!("{model} {projector} {fails}");
-        let top = tempfile::tempdir().unwrap();
+    let was: [&[u8]; 2] = [PICTURES, PROJECTOR];
+    let names = [model::PICTURE_FILE, model::PICTURE_PROJECTOR];
+    // the model of pictures installed, and the next revision of it
+    // asked for: which of the two files have another revision
+    let begun = |top: &Path, model: bool, projector: bool| {
         let (first, _) = pictures(PROJECTOR);
-        let (env, mut a, home) = asked(top.path(), Model::Fetch(first.clone()));
+        let (env, mut a, home) = asked(top, Model::Fetch(first.clone()));
         let done = install::install(&env, &a, &mut |_| {}).unwrap();
         assert!(done.notes.is_empty(), "{:?}", done.notes);
-        named(&home);
-
-        let bodies = [
+        named(&home, was);
+        let bodies: [&[u8]; 2] = [
             if model { NEXT_MODEL } else { PICTURES },
             if projector { NEXT_PROJECTOR } else { PROJECTOR },
         ];
@@ -1768,7 +1930,6 @@ fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
             serve(bodies[0].to_vec(), Answer::File),
             serve(bodies[1].to_vec(), Answer::File),
         ];
-        *servers[fails].2.lock().unwrap() = Answer::Missing;
         a.model = Some(Model::Fetch(model::Offered {
             remote: remote_of(&servers[0], bodies[0]),
             projector: Some((
@@ -1777,40 +1938,63 @@ fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
             )),
             ..first
         }));
+        (env, a, home, bodies, servers)
+    };
+    // the next revision whole: the settings name it, and nothing is
+    // left of the files of the one before that it has others for
+    let whole = |env: &Env, home: &Path, bodies: [&[u8]; 2], case: &str| {
+        listed(home, names[0], bodies[0]);
+        listed(home, names[1], bodies[1]);
+        named(home, bodies);
+        let saved = Manifest::load(&at(home)).unwrap();
+        assert_eq!(saved.sums.len(), 2, "{case}");
+        for at in 0..2 {
+            let before = file_of(&models(home), names[at], was[at]);
+            assert_eq!(before.exists(), bodies[at] == was[at], "{case}");
+            assert_eq!(
+                before.parent().unwrap().exists(),
+                bodies[at] == was[at],
+                "{case}"
+            );
+        }
+        assert!(no_part(&models(home)));
+        assert!(install::uninstall(env, None).unwrap().is_empty());
+        assert!(!home.join(".local/share/aildb").exists(), "{case}");
+    };
+
+    // a server that has not the file at first
+    for (model, projector, fails) in [
+        (false, true, 1),
+        (true, true, 0),
+        (true, true, 1),
+        (true, false, 0),
+    ] {
+        let case = format!("{model} {projector} {fails}");
+        let top = tempfile::tempdir().unwrap();
+        let (env, a, home, bodies, servers) = begun(top.path(), model, projector);
+        *servers[fails].2.lock().unwrap() = Answer::Missing;
         let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert_eq!(done.notes.len(), 1, "{case}: {:?}", done.notes);
         assert!(
-            done.notes
-                .last()
-                .unwrap()
-                .starts_with("the model was not installed"),
+            done.notes[0].starts_with("the model was not installed"),
             "{case}: {:?}",
             done.notes
         );
-        assert_eq!(servers[fails].1.lock().unwrap().len(), 1, "{case}");
-        // the file whose revision was not fetched is the one that was
-        // installed, and the manifest has it with the sum of then
-        let was = [PICTURES, PROJECTOR];
-        let names = [model::PICTURE_FILE, model::PICTURE_PROJECTOR];
-        listed(&home, names[fails], was[fails]);
-        // the model came first: with it fetched and the projector
-        // not, the two are of two revisions, and the settings name
-        // no model; otherwise they name the pair that was installed
-        let mixed = fails == 1 && model;
-        match mixed {
-            true => {
-                listed(&home, names[0], NEXT_MODEL);
-                assert!(
-                    settings(&home.join(".config/aildb/gui.json"))["model"].is_null(),
-                    "{case}"
-                );
-                assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
-                assert!(done.notes[0].contains("names no model any more"));
-            }
-            false => {
-                listed(&home, names[1 - fails], was[1 - fails]);
-                named(&home);
-                assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
-            }
+        assert_eq!(
+            servers[fails].1.lock().unwrap().len(),
+            1,
+            "{case}: {:?}",
+            done.notes
+        );
+        // the model that was installed is as it was, in the
+        // manifest and in the settings, whichever file came
+        listed(&home, names[0], was[0]);
+        listed(&home, names[1], was[1]);
+        named(&home, was);
+        // and the file of the next revision that came before the
+        // one that did not is kept for the next time
+        if fails == 1 && model {
+            listed(&home, names[0], NEXT_MODEL);
         }
 
         // the server has it now: it is asked again, and the pair is
@@ -1819,16 +2003,69 @@ fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
         let done = install::install(&env, &a, &mut |_| {}).unwrap();
         assert!(done.notes.is_empty(), "{case}: {:?}", done.notes);
         assert_eq!(servers[fails].1.lock().unwrap().len(), 2, "{case}");
-        listed(&home, names[0], bodies[0]);
-        listed(&home, names[1], bodies[1]);
-        named(&home);
-        assert!(install::uninstall(&env, None).unwrap().is_empty());
-        assert!(!home.join(".local/share/aildb").exists(), "{case}");
+        // a file that has no other revision is not fetched at all
+        let other = usize::from(bodies[1 - fails] != was[1 - fails]);
+        assert_eq!(servers[1 - fails].1.lock().unwrap().len(), other, "{case}");
+        whole(&env, &home, bodies, &case);
+    }
+
+    // an installer that is ended: when the fetch of the projector
+    // begins, with the model of the next revision there, while the
+    // projector comes, and when both files are there and the
+    // settings are still to be written. What is in the directory of
+    // the person at that moment is put back once the installation
+    // returned
+    for (when, asked_again) in [
+        (Said::Part(install::FETCHING[1]), [1, 2]),
+        (Said::Fetched { done: 0, of: 0 }, [1, 2]),
+        (Said::Part(install::NAMING), [1, 1]),
+    ] {
+        let case = format!("{when:?}");
+        let top = tempfile::tempdir().unwrap();
+        let (env, a, home, bodies, servers) = begun(top.path(), true, true);
+        let (mut projector, mut then) = (false, None);
+        let done = install::install(&env, &a, &mut |s| {
+            projector |= s == Said::Part(install::FETCHING[1]);
+            let now = match (&when, &s) {
+                (Said::Fetched { .. }, Said::Fetched { .. }) => projector,
+                (when, s) => when == s,
+            };
+            if now && then.is_none() {
+                then = Some(kept(&home));
+            }
+        })
+        .unwrap();
+        assert!(done.notes.is_empty(), "{case}: {:?}", done.notes);
+        put_back(&home, &then.unwrap());
+        // the settings name the model that was installed, which is
+        // whole
+        named(&home, was);
+        listed(&home, names[0], was[0]);
+        listed(&home, names[1], was[1]);
+        assert_eq!(
+            fs::read(file_of(&models(&home), names[0], NEXT_MODEL)).unwrap(),
+            NEXT_MODEL,
+            "{case}"
+        );
+        // and the next installation ends it: a file that is there
+        // is not fetched again. The servers count what the two
+        // installations asked
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert!(done.notes.is_empty(), "{case}: {:?}", done.notes);
+        assert_eq!(
+            [
+                servers[0].1.lock().unwrap().len(),
+                servers[1].1.lock().unwrap().len()
+            ],
+            asked_again,
+            "{case}"
+        );
+        whole(&env, &home, bodies, &case);
     }
 
     // and a model of one file
     let top = tempfile::tempdir().unwrap();
-    let file = |home: &Path| models(home).join(model::FILE);
+    let file = |home: &Path, body: &[u8]| file_of(&models(home), model::FILE, body);
     let server = serve(BODY.to_vec(), Answer::File);
     let (env, mut a, home) = asked(top.path(), Model::Fetch(offered(remote_of(&server, BODY))));
     install::install(&env, &a, &mut |_| {}).unwrap();
@@ -1840,17 +2077,132 @@ fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
     let gui = home.join(".config/aildb/gui.json");
     assert_eq!(
         settings(&gui)["model"]["file"],
-        file(&home).to_str().unwrap()
+        file(&home, BODY).to_str().unwrap()
     );
     *next.2.lock().unwrap() = Answer::File;
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert!(done.notes.is_empty(), "{:?}", done.notes);
     assert_eq!(next.1.lock().unwrap().len(), 2);
     listed(&home, model::FILE, NEXT_MODEL);
+    assert!(!file(&home, BODY).exists());
     assert_eq!(
         settings(&gui)["model"]["file"],
-        file(&home).to_str().unwrap()
+        file(&home, NEXT_MODEL).to_str().unwrap()
     );
+}
+
+/// A model that an installer of before 2026-12-16 fetched is under
+/// its name alone in the directory of the models. One that is the
+/// model that is asked for is kept where it is: nothing is fetched,
+/// and nothing is moved. Another revision is fetched under its own
+/// name, and the file of before goes once the settings name the
+/// other, while it has the sum that the manifest kept of it; one
+/// that was changed stays, with a note.
+#[test]
+fn a_model_under_its_name_alone_of_an_installer_of_before() {
+    const EDITED: &[u8] = b"a model of GGUF, and a line of a person";
+    const NEXT: &[u8] = b"another revision of that model";
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let alone = |home: &Path| models(home).join(model::FILE);
+    let gui = |home: &Path| home.join(".config/aildb/gui.json");
+    let remote_of = |url: &str, body: &[u8]| Remote {
+        url: url.to_string(),
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    // an installation whose model is under its name alone, in the
+    // manifest and in the settings
+    let of_before = |top: &Path| {
+        let server = serve(BODY.to_vec(), Answer::File);
+        let (env, a, home) = asked(top, Model::Fetch(offered(remote_of(&server.0, BODY))));
+        install::install(&env, &a, &mut |_| {}).unwrap();
+        let now = file_of(&models(&home), model::FILE, BODY);
+        fs::rename(&now, alone(&home)).unwrap();
+        fs::remove_dir(now.parent().unwrap()).unwrap();
+        for file in [at(&home), gui(&home)] {
+            let text = fs::read_to_string(&file).unwrap();
+            assert!(text.contains(now.to_str().unwrap()));
+            fs::write(
+                &file,
+                text.replace(now.to_str().unwrap(), alone(&home).to_str().unwrap()),
+            )
+            .unwrap();
+        }
+        let saved = Manifest::load(&at(&home)).unwrap();
+        assert!(saved.entries.contains(&Entry::Kept(alone(&home))));
+        assert_eq!(saved.sums.get(&alone(&home)), Some(&sha256(BODY)));
+        (env, a, home, server)
+    };
+
+    // the same model: kept where it is
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server) = of_before(top.path());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(server.1.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(alone(&home)).unwrap(), BODY);
+    assert!(!file_of(&models(&home), model::FILE, BODY).exists());
+    assert_eq!(
+        settings(&gui(&home))["model"]["file"],
+        alone(&home).to_str().unwrap()
+    );
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(saved.entries.contains(&Entry::Kept(alone(&home))));
+    assert_eq!(saved.sums.get(&alone(&home)), Some(&sha256(BODY)));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
+
+    // another revision: fetched under its own name, and the one of
+    // before goes once the settings name the other
+    for edited in [false, true] {
+        let top = tempfile::tempdir().unwrap();
+        let (env, mut a, home, _) = of_before(top.path());
+        if edited {
+            fs::write(alone(&home), EDITED).unwrap();
+        }
+        let other = serve(NEXT.to_vec(), Answer::File);
+        a.model = Some(Model::Fetch(offered(remote_of(&other.0, NEXT))));
+        let mut then = None;
+        let done = install::install(&env, &a, &mut |s| {
+            if s == Said::Part(install::NAMING) {
+                // not before the settings name the other
+                then = Some(fs::read(alone(&home)).unwrap());
+            }
+        })
+        .unwrap();
+        assert_eq!(then.unwrap(), if edited { EDITED } else { BODY });
+        let next = file_of(&models(&home), model::FILE, NEXT);
+        assert_eq!(fs::read(&next).unwrap(), NEXT);
+        assert_eq!(
+            settings(&gui(&home))["model"]["file"],
+            next.to_str().unwrap()
+        );
+        let saved = Manifest::load(&at(&home)).unwrap();
+        assert!(!saved.entries.contains(&Entry::Kept(alone(&home))));
+        assert_eq!(saved.sums.len(), 1);
+        match edited {
+            false => {
+                assert!(done.notes.is_empty(), "{:?}", done.notes);
+                assert!(!alone(&home).exists());
+            }
+            true => {
+                assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+                assert!(
+                    done.notes[0].starts_with(&format!(
+                        "{} is not the file that an installation left any more",
+                        alone(&home).display()
+                    )),
+                    "{:?}",
+                    done.notes
+                );
+                assert_eq!(fs::read(alone(&home)).unwrap(), EDITED);
+            }
+        }
+        assert!(install::uninstall(&env, None).unwrap().is_empty());
+        assert_eq!(alone(&home).exists(), edited);
+        assert!(!next.exists());
+    }
 }
 
 /// The model of pictures whose projector is these bytes, on servers
@@ -1930,7 +2282,7 @@ fn a_part_that_was_left_with_no_byte_is_no_other_file() {
     assert!(done.notes.is_empty(), "{:?}", done.notes);
     assert!(!part.exists());
     assert_eq!(
-        fs::read(models(&home).join(model::PICTURE_PROJECTOR)).unwrap(),
+        fs::read(file_of(&models(&home), model::PICTURE_PROJECTOR, &big)).unwrap(),
         big
     );
 
@@ -2022,7 +2374,7 @@ fn a_part_of_an_installer_that_was_ended() {
         server.1.lock().unwrap().last().unwrap(),
         &format!("{}-", left.len())
     );
-    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, &big);
     assert_eq!(fs::read(&projector).unwrap(), big);
     assert!(install::uninstall(&env, None).unwrap().is_empty());
     assert_eq!(
@@ -2085,7 +2437,7 @@ fn a_part_of_an_installer_that_was_ended() {
     );
     assert_eq!(fs::read(&part).unwrap(), theirs);
     assert_eq!(
-        fs::read(models(&home).join(model::PICTURE_PROJECTOR)).unwrap(),
+        fs::read(file_of(&models(&home), model::PICTURE_PROJECTOR, &big)).unwrap(),
         big
     );
     let saved = Manifest::load(&at(&home)).unwrap();

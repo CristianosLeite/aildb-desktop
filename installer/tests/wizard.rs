@@ -265,10 +265,15 @@ fn the_steps_of_an_installation() {
     );
     // the variant is for a card, and the model is the one for it
     assert_eq!(
-        fs::read(dir.join("models").join(model::CARD_FILE)).unwrap(),
+        fs::read(model::place(
+            &dir.join("models"),
+            model::CARD_FILE,
+            &sha256(MODEL)
+        ))
+        .unwrap(),
         MODEL
     );
-    assert!(!dir.join("models").join(model::FILE).exists());
+    assert_eq!(fs::read_dir(dir.join("models")).unwrap().count(), 1);
 
     // the window of aildb reads what was written for it: the model
     // is what a new index begins with, and the window says which it
@@ -277,7 +282,10 @@ fn the_steps_of_an_installation() {
     assert_eq!(at, home.join(".config/aildb/gui.json"));
     let settings = Settings::load(&at);
     let named = settings.model.clone().unwrap();
-    assert_eq!(named.file, dir.join("models").join(model::CARD_FILE));
+    assert_eq!(
+        named.file,
+        model::place(&dir.join("models"), model::CARD_FILE, &sha256(MODEL))
+    );
     assert_eq!(
         (named.name.as_str(), named.card),
         ("Qwen3-Embedding-0.6B", Some(true))
@@ -903,11 +911,21 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     assert!(w.model_is_there());
     let models = home.join(".local/share/aildb/models");
     assert_eq!(
-        fs::read(models.join(model::PICTURE_FILE)).unwrap(),
+        fs::read(model::place(
+            &models,
+            model::PICTURE_FILE,
+            &sha256(PICTURES)
+        ))
+        .unwrap(),
         PICTURES
     );
     assert_eq!(
-        fs::read(models.join(model::PICTURE_PROJECTOR)).unwrap(),
+        fs::read(model::place(
+            &models,
+            model::PICTURE_PROJECTOR,
+            &sha256(PROJECTOR)
+        ))
+        .unwrap(),
         PROJECTOR
     );
     // only that pair
@@ -925,8 +943,12 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     assert_eq!(
         (inputs.model.as_str(), inputs.projector.as_str()),
         (
-            models.join(model::PICTURE_FILE).to_str().unwrap(),
-            models.join(model::PICTURE_PROJECTOR).to_str().unwrap()
+            model::place(&models, model::PICTURE_FILE, &sha256(PICTURES))
+                .to_str()
+                .unwrap(),
+            model::place(&models, model::PICTURE_PROJECTOR, &sha256(PROJECTOR))
+                .to_str()
+                .unwrap()
         )
     );
     assert_eq!(

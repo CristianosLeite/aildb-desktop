@@ -226,7 +226,6 @@ fn the_part_that_a_fetch_leaves() {
             fetch::How {
                 new,
                 own: true,
-                over: None,
                 part: None,
             },
             stop,
@@ -319,7 +318,6 @@ fn a_part_that_is_not_of_the_fetch() {
         let how = fetch::How {
             new,
             own: false,
-            over: None,
             part: None,
         };
         // there when the fetch begins: the server is not asked
@@ -413,52 +411,59 @@ fn a_part_that_is_another_file_by_the_end() {
     }
 }
 
-/// A file that is fetched over one with a sum that is known takes
-/// its name only while the file under the name has that sum: one
-/// that was changed while the other was fetched stays, with the
-/// part beside it.
+/// A fetch that is given another part than the one beside its file
+/// writes there, leaves what came there when it is stopped, goes on
+/// from it, and gives the file its name from there: nothing is ever
+/// under the name of the part beside the file, and a file that
+/// someone has there stays.
 #[test]
-fn a_file_fetched_over_one_that_is_another_by_then() {
+fn a_file_fetched_by_a_part_in_another_directory() {
     let top = tempfile::tempdir().unwrap();
-    let to = top.path().join("model.gguf");
-    let part = fetch::part(&to);
-    let (url, _, _) = serve(body(), Answer::File);
+    let to = top.path().join("of-its-revision/model.gguf");
+    let part = top.path().join("fetching/model.gguf.part");
+    for path in [&to, &part] {
+        fs::create_dir(path.parent().unwrap()).unwrap();
+    }
+    let beside = fetch::part(&to);
+    fs::write(&beside, b"of a person").unwrap();
+    let (url, requests, _) = serve(body(), Answer::File);
     let remote = Remote {
         url,
         sha256: sha256(&body()),
         bytes: 300_000,
     };
-    let stop = AtomicBool::new(false);
-    let old = sha256(b"the model of before");
     let how = fetch::How {
-        new: false,
-        own: true,
-        over: Some(&old),
-        part: None,
+        new: true,
+        own: false,
+        part: Some(&part),
     };
-    fs::write(&to, b"the model of before").unwrap();
-    let mut changed = false;
-    let tried = fetch::tried(&remote, &to, how, &stop, &mut |done, _| {
-        if done > 0 && !changed {
-            changed = true;
-            fs::write(&to, b"the model of before, and a line").unwrap();
+    let stop = AtomicBool::new(false);
+    let stopped = fetch::tried(&remote, &to, how, &stop, &mut |done, _| {
+        if done > 0 {
+            stop.store(true, Ordering::Relaxed);
         }
     });
-    assert!(changed && tried.part && part.is_file(), "{tried:?}");
-    match tried.ended {
-        Err(e) => assert!(e.to_string().contains("is there already"), "{e}"),
-        other => panic!("{other:?}"),
-    }
-    assert_eq!(fs::read(&to).unwrap(), b"the model of before, and a line");
-    // the file as it was is written over, from the part that is there
-    fs::write(&to, b"the model of before").unwrap();
-    let whole = fetch::tried(&remote, &to, how, &stop, &mut |_, _| panic!("fetched"));
+    assert!(
+        matches!(stopped.ended, Ok(false)) && stopped.part,
+        "{stopped:?}"
+    );
+    let left = fs::metadata(&part).unwrap().len();
+    assert!(left > 0 && !to.exists());
+    // a part that is there is this fetch's only where it is told so
+    stop.store(false, Ordering::Relaxed);
+    let taken = fetch::tried(&remote, &to, how, &stop, &mut |_, _| {});
+    assert!(taken.ended.is_err() && !taken.part, "{taken:?}");
+    assert_eq!(fs::metadata(&part).unwrap().len(), left);
+    let own = fetch::How { own: true, ..how };
+    let whole = fetch::tried(&remote, &to, own, &stop, &mut |_, _| {});
     assert!(matches!(whole.ended, Ok(true)) && !whole.part, "{whole:?}");
+    assert_eq!(
+        requests.lock().unwrap().last().unwrap(),
+        &format!("{left}-")
+    );
     assert_eq!(fs::read(&to).unwrap(), body());
-    // and a name that is free by then is taken
-    fs::remove_file(&to).unwrap();
-    let whole = fetch::tried(&remote, &to, how, &stop, &mut |_, _| {});
-    assert!(matches!(whole.ended, Ok(true)), "{whole:?}");
+    assert!(!part.exists());
+    assert_eq!(fs::read(&beside).unwrap(), b"of a person");
 }
 
 /// A fetch says what the part that it begins is known by, before it

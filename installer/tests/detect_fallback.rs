@@ -283,15 +283,16 @@ fn the_model_is_the_one_of_the_variant_that_stays() {
         "the model Qwen3-Embedding-0.6B is the one for a card, and nomic-embed-text v1.5 was chosen in its place"
     );
     let models = &done.places.models;
-    assert_eq!(fs::read(models.join(model::FILE)).unwrap(), OF_PROCESSOR);
-    assert!(!models.join(model::CARD_FILE).exists());
+    let file = model::place(models, model::FILE, &sha256(OF_PROCESSOR));
+    assert_eq!(fs::read(&file).unwrap(), OF_PROCESSOR);
+    assert!(!model::place(models, model::CARD_FILE, &sha256(OF_CARD)).exists());
     assert_eq!(card_requests.lock().unwrap().len(), 0);
     assert_eq!(processor_requests.lock().unwrap().len(), 1);
     assert_eq!(
         settings(&at),
         serde_json::json!({
             "model": {
-                "file": models.join(model::FILE).to_str().unwrap(),
+                "file": file.to_str().unwrap(),
                 "document_prefix": model::DOCUMENT_PREFIX,
                 "query_prefix": model::QUERY_PREFIX,
                 "name": "nomic-embed-text v1.5",
@@ -315,7 +316,7 @@ fn the_model_is_the_one_of_the_variant_that_stays() {
         "the model Qwen3-Embedding-0.6B is the one for a card and was not fetched: one is chosen in the window"
     );
     assert_eq!(card_requests.lock().unwrap().len(), 0);
-    assert!(!done.places.models.join(model::CARD_FILE).exists());
+    assert!(!model::place(&done.places.models, model::CARD_FILE, &sha256(OF_CARD)).exists());
     assert!(!at.exists());
 
     // a file that was chosen is the model whatever the variant
@@ -351,7 +352,12 @@ fn the_model_is_the_one_of_the_variant_that_stays() {
     assert_eq!(done.manifest.variant, "vulkan");
     assert_eq!(done.notes, Vec::<String>::new());
     assert_eq!(
-        fs::read(done.places.models.join(model::CARD_FILE)).unwrap(),
+        fs::read(model::place(
+            &done.places.models,
+            model::CARD_FILE,
+            &sha256(OF_CARD)
+        ))
+        .unwrap(),
         OF_CARD
     );
     assert_eq!(card_requests.lock().unwrap().len(), 1);
@@ -378,8 +384,9 @@ fn the_model_in_the_place_of_another_is_said_before_it_is_there() {
     a.processor_model = Some(of_processor.clone());
     a.settings = Some(at.clone());
     let models = top.path().join("home/aildb/models");
-    fs::create_dir_all(&models).unwrap();
-    fs::write(models.join(model::FILE), b"of someone else").unwrap();
+    let there = model::place(&models, model::FILE, &sha256(OF_PROCESSOR));
+    fs::create_dir_all(there.parent().unwrap()).unwrap();
+    fs::write(&there, b"of someone else").unwrap();
     let done = install::install(&env, &a, &mut |_| {}).unwrap();
     assert_eq!(done.places.models, models);
     assert_eq!(done.notes.len(), 3, "{:?}", done.notes);
@@ -394,10 +401,7 @@ fn the_model_in_the_place_of_another_is_said_before_it_is_there() {
         "{:?}",
         done.notes
     );
-    assert_eq!(
-        fs::read(models.join(model::FILE)).unwrap(),
-        b"of someone else"
-    );
+    assert_eq!(fs::read(&there).unwrap(), b"of someone else");
     assert_eq!(processor_requests.lock().unwrap().len(), 0);
     assert!(!at.exists());
 

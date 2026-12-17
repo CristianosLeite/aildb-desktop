@@ -99,13 +99,6 @@ pub struct How<'a> {
     /// before the first byte comes, is someone else's: an error, and
     /// it stays as it is.
     pub own: bool,
-    /// The SHA-256 of the file that is under the name and that this
-    /// one is fetched to be written over, where the file is not new:
-    /// a file that has another sum once the part is whole, which
-    /// takes minutes, was changed or put there meanwhile, and is an
-    /// error that leaves it and the part. Without it whatever has
-    /// the name is written over.
-    pub over: Option<&'a str>,
     /// The file that is written until the other is whole, where it
     /// is not the one beside it that `part` names: a file in a
     /// directory that no other program writes in, on the file system
@@ -118,14 +111,12 @@ impl How<'static> {
     pub const AGAIN: Self = How {
         new: false,
         own: true,
-        over: None,
         part: None,
     };
     /// As `fetch_new` does it.
     pub const NEW: Self = How {
         new: true,
         own: true,
-        over: None,
         part: None,
     };
 }
@@ -212,7 +203,7 @@ pub fn tried_marking(
     };
     let ended = begin(&mut part, how.own).and_then(|()| match how.new {
         true => new_file(remote, to, stop, progress, mark, &mut part),
-        false => again(remote, to, how.over, stop, progress, mark, &mut part),
+        false => again(remote, to, stop, progress, mark, &mut part),
     });
     // a part that was opened is this fetch's only while its name is
     // the one of that file
@@ -246,7 +237,6 @@ fn begin(part: &mut Part, own: bool) -> Result<()> {
 fn again(
     remote: &Remote,
     to: &Path,
-    over: Option<&str>,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
     mark: &mut dyn FnMut(u64, &str),
@@ -257,12 +247,6 @@ fn again(
     }
     if !whole(remote, stop, progress, mark, part)? {
         return Ok(false);
-    }
-    if let Some(sum) = over
-        && there(to)
-        && !(to.is_file() && file_sha256(to).is_ok_and(|now| now == sum))
-    {
-        return Err(taken(to));
     }
     fs::rename(&part.path, to)
         .map_err(|e| Error::io(format!("cannot write {}", to.display()), e))?;
