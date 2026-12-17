@@ -692,7 +692,12 @@ says the first bytes that came, before it writes them, with `whole`
 false: an installer that is ended while it fetches leaves a part
 that has those bytes and what came after them, which the next
 installation goes on with and a removal takes away while it begins
-so. What a part begins with is asked only of a file in
+so. An installation that goes on with a part that was left says
+the same of it before it adds the first byte: what the manifest
+knew as the whole part is then what the part begins with, with
+`whole` false, since the part has more bytes from then on, and an
+installer that is ended while it adds to the part leaves one that
+is known again. What a part begins with is asked only of a file in
 `models/fetching`. Until 2026-12-16 the part was `<name>.part`
 beside the file of the model, a name that another fetch of that
 file takes too, and a file that began as the part did and went on
@@ -722,7 +727,9 @@ of the part and removes, and installs. It stops a fetch before the
 first byte and does the same with a file that has bytes under the
 name of the part, and with the part as it was. It puts back the
 manifest and the part as they were while a fetch ran, which is what
-an installer that was ended leaves, and installs again; and it
+an installer that was ended leaves, and installs again; it does
+that also with a part that was left by a fetch that was stopped
+and that the next installation was adding to; and it
 lists a part beside the projector with what it begins with, puts a
 file there that begins so and goes on otherwise, and removes, and
 installs. `installer/tests/manifest.rs` has a part as it was left,

@@ -630,6 +630,19 @@ fn fetched(
     // once it is whole: a fetch that fails lists no file that
     // someone may put there later
     done.manifest.kept(&part)?;
+    // a part that is gone on with was just found to be the whole of
+    // what the manifest says, and has more bytes than that from the
+    // first that is added: before one is, the manifest says that the
+    // part begins with what it is now, as it does of a part that is
+    // begun, so that an installer that is ended while it adds to the
+    // part leaves one that is known again. An installation that
+    // returns with the part says the whole of it once more
+    if let Some(left) = done.manifest.parts.get(&part).filter(|left| left.whole)
+        && how.own
+    {
+        let left = left.clone();
+        done.manifest.part_as(&part, left.bytes, &left.sha256)?;
+    }
     // and what it begins with is in the manifest before its first
     // bytes are written, so that a process that is ended while the
     // file is fetched leaves a part that is known again

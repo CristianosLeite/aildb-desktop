@@ -479,6 +479,20 @@ follows was chosen on 2026-12-13 and waits for review.
   bytes of someone or leaves the bytes of the installation. Rejected
   too: to leave every part of an installer that was ended, which
   fetches 1.9 GB again and leaves a file that nothing takes away.
+- **A part that is gone on with is a part that is begun**
+  (2026-12-16). The record of a part that an installation left is
+  its whole length and sum, and a file of another length is not
+  that part. The next installation adds to it, so from its first
+  byte the record was false, and an installer that was ended while
+  it added left its own part under a record that refused it: the
+  installation after it asked a person to move the file away. The
+  record is made one of what the part begins with (`whole` false,
+  the same bytes and sum) in `fetched`, after `ours` read the part
+  and before the fetch is called, so nothing is read for it; an
+  installation that returns reads the part and says the whole of
+  it, as before. Rejected: to have the fetch say so when the server
+  answers 206, which is later and reads the part once more for a
+  sum that the manifest has.
 - **A file of a model has a name of its revision** (2026-12-16). The
   file of a model was `models/<file>`, so the next revision of a
   model was fetched over the one that was installed, file by file,

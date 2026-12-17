@@ -2447,6 +2447,111 @@ fn a_part_of_an_installer_that_was_ended() {
     assert_eq!(fs::read(&part).unwrap(), theirs);
 }
 
+/// A part that an installation left and the next goes on with has
+/// more bytes than the manifest said from the first that is added.
+/// Before one is, the manifest says that the part begins with what
+/// was left, and no more that it is the whole of it: an installer
+/// that is ended while it adds to the part leaves one that the
+/// installation after it knows again and goes on with.
+#[test]
+fn a_part_that_was_gone_on_with_by_an_installer_that_was_ended() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let big: Vec<u8> = (0..(1u32 << 20)).map(|i| (i % 249) as u8).collect();
+    let top = tempfile::tempdir().unwrap();
+    let (offered, server) = with_projector(&big);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let part = part_of(&models(&home), model::PICTURE_PROJECTOR, &big);
+    let stop = a.stop.clone();
+
+    // stopped once the first bytes of the projector are there
+    let mut projector = false;
+    let done = install::install(&env, &a, &mut |s| {
+        projector |= s == Said::Part(install::FETCHING[1]);
+        if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert!(
+        done.notes[0].ends_with("its fetch was stopped"),
+        "{:?}",
+        done.notes
+    );
+    let first = fs::read(&part).unwrap().len();
+    assert!(first > 0 && first < big.len());
+    let whole = Left {
+        bytes: first as u64,
+        sha256: sha256(&big[..first]),
+        whole: true,
+    };
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(saved.parts.get(&part), Some(&whole));
+    stop.store(false, std::sync::atomic::Ordering::Relaxed);
+
+    // gone on with, and the manifest and the part as they are while
+    // more bytes are added, put back once the installation returned:
+    // what an installer that was ended then leaves
+    let (mut projector, mut then) = (false, None);
+    install::install(&env, &a, &mut |s| {
+        projector |= s == Said::Part(install::FETCHING[1]);
+        let more = matches!(s, Said::Fetched { done, .. } if done > first as u64 + (1 << 16));
+        if projector && then.is_none() && more {
+            then = Some((fs::read(at(&home)).unwrap(), fs::read(&part).unwrap()));
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert_eq!(
+        server.1.lock().unwrap().last().unwrap(),
+        &format!("{first}-")
+    );
+    // an installation that returns says the whole of the part again
+    let second = fs::read(&part).unwrap().len();
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(
+        saved.parts.get(&part),
+        Some(&Left {
+            bytes: second as u64,
+            sha256: sha256(&big[..second]),
+            whole: true,
+        })
+    );
+    let (manifest, left) = then.unwrap();
+    assert!(left.len() > first && left.len() < big.len());
+    fs::write(at(&home), manifest).unwrap();
+    fs::write(&part, &left).unwrap();
+    stop.store(false, std::sync::atomic::Ordering::Relaxed);
+    // the manifest says what the part began with, which is less than
+    // it has, and the part is the installation's
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert_eq!(
+        saved.parts.get(&part),
+        Some(&Left {
+            whole: false,
+            ..whole
+        })
+    );
+    assert!(saved.own_part(&part));
+
+    // the installation after it goes on from where the part ends
+    let requests = server.1.lock().unwrap().len();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(server.1.lock().unwrap().len(), requests + 1);
+    assert_eq!(
+        server.1.lock().unwrap().last().unwrap(),
+        &format!("{}-", left.len())
+    );
+    let projector = file_of(&models(&home), model::PICTURE_PROJECTOR, &big);
+    assert_eq!(fs::read(&projector).unwrap(), big);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(saved.parts.is_empty());
+    assert_eq!(saved.sums.get(&projector), Some(&sha256(&big)));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

@@ -366,3 +366,14 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   installation says the model it fetches right before the fetch,
   and the command line and the step of the installation in the
   window show that (`docs/install.md`).
+- [x] A part that is gone on with is said to be begun, before a
+  byte is added (2026-12-16): an installation that returned with a
+  part said its whole length and sum, and the next went on with it
+  and added bytes while the manifest still said that length. An
+  installer that was ended then left a part that was longer than
+  the manifest said, which the installation after it took for the
+  file of someone: it asked for the part to be moved away and
+  fetched nothing. Before the first byte is added the manifest now
+  says that the part begins with what was left, as it says of a
+  part that is begun, and an installation that returns says the
+  whole of it again (`docs/install.md`).
