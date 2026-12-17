@@ -63,6 +63,16 @@ pub struct Manifest {
     /// manifest of before 2026-12-16 has not and an installer of
     /// before does not read.
     pub sums: BTreeMap<PathBuf, String>,
+    /// What the part of a file that is being fetched begins with,
+    /// for each part that is kept: a number of bytes and their
+    /// SHA-256. A fetch says them before it writes the first bytes,
+    /// and an installation that returns with the part there says
+    /// them of the whole part. The part is gone on with, and taken
+    /// away, only while it begins with them: another file under its
+    /// name is someone's, and stays. The file of the manifest has
+    /// them as the member `parts`, which a manifest of before
+    /// 2026-12-16 has not and an installer of before does not read.
+    pub parts: BTreeMap<PathBuf, (u64, String)>,
     /// The sums of the files of the models that this installer
     /// offers, for a file that is kept and has no sum in a manifest
     /// of before: it is taken away where it is one of them, and
@@ -291,6 +301,7 @@ impl Manifest {
             agreed_at: 0,
             entries: Vec::new(),
             sums: BTreeMap::new(),
+            parts: BTreeMap::new(),
             offered: crate::model::sums(),
             over: None,
             at: None,
@@ -396,6 +407,7 @@ impl Manifest {
         // now: what is under its name when the rest of the other is
         // taken away is compared with it
         self.sums = old.sums.clone();
+        self.parts = old.parts.clone();
         self.over = Some(Over {
             owned: old.entries.clone(),
             journal: Some(Manifest::journal(at)),
@@ -459,6 +471,13 @@ impl Manifest {
             .map(|(mut path, sum)| {
                 name(&mut path);
                 (path, sum)
+            })
+            .collect();
+        self.parts = std::mem::take(&mut self.parts)
+            .into_iter()
+            .map(|(mut path, begins)| {
+                name(&mut path);
+                (path, begins)
             })
             .collect();
         if let Some(over) = &mut self.over {
@@ -577,6 +596,8 @@ impl Manifest {
         let left = self.clean();
         let entries = &self.entries;
         self.sums
+            .retain(|path, _| entries.contains(&Entry::Kept(path.clone())));
+        self.parts
             .retain(|path, _| entries.contains(&Entry::Kept(path.clone())));
         self.save(at)?;
         Ok(left)
@@ -727,6 +748,15 @@ impl Manifest {
                 .flatten()
                 .filter_map(|(path, sum)| Some((PathBuf::from(path), sum.as_str()?.to_string())))
                 .collect(),
+            parts: v["parts"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(path, begins)| {
+                    let sum = begins["sha256"].as_str()?.to_string();
+                    Some((PathBuf::from(path), (begins["bytes"].as_u64()?, sum)))
+                })
+                .collect(),
             offered: crate::model::sums(),
             over,
             at: None,
@@ -752,6 +782,16 @@ impl Manifest {
                 sums.insert(text(path)?.to_string(), json!(sum));
             }
             v["sums"] = Json::Object(sums);
+        }
+        if !self.parts.is_empty() {
+            let mut parts = serde_json::Map::new();
+            for (path, (bytes, sum)) in &self.parts {
+                parts.insert(
+                    text(path)?.to_string(),
+                    json!({"bytes": bytes, "sha256": sum}),
+                );
+            }
+            v["parts"] = Json::Object(parts);
         }
         let mut path = path;
         if let Some(over) = &self.over {
@@ -872,11 +912,39 @@ impl Manifest {
         Ok(())
     }
 
+    /// The part of a file that is being fetched, which is kept, and
+    /// what it begins with: so many bytes, with this SHA-256.
+    pub fn part_as(&mut self, path: &Path, bytes: u64, sha256: &str) -> Result<()> {
+        text(path)?;
+        inside(self.root.as_deref(), path).map_err(Error::invalid)?;
+        let entry = Entry::Kept(path.to_path_buf());
+        let begins = (bytes, sha256.to_string());
+        let listed = self.entries.contains(&entry);
+        if !listed || self.parts.get(path) != Some(&begins) {
+            self.parts.insert(path.to_path_buf(), begins);
+            if !listed {
+                self.entries.push(entry);
+            }
+            self.persist()?;
+        }
+        Ok(())
+    }
+
+    /// Whether the file under the name of a part that is kept is the
+    /// part that an installation left: a file that begins with what
+    /// the manifest says the part begins with, or one that has no
+    /// byte, which nothing is lost with. A part that a manifest of
+    /// before lists, which says nothing of it, is not, nor is one
+    /// that cannot be read.
+    pub fn own_part(&self, path: &Path) -> bool {
+        self.known().own_part(path)
+    }
+
     /// A file that was kept is no file of this installation any
     /// more: what has its name is not taken away with it.
     pub fn release(&mut self, path: &Path) -> Result<()> {
         let entry = Entry::Kept(path.to_path_buf());
-        let sum = self.sums.remove(path).is_some();
+        let sum = self.sums.remove(path).is_some() | self.parts.remove(path).is_some();
         if sum || self.entries.contains(&entry) {
             self.entries.retain(|e| *e != entry);
             self.persist()?;
@@ -896,6 +964,7 @@ impl Manifest {
     fn known(&self) -> Known<'_> {
         Known {
             sums: &self.sums,
+            parts: &self.parts,
             offered: &self.offered,
         }
     }
@@ -918,11 +987,15 @@ impl Manifest {
 #[derive(Clone, Copy)]
 struct Known<'a> {
     sums: &'a BTreeMap<PathBuf, String>,
+    parts: &'a BTreeMap<PathBuf, (u64, String)>,
     offered: &'a [String],
 }
 
 impl Known<'_> {
     fn same(&self, path: &Path) -> bool {
+        if self.part(path) {
+            return self.own_part(path);
+        }
         let Ok(sum) = aildb::embed::file_sha256(path) else {
             return false;
         };
@@ -932,13 +1005,37 @@ impl Known<'_> {
         }
     }
 
+    /// Whether a file that is kept is the part of a file that is
+    /// being fetched: one that the manifest says the start of, or,
+    /// in a manifest of before, one that has the name of a part and
+    /// no sum.
+    fn part(&self, path: &Path) -> bool {
+        self.parts.contains_key(path)
+            || (path.extension().is_some_and(|e| e == "part") && !self.sums.contains_key(path))
+    }
+
+    fn own_part(&self, path: &Path) -> bool {
+        let Ok(file) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        if !file.is_file() {
+            return false;
+        }
+        if file.len() == 0 {
+            return true;
+        }
+        match self.parts.get(path) {
+            Some((bytes, sum)) => {
+                matches!(crate::fetch::sha256_of_start(path, *bytes), Ok(Some(now)) if now == *sum)
+            }
+            None => false,
+        }
+    }
+
     /// Whether a file that is kept is taken away as every file is,
-    /// with no look at its bytes: the part of a file that is being
-    /// fetched, whose bytes no one knows, and what is no file.
+    /// with no look at its bytes: what is no file.
     fn unread(&self, path: &Path) -> bool {
-        let part = path.extension().is_some_and(|e| e == "part");
-        (part && !self.sums.contains_key(path))
-            || !fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        !fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
     }
 }
 
@@ -965,10 +1062,21 @@ fn undo(root: Option<&Path>, entry: &Entry, known: Known) -> std::result::Result
         // a file of a model is taken away while it is the file that
         // was listed: one that was changed since, or that someone
         // put under the name, stays, and a line says so
-        Entry::Kept(path) if !known.unread(path) && !known.same(path) => Err(format!(
-            "{} is not the file that was installed any more, or cannot be read: it was left where it is",
-            path.display()
-        )),
+        // and so is the part of a file that was being fetched,
+        // which is the installation's while it begins as the
+        // manifest says
+        Entry::Kept(path) if !known.unread(path) && !known.same(path) => {
+            Err(match known.part(path) {
+                true => format!(
+                    "{} is not the part of a file that an installation left any more, or the manifest does not say what it began with: it was left where it is",
+                    path.display()
+                ),
+                false => format!(
+                    "{} is not the file that was installed any more, or cannot be read: it was left where it is",
+                    path.display()
+                ),
+            })
+        }
         Entry::File(path) | Entry::Kept(path) => gone(
             // the uninstaller is among the files, and on a system
             // that removes no program while it runs it is put aside

@@ -509,7 +509,8 @@ fetch that fails lists nothing that the removal would take away
 later. Its part, `<name>.part`, is listed before it is written and
 stays listed only while a fetch left it: one that was stopped or
 whose connection ended has what came, which the next installation
-goes on from and the removal takes away. A fetch that the server
+goes on from and the removal takes away while it is that part
+still, which is said below. A fetch that the server
 refused before a byte came, where no part was, and one whose bytes
 were not the file that is expected, which takes them away, leave no
 part, and its name is taken out of the manifest, for the one file
@@ -641,8 +642,8 @@ be the file of the model under a name that an installation listed:
 the model and, where it has one, its projector. No other entry has
 a sum. The files of the payload are written again by every
 installation and are not kept across one, and the part of a file
-that is being fetched has no bytes that are known before it is
-whole. A file of a model is taken away by the removal, and written
+that is being fetched is known in another way, below. A file of a
+model is taken away by the removal, and written
 over by an installation that fetches another revision of it, only
 while it has the sum that was kept: one that was changed since, or
 that someone put under the name, or that cannot be read, stays
@@ -656,6 +657,37 @@ A file that an installation listed and that is gone is fetched as
 a new one, which takes the name only while no file has it. That is
 a read of every file of the model, 1.9 GB for the model of
 pictures, in a removal and in an installation over another.
+
+The part of a file that is being fetched, `<name>.part`, is listed
+in the manifest while it is there, and the manifest says in a
+member `parts` what it begins with: a number of bytes and their
+SHA-256. A fetch that begins a part says the first bytes that came,
+before it writes them, so that a process that is ended while the
+file is fetched leaves a part that is known. An installation that
+returns with the part there, stopped or interrupted, reads the part
+and says its whole length and sum. The next installation goes on
+with the part, and a removal takes it away, only while the file
+under its name begins with those bytes, or has none: a fetch only
+adds to a part, so the part of a process that was ended has more
+bytes after them. A file that begins otherwise, or is shorter, was
+put there by someone since: it stays as it is and is listed no
+more, the installation installs no model and says so in a note,
+before it asks a server, and the removal says so in a line. A part
+that a manifest of before 2026-12-16 lists has nothing said of it,
+and is left in the same way, by an installation and by a removal:
+it is removed by hand, or moved away, before a model is fetched
+under that name. An installer of 0.1.0 does not read the member
+and takes every part that is listed away. To know a part again is a
+read of it, at most the size of the file less one byte, when an
+installation finds it, and again where it leaves it.
+`installer/tests/model.rs` stops the fetch of a projector, and then
+installs again, which asks the server for the bytes from the
+length of the part on; removes; puts another file under the name
+of the part and removes, and installs; and does the last with a
+manifest whose member `parts` the test took out.
+`installer/tests/manifest.rs` has a part as it was left, with more
+bytes, with other bytes, with fewer and with none, and
+`installer/tests/fetch.rs` what a fetch says of a part it begins.
 
 A revision that cannot be fetched over the one that is installed
 leaves that one as it was. The file of the other revision stays
@@ -680,8 +712,7 @@ A file that it keeps is taken away where its SHA-256 is that of a
 file of a model that this installer offers, and stays otherwise,
 with the same line; an installation over it keeps the file that is
 the one it would fetch, and writes its sum from then on, and leaves
-any other. A part that such a manifest lists, by its name
-`<name>.part`, is taken away as before. An installer of 0.1.0
+any other. An installer of 0.1.0
 reads a manifest with the member `sums` and does not look at it:
 its removal takes every file that is kept away, and an installation
 by it over this one writes a manifest without sums.

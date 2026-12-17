@@ -457,3 +457,70 @@ fn a_file_fetched_over_one_that_is_another_by_then() {
     let whole = fetch::tried(&remote, &to, how, &stop, &mut |_, _| {});
     assert!(matches!(whole.ended, Ok(true)), "{whole:?}");
 }
+
+/// A fetch says what the part that it begins is known by, before it
+/// writes the first bytes of it: their number and their SHA-256,
+/// which the part begins with whenever the fetch ends. One that goes
+/// on with a part says nothing, and one that begins it again, since
+/// the server has the whole file alone, says it again.
+#[test]
+fn what_a_part_begins_with() {
+    let top = tempfile::tempdir().unwrap();
+    let to = top.path().join("model.gguf");
+    let part = fetch::part(&to);
+    let (url, asked, answer) = serve(body(), Answer::Cut(200_000));
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: 300_000,
+    };
+    let stop = AtomicBool::new(false);
+    let mut marks: Vec<(u64, String)> = Vec::new();
+    let fetched = |marks: &mut Vec<(u64, String)>| {
+        fetch::tried_marking(
+            &remote,
+            &to,
+            fetch::How::NEW,
+            &stop,
+            &mut |_, _| {},
+            &mut |bytes, sum| {
+                // before the bytes are there
+                assert!(fs::metadata(&part).unwrap().len() == 0);
+                marks.push((bytes, sum.to_string()))
+            },
+        )
+    };
+    let tried = fetched(&mut marks);
+    assert!(tried.ended.is_err() && tried.part, "{tried:?}");
+    assert_eq!(marks.len(), 1);
+    let (bytes, sum) = marks[0].clone();
+    assert!(bytes > 0 && bytes <= 200_000);
+    assert_eq!(sum, sha256(&body()[..bytes as usize]));
+    assert_eq!(
+        fetch::sha256_of_start(&part, bytes).unwrap(),
+        Some(sum.clone())
+    );
+    // a file with fewer bytes has no such start
+    assert_eq!(fetch::sha256_of_start(&part, 200_001).unwrap(), None);
+    assert_eq!(
+        fetch::sha256_of_start(&part, 200_000).unwrap(),
+        Some(sha256(&body()[..200_000]))
+    );
+
+    // it goes on: nothing is said, and the part begins as it did
+    *answer.lock().unwrap() = Answer::Cut(50_000);
+    let tried = fetched(&mut marks);
+    assert!(tried.ended.is_err() && tried.part, "{tried:?}");
+    assert_eq!(asked.lock().unwrap().last().unwrap(), "200000-");
+    assert_eq!(marks.len(), 1);
+    assert_eq!(fetch::sha256_of_start(&part, bytes).unwrap(), Some(sum));
+
+    // the server gives the whole file whatever is asked: the part
+    // begins again, and says so
+    *answer.lock().unwrap() = Answer::Whole;
+    let tried = fetched(&mut marks);
+    assert!(matches!(tried.ended, Ok(true)) && !tried.part, "{tried:?}");
+    assert_eq!(marks.len(), 2);
+    assert_eq!(marks[1].1, sha256(&body()[..marks[1].0 as usize]));
+    assert_eq!(fs::read(&to).unwrap(), body());
+}

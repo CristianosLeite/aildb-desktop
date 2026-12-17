@@ -551,7 +551,8 @@ fn what_is_of_windows_is_left_elsewhere_and_said() {
 /// while it has that sum, and stays, with a line, once it has
 /// another. One that a manifest of before keeps with no sum is
 /// taken away where its sum is one of a model that the installer
-/// offers, and the part of a fetch as every file is.
+/// offers, and the part of a fetch that it lists, of which it says
+/// nothing, stays.
 #[test]
 fn a_file_that_is_kept_and_is_another_by_now_stays() {
     let top = tempfile::tempdir().unwrap();
@@ -595,20 +596,110 @@ fn a_file_that_is_kept_and_is_another_by_now_stays() {
     assert!(!read.same(&p("edited.gguf")) && !read.same(&p("other.gguf")));
     let mut left = read.undo();
     left.sort();
-    assert_eq!(left.len(), 2, "{left:?}");
-    for (line, name) in left.iter().zip(["edited.gguf", "other.gguf"]) {
+    assert_eq!(left.len(), 3, "{left:?}");
+    for (line, (name, what)) in left.iter().zip([
+        ("edited.gguf", "the file that was installed"),
+        (
+            "m.gguf.part",
+            "the part of a file that an installation left",
+        ),
+        ("other.gguf", "the file that was installed"),
+    ]) {
         assert!(
-            line.starts_with(&format!(
-                "{} is not the file that was installed any more",
-                p(name).display()
-            )),
+            line.starts_with(&format!("{} is not {what} any more", p(name).display())),
             "{line}"
         );
     }
-    assert_eq!(names(top.path()), ["edited.gguf", "other.gguf"]);
+    assert_eq!(
+        names(top.path()),
+        ["edited.gguf", "m.gguf.part", "other.gguf"]
+    );
+    assert_eq!(fs::read(p("m.gguf.part")).unwrap(), b"m.gguf.part");
     assert_eq!(
         fs::read(p("edited.gguf")).unwrap(),
         b"a model, and a line of a person"
     );
     assert_eq!(fs::read(p("other.gguf")).unwrap(), b"other.gguf");
+}
+
+/// The part of a file that is being fetched is kept with what it
+/// begins with, and is the installation's while it begins with it:
+/// the part as it was left, or with more bytes after them, as a
+/// process that was ended leaves it. One that begins otherwise, or
+/// has fewer bytes, is another file, and stays with a line; one that
+/// has no byte goes, whatever the manifest says of it.
+#[test]
+fn the_part_of_a_fetch_that_is_kept() {
+    let top = tempfile::tempdir().unwrap();
+    let p = |name: &str| top.path().join(name);
+    let at = p("installed.json");
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.file(&at, b"").unwrap();
+    let begins = common::sha256(b"the first");
+    for name in ["as-left", "longer", "another", "shorter", "empty", "gone"] {
+        let path = p(&format!("{name}.gguf.part"));
+        fs::write(&path, b"the first").unwrap();
+        manifest.part_as(&path, 9, &begins).unwrap();
+        assert!(manifest.entries.contains(&Entry::Kept(path)));
+    }
+    // of a manifest of before, with no byte
+    fs::write(p("before.gguf.part"), b"").unwrap();
+    manifest.kept(&p("before.gguf.part")).unwrap();
+    manifest.save(&at).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    assert_eq!(
+        json["parts"][p("longer.gguf.part").to_str().unwrap()],
+        serde_json::json!({"bytes": 9, "sha256": begins})
+    );
+    assert!(json["sums"].is_null());
+    let read = Manifest::load(&at).unwrap();
+    assert_eq!(read.parts, manifest.parts);
+    assert_eq!(read.entries, manifest.entries);
+
+    fs::write(p("longer.gguf.part"), b"the first, and more of it").unwrap();
+    fs::write(p("another.gguf.part"), b"of a person, as long or longer").unwrap();
+    fs::write(p("shorter.gguf.part"), b"the").unwrap();
+    fs::write(p("empty.gguf.part"), b"").unwrap();
+    fs::remove_file(p("gone.gguf.part")).unwrap();
+    for (name, own) in [
+        ("as-left", true),
+        ("longer", true),
+        ("another", false),
+        ("shorter", false),
+        ("empty", true),
+        ("gone", false),
+        ("before", true),
+    ] {
+        assert_eq!(
+            read.own_part(&p(&format!("{name}.gguf.part"))),
+            own,
+            "{name}"
+        );
+    }
+    let mut left = read.undo();
+    left.sort();
+    assert_eq!(left.len(), 2, "{left:?}");
+    for (line, name) in left.iter().zip(["another", "shorter"]) {
+        assert!(
+            line.starts_with(&format!(
+                "{} is not the part of a file that an installation left any more",
+                p(&format!("{name}.gguf.part")).display()
+            )),
+            "{line}"
+        );
+    }
+    assert_eq!(
+        names(top.path()),
+        ["another.gguf.part", "shorter.gguf.part"]
+    );
+    assert_eq!(
+        fs::read(p("another.gguf.part")).unwrap(),
+        b"of a person, as long or longer"
+    );
+
+    // a part that is released is said nothing of
+    let mut manifest = Manifest::new("1", "cpu");
+    manifest.part_as(&p("x.gguf.part"), 9, &begins).unwrap();
+    manifest.release(&p("x.gguf.part")).unwrap();
+    assert!(manifest.parts.is_empty() && manifest.entries.is_empty());
 }

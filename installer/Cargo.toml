@@ -30,6 +30,9 @@ flate2 = "1.1.11"
 # each system says in its own way
 same-file = "1.0.6"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
+# the SHA-256 of the first bytes of the part of a file that is
+# fetched, by which the part is known again by a later installation
+sha2 = "0.11.3"
 tar = "0.4.46"
 # the model file and a payload that the installer does not carry are
 # fetched; the bytes are compared by their SHA-256, so they are taken

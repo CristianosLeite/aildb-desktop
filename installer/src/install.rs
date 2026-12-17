@@ -488,7 +488,7 @@ fn forget(at: &Path, files: &[(PathBuf, &fetch::Remote)]) -> Result<bool> {
 /// is never written, nor listed, so that no removal takes it away.
 /// Any other file of someone else under the name, or under the one
 /// of its part, is an error, and so is a name that leads elsewhere.
-fn ours(done: &Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
+fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
     let part = fetch::part(to);
     // the directory of the models is where the system said it is
     // when the installation began, in the directory of the files or
@@ -528,6 +528,17 @@ fn ours(done: &Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
             part.display()
         )));
     }
+    // a part that an installation listed is gone on with only while
+    // it is the part that was left: it begins as the manifest says.
+    // Another file under its name was put there since, and one that
+    // a manifest of before lists is not known by anything
+    if there(&part) && !done.manifest.own_part(&part) {
+        done.manifest.release(&part)?;
+        return Err(Error::invalid(format!(
+            "{} is not the part of a file that an installation left any more, or the manifest does not say what it began with: it was left as it is and is no file of this installation now",
+            part.display()
+        )));
+    }
     Ok(true)
 }
 
@@ -559,9 +570,24 @@ fn fetched(
     // once it is whole: a fetch that fails lists no file that
     // someone may put there later
     done.manifest.kept(&part)?;
-    let tried = fetch::tried(remote, to, how, &asked.stop, &mut |done, of| {
-        said(Said::Fetched { done, of })
-    });
+    // and what it begins with is in the manifest before its first
+    // bytes are written, so that a process that is ended while the
+    // file is fetched leaves a part that is known again
+    let mut marked = Ok(());
+    let manifest = &mut done.manifest;
+    let tried = fetch::tried_marking(
+        remote,
+        to,
+        how,
+        &asked.stop,
+        &mut |done, of| said(Said::Fetched { done, of }),
+        &mut |bytes, sum| {
+            let wrote = manifest.part_as(&part, bytes, sum);
+            if marked.is_ok() {
+                marked = wrote;
+            }
+        },
+    );
     // nor a part that is not there, or that is not the file that
     // was written: a fetch that the server refused, or whose bytes
     // were not the file, leaves none, one that found the name taken
@@ -569,7 +595,13 @@ fn fetched(
     // that name. What someone puts there, then or later, is theirs
     if !tried.part {
         done.manifest.release(&part)?;
+    } else if let (Ok(file), Ok(sum)) = (fs::metadata(&part), aildb::embed::file_sha256(&part)) {
+        // the whole of what is left, by which the next installation
+        // and a removal know it: a part of that length that begins
+        // otherwise, or a shorter one, is another file
+        done.manifest.part_as(&part, file.len(), &sum)?;
     }
+    marked?;
     let whole = tried.ended?;
     if !whole {
         return Err(Error::Usage("its fetch was stopped".to_string()));

@@ -316,6 +316,18 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   settings only where every file has the sum that was asked for. A
   model of two files whose first file is of the next revision and
   whose second is not is named in the settings no more, with a note.
+- [x] The part of a fetch is known again by what it begins with
+  (2026-12-16): a part that a stopped fetch left was gone on with by
+  the next installation, and taken away by a removal, by its name
+  alone, so a file that someone put under that name after the
+  installation returned was written to or lost. The manifest says
+  what each part that it lists begins with, a number of bytes and
+  their SHA-256 (`parts`): the first bytes when the fetch begins it,
+  the whole part when the installation returns with it. The part is
+  gone on with and taken away only while the file begins with them
+  or has no byte; any other stays, is listed no more, and a note or
+  a line names it. A part that a manifest of before lists is left
+  too (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

@@ -1525,6 +1525,163 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     assert_eq!(server.1.lock().unwrap().len(), 1);
 }
 
+/// The part that a stopped fetch left is known again by the next
+/// installation and by a removal, by what the manifest says it
+/// begins with: the part as it was left is gone on with from where
+/// it ended, and is taken away with the installation. A file that
+/// someone put under its name since the installation returned is
+/// neither gone on with nor taken away, and is listed no more.
+#[test]
+fn a_part_that_is_another_file_since_the_installation_returned() {
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let big: Vec<u8> = (0..(1u32 << 20)).map(|i| (i % 249) as u8).collect();
+    // the model of pictures installed up to a part of its projector
+    let stopped = |top: &Path| {
+        let (offered, _) = pictures(PROJECTOR);
+        let server = serve(big.clone(), Answer::File);
+        let offered = model::Offered {
+            projector: Some((
+                model::PICTURE_PROJECTOR.to_string(),
+                Remote {
+                    url: server.0.clone(),
+                    sha256: sha256(&big),
+                    bytes: big.len() as u64,
+                },
+            )),
+            ..offered
+        };
+        let (env, a, home) = asked(top, Model::Fetch(offered));
+        let stop = a.stop.clone();
+        let mut projector = false;
+        let done = install::install(&env, &a, &mut |s| {
+            projector |= s == Said::Part(install::FETCHING[1]);
+            if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        assert!(
+            done.notes[0].ends_with("its fetch was stopped"),
+            "{:?}",
+            done.notes
+        );
+        let part = fetch::part(&models(&home).join(model::PICTURE_PROJECTOR));
+        let left = fs::read(&part).unwrap();
+        assert!(!left.is_empty() && left.len() < big.len());
+        assert_eq!(left, big[..left.len()]);
+        // the manifest has the part, and the whole of what is left
+        let saved = Manifest::load(&at(&home)).unwrap();
+        assert!(saved.entries.contains(&Entry::Kept(part.clone())));
+        assert_eq!(
+            saved.parts.get(&part),
+            Some(&(left.len() as u64, sha256(&left)))
+        );
+        assert!(saved.own_part(&part));
+        a.stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        (env, a, home, server, part, left.len())
+    };
+    let another = |part: &Path, aside: &Path| {
+        fs::rename(part, aside).unwrap();
+        fs::write(part, b"a fetch of a person, under that name").unwrap();
+    };
+    let theirs = |part: &Path| {
+        assert_eq!(
+            fs::read(part).unwrap(),
+            b"a fetch of a person, under that name"
+        );
+    };
+
+    // as it was left: the next installation goes on from its length
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server, part, length) = stopped(top.path());
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(
+        server.1.lock().unwrap().last().unwrap(),
+        &format!("{length}-")
+    );
+    let projector = models(&home).join(model::PICTURE_PROJECTOR);
+    assert_eq!(fs::read(&projector).unwrap(), big);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(saved.parts.is_empty());
+    assert!(!saved.entries.contains(&Entry::Kept(part.clone())));
+    assert_eq!(saved.sums.get(&projector), Some(&sha256(&big)));
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!home.join(".local/share/aildb").exists());
+
+    // as it was left: a removal takes it away
+    let top = tempfile::tempdir().unwrap();
+    let (env, _, home, _, part, _) = stopped(top.path());
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert!(!part.exists());
+    assert!(!home.join(".local/share/aildb").exists());
+
+    // another file under its name: a removal leaves it, with a line
+    let top = tempfile::tempdir().unwrap();
+    let (env, _, _, _, part, _) = stopped(top.path());
+    another(&part, &top.path().join("aside"));
+    let left = install::uninstall(&env, None).unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(
+        left[0].starts_with(&format!(
+            "{} is not the part of a file that an installation left any more",
+            part.display()
+        )),
+        "{left:?}"
+    );
+    theirs(&part);
+
+    // and the next installation does not go on with it: the server
+    // is not asked, the part is listed no more, and no removal
+    // takes it away
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server, part, _) = stopped(top.path());
+    another(&part, &top.path().join("aside"));
+    let requests = server.1.lock().unwrap().len();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("is not the part of a file that an installation left any more"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(server.1.lock().unwrap().len(), requests);
+    theirs(&part);
+    let saved = Manifest::load(&at(&home)).unwrap();
+    assert!(!saved.entries.contains(&Entry::Kept(part.clone())));
+    assert!(saved.parts.is_empty());
+    assert!(
+        saved
+            .entries
+            .contains(&Entry::Kept(models(&home).join(model::PICTURE_FILE)))
+    );
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    theirs(&part);
+    assert!(!models(&home).join(model::PICTURE_FILE).exists());
+
+    // a part that a manifest of before lists, which says nothing of
+    // it, is no one's to go on with or to take away
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home, server, part, _) = stopped(top.path());
+    let mut json = settings(&at(&home));
+    json.as_object_mut().unwrap().remove("parts").unwrap();
+    fs::write(at(&home), format!("{json:#}\n")).unwrap();
+    let was = fs::read(&part).unwrap();
+    let requests = server.1.lock().unwrap().len();
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].contains("the manifest does not say what it began with"),
+        "{:?}",
+        done.notes
+    );
+    assert_eq!(server.1.lock().unwrap().len(), requests);
+    assert_eq!(fs::read(&part).unwrap(), was);
+    assert!(install::uninstall(&env, None).unwrap().is_empty());
+    assert_eq!(fs::read(&part).unwrap(), was);
+}
+
 /// A revision of a model that cannot be fetched over the one that
 /// is installed leaves that one as it was: its files stay listed
 /// with their sums, so the next installation fetches over them, and

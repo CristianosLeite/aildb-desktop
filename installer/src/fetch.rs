@@ -57,6 +57,36 @@ pub fn fetch(
     tried(remote, to, How::AGAIN, stop, progress).ended
 }
 
+/// The SHA-256 of bytes, as `file_sha256` writes that of a file.
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex(&sha2::Sha256::digest(bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The SHA-256 of the first `bytes` bytes of a file, or none where
+/// the file has fewer: what a part that was left is known by, since
+/// a fetch that goes on with it only adds to it.
+pub fn sha256_of_start(path: &Path, bytes: u64) -> std::io::Result<Option<String>> {
+    use sha2::Digest;
+    let mut file = File::open(path)?.take(bytes);
+    let mut hash = sha2::Sha256::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut read = 0u64;
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        read += n as u64;
+    }
+    Ok((read == bytes).then(|| hex(&hash.finalize())))
+}
+
 /// How a file is fetched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct How<'a> {
@@ -151,14 +181,31 @@ pub fn tried(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Tried {
+    tried_marking(remote, to, how, stop, progress, &mut |_, _| {})
+}
+
+/// `tried`, which says what a part that it begins is known by before
+/// it writes the first bytes of it: their number and their SHA-256.
+/// A process that is ended while the file is fetched leaves a part
+/// that begins with them, and what listed the part knows it again
+/// by them. A fetch that goes on with a part from where it ended
+/// says nothing, since what the part began with is as it was.
+pub fn tried_marking(
+    remote: &Remote,
+    to: &Path,
+    how: How,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+    mark: &mut dyn FnMut(u64, &str),
+) -> Tried {
     let mut part = Part {
         path: part(to),
         file: None,
         left: false,
     };
     let ended = begin(&mut part, how.own).and_then(|()| match how.new {
-        true => new_file(remote, to, stop, progress, &mut part),
-        false => again(remote, to, how.over, stop, progress, &mut part),
+        true => new_file(remote, to, stop, progress, mark, &mut part),
+        false => again(remote, to, how.over, stop, progress, mark, &mut part),
     });
     // a part that was opened is this fetch's only while its name is
     // the one of that file
@@ -195,12 +242,13 @@ fn again(
     over: Option<&str>,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
+    mark: &mut dyn FnMut(u64, &str),
     part: &mut Part,
 ) -> Result<bool> {
     if to.is_file() && file_sha256(to)? == remote.sha256 {
         return Ok(true);
     }
-    if !whole(remote, stop, progress, part)? {
+    if !whole(remote, stop, progress, mark, part)? {
         return Ok(false);
     }
     if let Some(sum) = over
@@ -242,12 +290,13 @@ fn new_file(
     to: &Path,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
+    mark: &mut dyn FnMut(u64, &str),
     part: &mut Part,
 ) -> Result<bool> {
     if there(to) {
         return Err(taken(to));
     }
-    if !whole(remote, stop, progress, part)? {
+    if !whole(remote, stop, progress, mark, part)? {
         return Ok(false);
     }
     let wrote = |e| Error::io(format!("cannot write {}", to.display()), e);
@@ -283,6 +332,7 @@ fn whole(
     remote: &Remote,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
+    mark: &mut dyn FnMut(u64, &str),
     part: &mut Part,
 ) -> Result<bool> {
     let path = part.path.clone();
@@ -355,6 +405,11 @@ fn whole(
             let n = body.read(&mut buffer).map_err(|e| failed(&remote.url, e))?;
             if n == 0 {
                 break;
+            }
+            if have == 0 {
+                // what the part begins with, said before it is there:
+                // a part that has fewer bytes is not known by it
+                mark(n as u64, &sha256(&buffer[..n]));
             }
             file.write_all(&buffer[..n]).map_err(wrote)?;
             have += n as u64;

@@ -318,9 +318,9 @@ follows was chosen on 2026-12-13 and waits for review.
   the safe way. Rejected: the size and the time of the file, which
   another file can have; and to take a file of a manifest of before
   for the installation's whatever it is, which is what lost a
-  changed file. What stays: the part of a fetch that an
-  installation listed is taken away, and gone on with, by its name
-  alone, since nothing is known of its bytes; and a file of the
+  changed file. What stayed, the part of a fetch that an
+  installation listed, which was taken away and gone on with by its
+  name alone, is a decision below. What stays: a file of the
   payload is written over and removed as every installer did.
 - **Whose a file is, and whether the model is whole, are two
   questions** (2026-12-16). After a fetch that failed `claims`
@@ -344,6 +344,48 @@ follows was chosen on 2026-12-13 and waits for review.
   larger change of `the_files`, and still two renames; and to leave
   the settings, which would have the window load two files that were
   never published together.
+- **A part is known by what it begins with** (2026-12-16). The part
+  of a fetch that an installation listed was the installation's by
+  its name: the checks of the fetch hold while the file is open,
+  and between two runs someone can move the part away and put a
+  fetch of their own under the name, which the next installation
+  wrote to, and whose bytes it then found not to be the file and
+  removed, and which a removal took away. The manifest has a member
+  `parts`, by the path of a part a number of bytes and the SHA-256
+  of that many bytes from its start (`Manifest::part_as`,
+  `Manifest::own_part`, `fetch::sha256_of_start`). What is kept is
+  the start and not the sum of the file because the installer is
+  not always there when the fetch ends: the window is closed, or
+  the process is ended, while bytes come. So the fetch says the
+  first bytes that came before it writes them
+  (`fetch::tried_marking`), and the part of a process that was ended
+  begins with them and has more; an installation that returns with
+  the part reads it and says the whole of it, which is the stronger
+  mark. A fetch that goes on only adds, so the mark stays true, and
+  one that begins the part again, where the server gives the whole
+  file, marks it again. `ours` asks `own_part` for a listed part
+  before anything is fetched, and `undo` before it removes one; a
+  part that is not the one is released and left, with a note or a
+  line. A file with no byte under the name is the installation's
+  whatever is said of it, since nothing is lost with it: that is
+  the part between its making and its first bytes. A part of a
+  manifest of before, of which nothing is said, is left: the safe
+  way, as for a model with no sum, and here nothing can stand in
+  for the mark, since no part has a pinned sum. The crate `sha2` is
+  a dependency of the installer for the sum of bytes that are not a
+  whole file; it was in the tree through aildb. Rejected: the sum
+  of the whole part alone, written when the installation returns,
+  which leaves the part of a closed window unknown and a model that
+  is not fetched again until the part is removed by hand; the
+  length and the time of the file, which another file can have; and
+  the identity of the file on its file system, which a copy or a
+  restore changes and Windows says in another way. What stays: a
+  fetch by another program of the same file under the same name
+  begins with the same bytes, and where the installer was ended
+  before it said the whole part, such a fetch is taken for the part
+  and gone on with, which gives it the bytes it would fetch, or
+  taken away by a removal; and between the look at the part and the
+  opening of it there is a moment in which the name can change.
 - **The part of a fetch is listed only while the fetch left it**
   (2026-12-16). The part is put in the manifest before it is
   written, so that an installer that is ended leaves nothing
