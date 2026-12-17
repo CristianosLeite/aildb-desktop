@@ -328,6 +328,20 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   or has no byte; any other stays, is listed no more, and a note or
   a line names it. A part that a manifest of before lists is left
   too (`docs/install.md`).
+- [x] The part of a fetch in a directory of its own (2026-12-16):
+  the part of a file of a model was `<name>.part` beside the file,
+  a name that another fetch of that file takes too, and the manifest
+  knew it by what it began with. A part that was left with no byte
+  was known again in every file, and a file that began as the part
+  of an installer that was ended and went on otherwise was a part
+  too: both were added to and taken away. The part is written in
+  `models/fetching`, under a name with the start of the sum of its
+  file, and the manifest says whether what it knows is the whole
+  part, which is then that file only with that length and sum, or
+  what the part began with, which is asked only of a file in that
+  directory. A part beside its file is left where it is, listed no
+  more and named in a note, and is not in the way of the fetch
+  (`docs/install.md`).
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

@@ -227,6 +227,7 @@ fn the_part_that_a_fetch_leaves() {
                 new,
                 own: true,
                 over: None,
+                part: None,
             },
             stop,
             &mut |done, _| {
@@ -319,6 +320,7 @@ fn a_part_that_is_not_of_the_fetch() {
             new,
             own: false,
             over: None,
+            part: None,
         };
         // there when the fetch begins: the server is not asked
         fs::write(&part, b"of a person").unwrap();
@@ -432,6 +434,7 @@ fn a_file_fetched_over_one_that_is_another_by_then() {
         new: false,
         own: true,
         over: Some(&old),
+        part: None,
     };
     fs::write(&to, b"the model of before").unwrap();
     let mut changed = false;

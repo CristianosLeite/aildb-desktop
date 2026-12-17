@@ -106,6 +106,11 @@ pub struct How<'a> {
     /// error that leaves it and the part. Without it whatever has
     /// the name is written over.
     pub over: Option<&'a str>,
+    /// The file that is written until the other is whole, where it
+    /// is not the one beside it that `part` names: a file in a
+    /// directory that no other program writes in, on the file system
+    /// of the other, since it takes that name without being copied.
+    pub part: Option<&'a Path>,
 }
 
 impl How<'static> {
@@ -114,12 +119,14 @@ impl How<'static> {
         new: false,
         own: true,
         over: None,
+        part: None,
     };
     /// As `fetch_new` does it.
     pub const NEW: Self = How {
         new: true,
         own: true,
         over: None,
+        part: None,
     };
 }
 
@@ -199,7 +206,7 @@ pub fn tried_marking(
     mark: &mut dyn FnMut(u64, &str),
 ) -> Tried {
     let mut part = Part {
-        path: part(to),
+        path: how.part.map_or_else(|| part(to), Path::to_path_buf),
         file: None,
         left: false,
     };

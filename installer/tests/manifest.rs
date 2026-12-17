@@ -4,9 +4,11 @@
 mod common;
 
 use std::fs;
+use std::path::PathBuf;
 
 use aildb::error::Error;
 use aildb_installer::manifest::{Entry, Manifest};
+use aildb_installer::model;
 
 /// The names under a directory, from it, with `/` between.
 fn names(top: &std::path::Path) -> Vec<String> {
@@ -622,84 +624,137 @@ fn a_file_that_is_kept_and_is_another_by_now_stays() {
     assert_eq!(fs::read(p("other.gguf")).unwrap(), b"other.gguf");
 }
 
-/// The part of a file that is being fetched is kept with what it
-/// begins with, and is the installation's while it begins with it:
-/// the part as it was left, or with more bytes after them, as a
-/// process that was ended leaves it. One that begins otherwise, or
-/// has fewer bytes, is another file, and stays with a line; one that
-/// has no byte goes, whatever the manifest says of it.
+/// The part of a file that is being fetched is kept with what the
+/// manifest knows of it, and is the installation's while it is in
+/// the directory of the parts and is as the manifest says: the whole
+/// of what an installation that returned left, by its length and its
+/// sum, or, where the installer was ended, a file that begins with
+/// what the part began with. Any other file is another, and stays
+/// with a line: one that begins otherwise or has fewer bytes, one
+/// that has a byte where the part was left with none, and every
+/// part beside the file of a model, as an installer of before left
+/// it. One that has no byte goes, whatever the manifest says of it.
 #[test]
 fn the_part_of_a_fetch_that_is_kept() {
     let top = tempfile::tempdir().unwrap();
-    let p = |name: &str| top.path().join(name);
-    let at = p("installed.json");
+    let dir = top.path().join(model::FETCHING);
+    fs::create_dir(&dir).unwrap();
+    let p = |name: &str| dir.join(format!("{name}.gguf.part"));
+    let at = top.path().join("installed.json");
     let mut manifest = Manifest::new("1", "cpu");
     manifest.file(&at, b"").unwrap();
     let begins = common::sha256(b"the first");
+    // what a fetch said of the part before an installer was ended
     for name in ["as-left", "longer", "another", "shorter", "empty", "gone"] {
-        let path = p(&format!("{name}.gguf.part"));
-        fs::write(&path, b"the first").unwrap();
-        manifest.part_as(&path, 9, &begins).unwrap();
-        assert!(manifest.entries.contains(&Entry::Kept(path)));
+        fs::write(p(name), b"the first").unwrap();
+        manifest.part_as(&p(name), 9, &begins).unwrap();
+        assert!(manifest.entries.contains(&Entry::Kept(p(name))));
+    }
+    // and what an installation that returned said of the whole part
+    for name in ["whole", "whole-and-more", "whole-and-other"] {
+        fs::write(p(name), b"the first").unwrap();
+        manifest.part_left(&p(name), 9, &begins).unwrap();
+    }
+    // one that was left with no byte
+    for name in ["none", "none-and-more"] {
+        fs::write(p(name), b"").unwrap();
+        manifest
+            .part_left(&p(name), 0, &common::sha256(b""))
+            .unwrap();
     }
     // of a manifest of before, with no byte
-    fs::write(p("before.gguf.part"), b"").unwrap();
-    manifest.kept(&p("before.gguf.part")).unwrap();
+    fs::write(p("before"), b"").unwrap();
+    manifest.kept(&p("before")).unwrap();
+    // and one beside the file of a model, which begins as is said
+    let beside = top.path().join("model.gguf.part");
+    fs::write(&beside, b"the first").unwrap();
+    manifest.part_as(&beside, 9, &begins).unwrap();
+    let whole_beside = top.path().join("other.gguf.part");
+    fs::write(&whole_beside, b"the first").unwrap();
+    manifest.part_left(&whole_beside, 9, &begins).unwrap();
     manifest.save(&at).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
     assert_eq!(
-        json["parts"][p("longer.gguf.part").to_str().unwrap()],
-        serde_json::json!({"bytes": 9, "sha256": begins})
+        json["parts"][p("longer").to_str().unwrap()],
+        serde_json::json!({"bytes": 9, "sha256": begins, "whole": false})
+    );
+    assert_eq!(
+        json["parts"][p("whole").to_str().unwrap()],
+        serde_json::json!({"bytes": 9, "sha256": begins, "whole": true})
     );
     assert!(json["sums"].is_null());
     let read = Manifest::load(&at).unwrap();
     assert_eq!(read.parts, manifest.parts);
     assert_eq!(read.entries, manifest.entries);
 
-    fs::write(p("longer.gguf.part"), b"the first, and more of it").unwrap();
-    fs::write(p("another.gguf.part"), b"of a person, as long or longer").unwrap();
-    fs::write(p("shorter.gguf.part"), b"the").unwrap();
-    fs::write(p("empty.gguf.part"), b"").unwrap();
-    fs::remove_file(p("gone.gguf.part")).unwrap();
-    for (name, own) in [
+    fs::write(p("longer"), b"the first, and more of it").unwrap();
+    fs::write(p("another"), b"of a person, as long or longer").unwrap();
+    fs::write(p("shorter"), b"the").unwrap();
+    fs::write(p("empty"), b"").unwrap();
+    fs::remove_file(p("gone")).unwrap();
+    fs::write(p("whole-and-more"), b"the first, and more of it").unwrap();
+    fs::write(p("whole-and-other"), b"the other").unwrap();
+    fs::write(p("none-and-more"), b"of a person").unwrap();
+    let own = [
         ("as-left", true),
         ("longer", true),
         ("another", false),
         ("shorter", false),
         ("empty", true),
         ("gone", false),
+        ("whole", true),
+        ("whole-and-more", false),
+        ("whole-and-other", false),
+        ("none", true),
+        ("none-and-more", false),
         ("before", true),
-    ] {
-        assert_eq!(
-            read.own_part(&p(&format!("{name}.gguf.part"))),
-            own,
-            "{name}"
-        );
+    ];
+    for (name, own) in own {
+        assert_eq!(read.own_part(&p(name)), own, "{name}");
     }
+    assert!(!read.own_part(&beside) && !read.own_part(&whole_beside));
     let mut left = read.undo();
     left.sort();
-    assert_eq!(left.len(), 2, "{left:?}");
-    for (line, name) in left.iter().zip(["another", "shorter"]) {
+    let mut stay: Vec<PathBuf> = own
+        .iter()
+        .filter(|(name, own)| !own && *name != "gone")
+        .map(|(name, _)| p(name))
+        .chain([beside.clone(), whole_beside.clone()])
+        .collect();
+    stay.sort();
+    assert_eq!(left.len(), stay.len(), "{left:?}");
+    for (line, path) in left.iter().zip(&stay) {
         assert!(
             line.starts_with(&format!(
                 "{} is not the part of a file that an installation left any more",
-                p(&format!("{name}.gguf.part")).display()
+                path.display()
             )),
             "{line}"
         );
+        assert!(path.is_file());
     }
-    assert_eq!(
-        names(top.path()),
-        ["another.gguf.part", "shorter.gguf.part"]
-    );
-    assert_eq!(
-        fs::read(p("another.gguf.part")).unwrap(),
-        b"of a person, as long or longer"
-    );
+    assert_eq!(fs::read(p("none-and-more")).unwrap(), b"of a person");
+    assert_eq!(fs::read(&beside).unwrap(), b"the first");
+    for (name, own) in own {
+        assert_eq!(p(name).exists(), !own && name != "gone", "{name}");
+    }
+
+    // what a manifest says of a part without saying whether it is
+    // the whole of it, as one of 2026-12-16 did for a part beside
+    // its file, is not read
+    let mut json = json;
+    let said = json["parts"][p("whole").to_str().unwrap()]
+        .as_object_mut()
+        .unwrap();
+    said.remove("whole").unwrap();
+    fs::write(&at, format!("{json:#}\n")).unwrap();
+    let read = Manifest::load(&at).unwrap();
+    assert!(!read.parts.contains_key(&p("whole")));
+    assert!(read.parts.contains_key(&p("longer")));
 
     // a part that is released is said nothing of
     let mut manifest = Manifest::new("1", "cpu");
-    manifest.part_as(&p("x.gguf.part"), 9, &begins).unwrap();
-    manifest.release(&p("x.gguf.part")).unwrap();
+    manifest.part_as(&p("x"), 9, &begins).unwrap();
+    manifest.release(&p("x")).unwrap();
     assert!(manifest.parts.is_empty() && manifest.entries.is_empty());
 }

@@ -254,6 +254,14 @@ fn the_model(
                 .map(|(to, _)| done.manifest.sums.get(to).cloned())
                 .collect();
             let fetched = the_files(asked, done, said, &files);
+            // the directory of the parts is there only while a part
+            // is: one that someone has a file in stays
+            let parts = done.places.models.join(model::FETCHING);
+            if fs::remove_dir(&parts).is_ok() {
+                done.manifest
+                    .entries
+                    .retain(|entry| *entry != Entry::Directory(parts.clone()));
+            }
             // whatever came of it, the manifest lists no file that
             // is not the one of the model by now: when nothing
             // failed every file is read, and the window is told of
@@ -482,22 +490,51 @@ fn forget(at: &Path, files: &[(PathBuf, &fetch::Remote)]) -> Result<bool> {
     Ok(true)
 }
 
+/// The part of the file `to` of a model while it is fetched: a file
+/// in the directory of the parts of this installation, named for the
+/// file and for the sum of the one that is fetched.
+fn part_of(done: &Done, to: &Path, remote: &fetch::Remote) -> PathBuf {
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    model::part(&done.places.models, &name, &remote.sha256)
+}
+
 /// Whether the file `to` of a model is this installation's to fetch.
 /// It is not where a file of someone else is there under its name
 /// and is the file that would be fetched: that one is used, and it
 /// is never written, nor listed, so that no removal takes it away.
 /// Any other file of someone else under the name, or under the one
 /// of its part, is an error, and so is a name that leads elsewhere.
+///
+/// A part beside the file, as an installer of before left it, is no
+/// file of this installation any more: it is left where it is, a
+/// note names it, and it is not in the way of the fetch, whose part
+/// has another name.
 fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
-    let part = fetch::part(to);
+    let part = part_of(done, to, remote);
+    let beside = fetch::part(to);
+    if done.manifest.entries.contains(&Entry::Kept(beside.clone())) {
+        // one with no byte goes, since nothing is lost with it
+        let empty = fs::symlink_metadata(&beside).is_ok_and(|m| m.is_file() && m.len() == 0);
+        let left =
+            fs::symlink_metadata(&beside).is_ok() && !(empty && fs::remove_file(&beside).is_ok());
+        done.manifest.release(&beside)?;
+        if left {
+            done.notes.push(format!(
+                "{} is what an installer of before left of a fetch, beside the file it fetched, where another program may have written since: it was left as it is and is no file of this installation now. Move it away or remove it; the model is fetched without it",
+                beside.display()
+            ));
+        }
+    }
     // the directory of the models is where the system said it is
     // when the installation began, in the directory of the files or
     // beside the settings: if its name leads elsewhere by now, or
-    // the name of the model or of its part is a link, what is there
-    // is someone else's, and nothing is fetched over it
+    // the name of the model, of its part or of the directory of the
+    // parts is a link, what is there is someone else's, and nothing
+    // is fetched over it
     let models = &done.places.models;
+    let parts = models.join(model::FETCHING);
     let leads_elsewhere = system::resolved(models)? != *models
-        || [to, &part]
+        || [to, &part, &parts]
             .iter()
             .any(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()));
     if leads_elsewhere {
@@ -524,18 +561,19 @@ fn ours(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<bool> {
     }
     if there(&part) && !listed(&part) {
         return Err(Error::invalid(format!(
-            "{} is there already and is no file of an installation of aildb: it was left as it is",
+            "{} is there already and is no file of an installation of aildb: it was left as it is. Move it away, and the model is fetched",
             part.display()
         )));
     }
     // a part that an installation listed is gone on with only while
-    // it is the part that was left: it begins as the manifest says.
-    // Another file under its name was put there since, and one that
-    // a manifest of before lists is not known by anything
+    // it is the part that was left: the whole of what the manifest
+    // says of it, or, after an installer that was ended, a file that
+    // begins as the manifest says. Another file under its name was
+    // put there since
     if there(&part) && !done.manifest.own_part(&part) {
         done.manifest.release(&part)?;
         return Err(Error::invalid(format!(
-            "{} is not the part of a file that an installation left any more, or the manifest does not say what it began with: it was left as it is and is no file of this installation now",
+            "{} is not the part of a file that an installation left any more: it was left as it is and is no file of this installation now. Move it away, and the model is fetched",
             part.display()
         )));
     }
@@ -551,7 +589,11 @@ fn fetched(
     remote: &fetch::Remote,
     takes: Takes,
 ) -> Result<()> {
-    let part = fetch::part(to);
+    let part = part_of(done, to, remote);
+    // the directory of the parts is made by the installation, and
+    // goes with it once nothing is in it
+    done.manifest
+        .directory(&done.places.models.join(model::FETCHING))?;
     // a part that an installation listed is this one's to go on
     // with, and any other is made by the fetch, which writes over
     // no file that is put under that name before its first byte
@@ -565,6 +607,7 @@ fn fetched(
             Takes::Over(sum) => Some(sum),
             Takes::New => None,
         },
+        part: Some(&part),
     };
     // the part is listed before it is written, and the file only
     // once it is whole: a fetch that fails lists no file that
@@ -597,9 +640,10 @@ fn fetched(
         done.manifest.release(&part)?;
     } else if let (Ok(file), Ok(sum)) = (fs::metadata(&part), aildb::embed::file_sha256(&part)) {
         // the whole of what is left, by which the next installation
-        // and a removal know it: a part of that length that begins
-        // otherwise, or a shorter one, is another file
-        done.manifest.part_as(&part, file.len(), &sum)?;
+        // and a removal know it: a file of another length, or with
+        // another sum, is another file, and so is every file that
+        // has a byte where the part was left with none
+        done.manifest.part_left(&part, file.len(), &sum)?;
     }
     marked?;
     let whole = tried.ended?;

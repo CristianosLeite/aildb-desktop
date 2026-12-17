@@ -43,6 +43,22 @@ pub enum Entry {
     Moved { from: PathBuf, to: PathBuf },
 }
 
+/// What the manifest says of the part of a file that is being
+/// fetched: a number of bytes and their SHA-256.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Left {
+    pub bytes: u64,
+    pub sha256: String,
+    /// Whether they are the whole part, as an installation that
+    /// returned left it: the part is that file only with this length
+    /// and this sum, so that what was said of a part with no byte is
+    /// said of no other file. Otherwise they are what the part began
+    /// with when its first bytes were written, and the installer was
+    /// ended before it said more: the part has these and what came
+    /// after them.
+    pub whole: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Manifest {
     /// The version of the installer that wrote it.
@@ -63,16 +79,17 @@ pub struct Manifest {
     /// manifest of before 2026-12-16 has not and an installer of
     /// before does not read.
     pub sums: BTreeMap<PathBuf, String>,
-    /// What the part of a file that is being fetched begins with,
-    /// for each part that is kept: a number of bytes and their
-    /// SHA-256. A fetch says them before it writes the first bytes,
-    /// and an installation that returns with the part there says
-    /// them of the whole part. The part is gone on with, and taken
-    /// away, only while it begins with them: another file under its
-    /// name is someone's, and stays. The file of the manifest has
-    /// them as the member `parts`, which a manifest of before
-    /// 2026-12-16 has not and an installer of before does not read.
-    pub parts: BTreeMap<PathBuf, (u64, String)>,
+    /// What is known of the part of a file that is being fetched,
+    /// for each part that is kept: see `Left`. A fetch says what the
+    /// part begins with before it writes the first bytes, and an
+    /// installation that returns with the part there says the whole
+    /// of it. The part is gone on with, and taken away, only while
+    /// it is in the directory of the parts and is as the manifest
+    /// says: another file under its name is someone's, and stays.
+    /// The file of the manifest has them as the member `parts`,
+    /// which a manifest of before 2026-12-16 has not and an
+    /// installer of before does not read.
+    pub parts: BTreeMap<PathBuf, Left>,
     /// The sums of the files of the models that this installer
     /// offers, for a file that is kept and has no sum in a manifest
     /// of before: it is taken away where it is one of them, and
@@ -752,9 +769,16 @@ impl Manifest {
                 .as_object()
                 .into_iter()
                 .flatten()
-                .filter_map(|(path, begins)| {
-                    let sum = begins["sha256"].as_str()?.to_string();
-                    Some((PathBuf::from(path), (begins["bytes"].as_u64()?, sum)))
+                .filter_map(|(path, left)| {
+                    // what says not whether it is the whole part is
+                    // of a manifest of before the parts had a
+                    // directory of their own, and says nothing
+                    let left = Left {
+                        bytes: left["bytes"].as_u64()?,
+                        sha256: left["sha256"].as_str()?.to_string(),
+                        whole: left["whole"].as_bool()?,
+                    };
+                    Some((PathBuf::from(path), left))
                 })
                 .collect(),
             offered: crate::model::sums(),
@@ -785,10 +809,10 @@ impl Manifest {
         }
         if !self.parts.is_empty() {
             let mut parts = serde_json::Map::new();
-            for (path, (bytes, sum)) in &self.parts {
+            for (path, left) in &self.parts {
                 parts.insert(
                     text(path)?.to_string(),
-                    json!({"bytes": bytes, "sha256": sum}),
+                    json!({"bytes": left.bytes, "sha256": left.sha256, "whole": left.whole}),
                 );
             }
             v["parts"] = Json::Object(parts);
@@ -915,10 +939,25 @@ impl Manifest {
     /// The part of a file that is being fetched, which is kept, and
     /// what it begins with: so many bytes, with this SHA-256.
     pub fn part_as(&mut self, path: &Path, bytes: u64, sha256: &str) -> Result<()> {
+        self.part_known(path, bytes, sha256, false)
+    }
+
+    /// The part of a file whose fetch ended before the file was
+    /// whole, which is kept, and the whole of it: its bytes, with
+    /// this SHA-256.
+    pub fn part_left(&mut self, path: &Path, bytes: u64, sha256: &str) -> Result<()> {
+        self.part_known(path, bytes, sha256, true)
+    }
+
+    fn part_known(&mut self, path: &Path, bytes: u64, sha256: &str, whole: bool) -> Result<()> {
         text(path)?;
         inside(self.root.as_deref(), path).map_err(Error::invalid)?;
         let entry = Entry::Kept(path.to_path_buf());
-        let begins = (bytes, sha256.to_string());
+        let begins = Left {
+            bytes,
+            sha256: sha256.to_string(),
+            whole,
+        };
         let listed = self.entries.contains(&entry);
         if !listed || self.parts.get(path) != Some(&begins) {
             self.parts.insert(path.to_path_buf(), begins);
@@ -931,11 +970,14 @@ impl Manifest {
     }
 
     /// Whether the file under the name of a part that is kept is the
-    /// part that an installation left: a file that begins with what
-    /// the manifest says the part begins with, or one that has no
-    /// byte, which nothing is lost with. A part that a manifest of
-    /// before lists, which says nothing of it, is not, nor is one
-    /// that cannot be read.
+    /// part that an installation left: a file in the directory of
+    /// the parts that is the whole of what the manifest says was
+    /// left, by its length and its sum, or, where the installer was
+    /// ended while it fetched, one that begins with what the
+    /// manifest says the part began with; or a file that has no
+    /// byte, which nothing is lost with. A part beside its file, as
+    /// an installer of before left it, is not, whatever a manifest
+    /// says of it, nor is one that cannot be read.
     pub fn own_part(&self, path: &Path) -> bool {
         self.known().own_part(path)
     }
@@ -987,7 +1029,7 @@ impl Manifest {
 #[derive(Clone, Copy)]
 struct Known<'a> {
     sums: &'a BTreeMap<PathBuf, String>,
-    parts: &'a BTreeMap<PathBuf, (u64, String)>,
+    parts: &'a BTreeMap<PathBuf, Left>,
     offered: &'a [String],
 }
 
@@ -1024,10 +1066,23 @@ impl Known<'_> {
         if file.len() == 0 {
             return true;
         }
+        // only where no other program writes: a name beside the
+        // file of a model is one that another fetch of that file
+        // takes too, and what is there is not known by its start
+        if !crate::model::fetching(path) {
+            return false;
+        }
+        let begins = |left: &Left| {
+            matches!(
+                crate::fetch::sha256_of_start(path, left.bytes),
+                Ok(Some(now)) if now == left.sha256
+            )
+        };
         match self.parts.get(path) {
-            Some((bytes, sum)) => {
-                matches!(crate::fetch::sha256_of_start(path, *bytes), Ok(Some(now)) if now == *sum)
-            }
+            Some(left) if left.whole => file.len() == left.bytes && begins(left),
+            // what a part began with says nothing of a file where
+            // it is no byte
+            Some(left) => left.bytes > 0 && begins(left),
             None => false,
         }
     }
@@ -1068,7 +1123,7 @@ fn undo(root: Option<&Path>, entry: &Entry, known: Known) -> std::result::Result
         Entry::Kept(path) if !known.unread(path) && !known.same(path) => {
             Err(match known.part(path) {
                 true => format!(
-                    "{} is not the part of a file that an installation left any more, or the manifest does not say what it began with: it was left where it is",
+                    "{} is not the part of a file that an installation left any more, or is not where this installer keeps the parts of a fetch: it was left where it is",
                     path.display()
                 ),
                 false => format!(

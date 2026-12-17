@@ -450,6 +450,35 @@ follows was chosen on 2026-12-13 and waits for review.
   whose standard library has no stable name for the index of a
   file; and to read the sum from the handle, which says nothing of
   what the name is given to.
+- **The part of a file of a model is in `models/fetching`**
+  (2026-12-16). The part was `<name>.part` beside its file in the
+  directory of the models, and the manifest said what it began with.
+  Four changes in a row each closed one way in which the file under
+  that name is another by the time it is used, and each left one: a
+  record of no bytes is the start of every file, and the start of a
+  part that an installer left when it was ended is the start of
+  every other fetch of that file, which a browser or `curl` writes
+  under the same name. The name was the fault: it is one that other
+  programs take. The part is now
+  `models/fetching/<12 of the sum>-<name>.part`, in a directory that
+  the installation makes, and the manifest says of each part
+  whether what it has is the whole part (`whole`): then the part is
+  that file only with that length and sum. What a part began with
+  is the record of a fetch that was ended, and is believed only of
+  a file in that directory. A part beside its file is never gone on
+  with nor removed, with a note or a line that names it, and does
+  not stop the fetch, which writes elsewhere. The directory is in
+  the one of the models, and not in the one of the files, because
+  the two are on different file systems on macOS and the file takes
+  its name as a second name of the part, without a copy. The name
+  has the sum so that the part of another revision is not gone on
+  with. Rejected: to keep the part beside the file and say more of
+  it in the manifest (a sum of every block, a sum when the process
+  ends, which it cannot say when it is killed): what is written
+  after the last record is never known, so a removal either loses
+  bytes of someone or leaves the bytes of the installation. Rejected
+  too: to leave every part of an installer that was ended, which
+  fetches 1.9 GB again and leaves a file that nothing takes away.
 - **The model is that of the variant that stays** (2026-12-15). A
   variant for a card that does not compute on one here was replaced
   by the one of the processor, or stayed on the processor, and the

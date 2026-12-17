@@ -36,6 +36,39 @@ pub const CARD_QUERY_PREFIX: &str =
 pub const PICTURE_FILE: &str = "Qwen3-VL-Embedding-2B-Q4_K_M.gguf";
 pub const PICTURE_PROJECTOR: &str = "mmproj-Qwen3-VL-Embedding-2B-F16.gguf";
 
+/// The directory, in the one of the models, of the files that are
+/// being fetched: a file is written there until it is whole and has
+/// the sum that is expected, and only then takes its name among the
+/// models. No other program writes there, so that a part that the
+/// manifest lists is the installation's to go on with and to take
+/// away; a name beside the file of a model, as an installer of
+/// before 2026-12-16 gave a part, is one that another fetch of that
+/// file takes too. It is in the directory of the models so that the
+/// file takes its name without being copied.
+pub const FETCHING: &str = "fetching";
+
+/// The first characters of a sum, which tell the files of two
+/// revisions apart in a name.
+fn short(sha256: &str) -> &str {
+    sha256.get(..12).unwrap_or(sha256)
+}
+
+/// The part of the file `name` of a model while it is fetched, for
+/// the file with this SHA-256: the part of another revision of the
+/// file has another name, and is not gone on with for this one.
+pub fn part(models: &Path, name: &str, sha256: &str) -> PathBuf {
+    models
+        .join(FETCHING)
+        .join(format!("{}-{name}.part", short(sha256)))
+}
+
+/// Whether a path is in a directory of the parts, by its name.
+pub fn fetching(path: &Path) -> bool {
+    path.parent()
+        .and_then(Path::file_name)
+        .is_some_and(|dir| dir == FETCHING)
+}
+
 /// The variant that computes on the processor alone.
 const PROCESSOR: &str = "cpu";
 

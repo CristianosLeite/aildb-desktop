@@ -284,8 +284,14 @@ without the file and a model that is there already.
 card whose `aildb` lists none: the text of the step and the settings
 after the installation name the same model.
 
-A file is written as `<name>.part` and takes its name once it is whole
-and its SHA-256 is that one. A fetch that was interrupted goes on
+A file is written as a part and takes its name once it is whole
+and its SHA-256 is that one. The part of a file of a model is in a
+directory of its own in the one of the models,
+`models/fetching/<the first 12 characters of the SHA-256>-<name>.part`,
+where no other program writes ([the manifest](#the-manifest) has
+why); the archive of a variant that the window fetches is written as
+`<name>.part` beside its file, in a directory of the installer. A
+fetch that was interrupted goes on
 from the bytes that are there, by a request for the rest; a server
 that answers with the whole file has it written anew. A file that
 is there with that SHA-256 is not fetched.
@@ -449,7 +455,7 @@ as `Download: <name>, <size>.`, while the bytes of a fetch are
 shown.
 
 The two files are fetched one after the other, each as the one file
-of a model of texts is: as `<name>.part` until it is whole and its
+of a model of texts is: as a part in `models/fetching` until it is whole and its
 SHA-256 is the one above, after what a fetch before left, and not
 at all where the file is there with that sum. Before either is
 fetched both names are looked at, so that a file of someone else
@@ -506,7 +512,7 @@ The name of the part is taken out of the manifest then, and what
 has it stays. The
 model is listed in the manifest once it is whole, and not before: a
 fetch that fails lists nothing that the removal would take away
-later. Its part, `<name>.part`, is listed before it is written and
+later. Its part is listed before it is written and
 stays listed only while a fetch left it: one that was stopped or
 whose connection ended has what came, which the next installation
 goes on from and the removal takes away while it is that part
@@ -658,36 +664,60 @@ a new one, which takes the name only while no file has it. That is
 a read of every file of the model, 1.9 GB for the model of
 pictures, in a removal and in an installation over another.
 
-The part of a file that is being fetched, `<name>.part`, is listed
-in the manifest while it is there, and the manifest says in a
-member `parts` what it begins with: a number of bytes and their
-SHA-256. A fetch that begins a part says the first bytes that came,
-before it writes them, so that a process that is ended while the
-file is fetched leaves a part that is known. An installation that
-returns with the part there, stopped or interrupted, reads the part
-and says its whole length and sum. The next installation goes on
-with the part, and a removal takes it away, only while the file
-under its name begins with those bytes, or has none: a fetch only
-adds to a part, so the part of a process that was ended has more
-bytes after them. A file that begins otherwise, or is shorter, was
-put there by someone since: it stays as it is and is listed no
-more, the installation installs no model and says so in a note,
-before it asks a server, and the removal says so in a line. A part
-that a manifest of before 2026-12-16 lists has nothing said of it,
-and is left in the same way, by an installation and by a removal:
-it is removed by hand, or moved away, before a model is fetched
-under that name. An installer of 0.1.0 does not read the member
-and takes every part that is listed away. To know a part again is a
-read of it, at most the size of the file less one byte, when an
-installation finds it, and again where it leaves it.
+The part of a file of a model that is being fetched is written in
+`models/fetching`, a directory that the installation makes for a
+fetch and takes away once nothing is in it, under a name that has the first
+12 characters of the SHA-256 of the file that is fetched: the part
+of another revision is another file. It is listed in the manifest
+while it is there, and the manifest says in a member `parts` what
+is known of it: a number of bytes, their SHA-256, and whether they
+are the whole part (`whole`). An installation that returns with the
+part there, stopped or interrupted, reads the part and says its
+whole length and sum. The next installation goes on with it, and a
+removal takes it away, only while the file under its name has that
+length and that sum: a part that was left with no byte is known
+again only in a file that has none. A fetch that begins a part
+says the first bytes that came, before it writes them, with `whole`
+false: an installer that is ended while it fetches leaves a part
+that has those bytes and what came after them, which the next
+installation goes on with and a removal takes away while it begins
+so. What a part begins with is asked only of a file in
+`models/fetching`. Until 2026-12-16 the part was `<name>.part`
+beside the file of the model, a name that another fetch of that
+file takes too, and a file that began as the part did and went on
+otherwise was added to, or taken away: no part beside its file is
+gone on with or removed any more, whatever a manifest says of it. An
+installation that finds one listed leaves it where it is, lists it
+no more, says in a note where it is and that it may be moved away
+or removed, and fetches the model, whose part has another name; a
+removal leaves it with a line. One that has no byte goes, since
+nothing is lost with it. A file in `models/fetching` that the
+manifest does not list, or that is not as the manifest says, is
+left as well and listed no more: under the name of the part that is
+to be written it is an error that names it, before a server is
+asked, and the model is fetched once it is moved away. And the file
+takes its name among the models only with the SHA-256 that is
+expected, whatever the part began with; a part that has another sum
+once it is whole is removed. What a manifest of 2026-12-16 said of
+a part, a number of bytes and a sum without `whole`, is not read.
+An installer of 0.1.0 does not read the member and takes every
+part that is listed away. To know a part again is a read of it, at
+most the size of the file less one byte, when an installation finds
+it, and again where it leaves it.
 `installer/tests/model.rs` stops the fetch of a projector, and then
 installs again, which asks the server for the bytes from the
 length of the part on; removes; puts another file under the name
-of the part and removes, and installs; and does the last with a
-manifest whose member `parts` the test took out.
-`installer/tests/manifest.rs` has a part as it was left, with more
-bytes, with other bytes, with fewer and with none, and
-`installer/tests/fetch.rs` what a fetch says of a part it begins.
+of the part and removes, and installs. It stops a fetch before the
+first byte and does the same with a file that has bytes under the
+name of the part, and with the part as it was. It puts back the
+manifest and the part as they were while a fetch ran, which is what
+an installer that was ended leaves, and installs again; and it
+lists a part beside the projector with what it begins with, puts a
+file there that begins so and goes on otherwise, and removes, and
+installs. `installer/tests/manifest.rs` has a part as it was left,
+with more bytes, with other bytes, with fewer and with none, of
+both kinds, and beside a file, and `installer/tests/fetch.rs` what
+a fetch says of a part it begins.
 
 A revision that cannot be fetched over the one that is installed
 leaves that one as it was. The file of the other revision stays
