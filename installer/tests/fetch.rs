@@ -550,17 +550,22 @@ fn what_a_part_begins_with() {
 fn the_room_that_a_fetch_needs() {
     let top = tempfile::tempdir().unwrap();
     let dir = top.path().join("models");
-    match fetch::room_for(1_000, Some(999), &dir) {
+    // the bytes and the margin that is left free, 32 MiB
+    assert_eq!(fetch::MARGIN, 33_554_432);
+    match fetch::room_for(1_000, Some(33_555_431), &dir) {
         Err(Error::Invalid(text)) => assert_eq!(
             text,
             format!(
-                "1000 bytes are still to be fetched to {}, and 999 bytes are free on its disk: nothing was fetched. Make room, and it is fetched",
+                "1000 bytes are still to be fetched to {}, and 33555431 bytes are free on its disk, of which 33554432 are left free: nothing was fetched. Make room, and it is fetched",
                 dir.display()
             )
         ),
         other => panic!("{other:?}"),
     }
-    assert!(fetch::room_for(1_000, Some(1_000), &dir).is_ok());
+    assert!(fetch::room_for(1_000, Some(999), &dir).is_err());
+    assert!(fetch::room_for(1_000, Some(33_555_432), &dir).is_ok());
+    assert!(fetch::room_for(u64::MAX, Some(u64::MAX - 1), &dir).is_err());
+    // nothing to fetch needs no room
     assert!(fetch::room_for(0, Some(0), &dir).is_ok());
     assert!(fetch::room_for(u64::MAX, None, &dir).is_ok());
 

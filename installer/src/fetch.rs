@@ -44,21 +44,33 @@ fn failed(url: &str, why: impl std::fmt::Display) -> Error {
     )
 }
 
+/// The bytes of a disk that the installer leaves free beyond what
+/// it writes: 32 MiB. What it writes beside a file that it counted
+/// (a manifest, a record, the settings, the directories) and what a
+/// file system keeps of its own for a file are far below it, and
+/// another program that writes meanwhile finds the disk not full to
+/// its last byte. The number is chosen and was not measured.
+pub const MARGIN: u64 = 32 << 20;
+
 /// Whether what is still to be fetched has room on the disk it is
-/// written to: `needed` bytes, where `free` can be written in
-/// `dir`. Too little is an error that says both, before a server is
-/// asked. Where the system does not say what is free, nothing is
-/// known and the fetch is tried. What calls a fetch asks the system
+/// written to: `needed` bytes and the margin, where `free` can be
+/// written in `dir`. Too little is an error that says the three,
+/// before a server is asked. Nothing to fetch needs no room. Where
+/// the system does not say what is free, nothing is known and the
+/// fetch is tried. What calls a fetch asks the system
 /// (`system::room`) and gives the answer here; a test gives a
 /// number of its own, since it cannot fill a disk.
 pub fn room_for(needed: u64, free: Option<u64>, dir: &Path) -> Result<()> {
     match free {
-        Some(free) if free < needed => Err(Error::invalid(format!(
-            "{} bytes are still to be fetched to {}, and {} bytes are free on its disk: nothing was fetched. Make room, and it is fetched",
-            needed,
-            dir.display(),
-            free
-        ))),
+        Some(free) if needed > 0 && free < needed.saturating_add(MARGIN) => {
+            Err(Error::invalid(format!(
+                "{} bytes are still to be fetched to {}, and {} bytes are free on its disk, of which {} are left free: nothing was fetched. Make room, and it is fetched",
+                needed,
+                dir.display(),
+                free,
+                MARGIN
+            )))
+        }
         _ => Ok(()),
     }
 }

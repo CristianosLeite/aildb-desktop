@@ -79,13 +79,24 @@ impl Payload {
     /// that is no such archive, or has in it anything but files and
     /// directories under its top, is not valid.
     pub fn names(&self) -> Result<Vec<PathBuf>> {
+        Ok(self.files()?.into_iter().map(|(name, _)| name).collect())
+    }
+
+    /// The files of the payload, each by its path in it and with
+    /// the bytes that it has once it is written, as the archive says
+    /// them before each file: what the disk is asked to have room
+    /// for before one is written.
+    pub fn files(&self) -> Result<Vec<(PathBuf, u64)>> {
         let mut names = Vec::new();
         let mut archive = self.open()?;
         for entry in archive.entries().map_err(not_valid)? {
             let entry = entry.map_err(not_valid)?;
             let path = inside(&entry.path().map_err(not_valid)?)?;
             match entry.header().entry_type() {
-                EntryType::Regular => names.push(path),
+                EntryType::Regular => {
+                    let bytes = entry.header().size().map_err(not_valid)?;
+                    names.push((path, bytes));
+                }
                 EntryType::Directory => {}
                 other => {
                     return Err(Error::invalid(format!(
@@ -127,6 +138,28 @@ impl Payload {
             }
         }
         Ok(())
+    }
+}
+
+/// Whether the files of an installation have room on the disk of
+/// the directory they are written to: `bytes` of them and the margin
+/// of a fetch, where `free` can be written in `dir`. Too little is
+/// an error that says the three, before a file is written: an
+/// installation that fills the disk halfway is taken away again,
+/// and one over another needs the room of both until it is whole.
+/// Where the system does not say what is free, the files are
+/// written. A test gives a number of its own, as it does of a fetch.
+pub fn room_for(bytes: u64, free: Option<u64>, dir: &Path) -> Result<()> {
+    let margin = crate::fetch::MARGIN;
+    match free {
+        Some(free) if free < bytes.saturating_add(margin) => Err(Error::invalid(format!(
+            "the files that are installed are {} bytes, and {} bytes are free on the disk of {}, of which {} are left free: nothing was written. Make room, and it is installed",
+            bytes,
+            free,
+            dir.display(),
+            margin
+        ))),
+        _ => Ok(()),
     }
 }
 

@@ -427,6 +427,16 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   the bytes of the record that it wrote, and takes each away only
   while the name is still of that file; another stays, with a note
   (`docs/install.md`).
+- [x] The room on the disk asked before the files are written, with
+  a margin (2026-12-16): the files of a variant, hundreds of
+  megabytes for CUDA, were unpacked whatever room the disk of the
+  installation had, and the fetch of a model was let go on a disk
+  with exactly its bytes free. Before a file is written the disk
+  is asked for the bytes of the files of the payload, which the
+  archive says, the uninstaller and a margin of 32 MiB; too little
+  is an error with the numbers and nothing is written. The same
+  margin is asked for before a model or the archive of CUDA is
+  fetched (`docs/install.md`).
 - [x] The room on the disk asked before a model is fetched
   (2026-12-16): a model was fetched whatever room the disk had, and
   a disk that filled ended the fetch of 1.9 GB with the error of

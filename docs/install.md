@@ -868,10 +868,16 @@ Before a model is fetched the installer asks the system how many
 bytes the user can still write on the disk of the directory of the
 models (`statvfs` on Linux and macOS, `GetDiskFreeSpaceExW` on
 Windows), and compares that with what is still to come: the bytes
-of the files that are missing, less what the part of each has.
+of the files that are missing, less what the part of each has, and
+a margin of 32 MiB (33,554,432 bytes) that is left free: what is
+written beside the files, and what a file system keeps of its own
+for them, is far below it, and another program that writes
+meanwhile does not find the disk full to its last byte. The number
+is chosen, and was not measured.
 With less room than that no server is asked and nothing is written:
 the model is not installed, and the note says how many bytes are
-still to be fetched, to which directory, and how many are free. A
+still to be fetched, to which directory, how many are free and the
+margin. A
 file takes its name as a second name of its part, so that nothing
 is needed twice. Another revision of a model is fetched beside the
 one that is installed, so it needs the room of its own files while
@@ -881,10 +887,23 @@ is tried. A disk that fills while a file is fetched ends the fetch
 with an error that says so; what came stays in the part, listed,
 and the next installation goes on from it. The archive of the
 variant of CUDA is asked for in the same way before it is fetched,
-on the disk of the directory of the installer; the room that its
-files need once they are unpacked is not asked for.
+on the disk of the directory of the installer.
+
+Before a file of an installation is written, of any variant, the
+disk of the directory of the files is asked for the bytes of the
+files of the payload, as the archive says them before each file,
+the uninstaller and the same margin. The archive of CUDA is in the
+directory of the installer, which may be on another disk, so its
+own bytes are not counted here. An installation over another keeps
+the files that were there until it is whole, so it is asked for
+all of its files. With less room nothing is written and the
+installation fails with the bytes of the files, the bytes that are
+free and the margin; a write that fails after that is an error as
+before, and what was written is taken away.
 `installer/tests/fetch.rs` has the comparison with numbers of its
-own and what this system says of a directory, and
+own and what this system says of a directory,
+`installer/tests/payload.rs` the comparison for the files of a
+payload and the bytes that an archive says of each, and
 `installer/tests/model.rs` a model with a file of more bytes than
 a disk has, whose servers are not asked, with and without a part
 of it there. No test fills a disk.

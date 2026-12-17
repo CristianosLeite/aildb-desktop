@@ -604,10 +604,20 @@ follows was chosen on 2026-12-13 and waits for review.
   number so that a test gives its own. `the_files` sums what is
   missing after its first look at every file, where `ours` says
   which are to be fetched, less the length of each part, and
-  `cache::fetched` does it for the archive of CUDA. Nothing is
-  kept back beyond the bytes of the files: the manifest and the
-  settings are small, and a margin would be a number that nothing
-  measured. An answer that the system does not give is no reason
+  `cache::fetched` does it for the archive of CUDA. Since the same
+  day `fetch::MARGIN`, 32 MiB, is asked for beyond the bytes of the
+  files, where at first nothing was: it covers the manifest, the
+  records, the settings and what a file system keeps for a file,
+  and leaves room for a program that writes meanwhile; the number
+  is chosen and not measured, and is said in the error. `write` of
+  `install.rs` asks the disk of the directory of the files, before
+  the manifest or a file is written, for the bytes of the files of
+  the payload (`Payload::files`, the size of each header of the
+  archive, read in the pass that reads the names), the uninstaller
+  and the margin, through `payload::room_for`; the archive of CUDA
+  is on the disk of the cache and is not counted. An installation
+  over another is asked for all of its files, since the others stay
+  until it is whole. An answer that the system does not give is no reason
   to refuse. `ErrorKind::StorageFull` on a write of the part is
   said as a full disk. The call of Windows was written and not
   run. Rejected: a crate that hides both calls, which adds a

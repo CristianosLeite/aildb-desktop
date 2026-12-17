@@ -858,7 +858,8 @@ fn write(
     said: &mut dyn FnMut(Said),
 ) -> Result<Done> {
     said(Said::Part("Reading the payload"));
-    let names = asked.payload.names()?;
+    let files = asked.payload.files()?;
+    let names: Vec<PathBuf> = files.iter().map(|(name, _)| name.clone()).collect();
     for name in EXECUTABLES {
         let name = system::executable(name);
         if !names.iter().any(|n| n == Path::new(&name)) {
@@ -911,6 +912,20 @@ fn write(
             )));
         }
     }
+    // nor where the disk of the directory has no room for the files:
+    // those of the payload, as the archive says their bytes, which
+    // is on another disk where it was fetched, and the uninstaller.
+    // An installation that is there stays until this one is whole,
+    // so the room is asked for all of them
+    let uninstaller = asked
+        .uninstaller
+        .as_ref()
+        .and_then(|installer| fs::metadata(installer).ok())
+        .map_or(0, |installer| installer.len());
+    let unpacked = files
+        .iter()
+        .fold(uninstaller, |all, (_, bytes)| all.saturating_add(*bytes));
+    crate::payload::room_for(unpacked, system::room(&places.files), &places.files)?;
     let mut write = || -> Result<()> {
         for dir in made.iter().filter(|dir| dir.is_dir()) {
             manifest.add(Entry::Directory(dir.clone()))?;

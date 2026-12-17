@@ -2459,7 +2459,7 @@ fn a_model_that_the_disk_has_no_room_for_is_not_fetched() {
                 "the model was not installed, and one is chosen in the window: {needed} bytes are still to be fetched to {}, and ",
                 models(home).display()
             )) && said.ends_with(
-                " bytes are free on its disk: nothing was fetched. Make room, and it is fetched"
+                " bytes are free on its disk, of which 33554432 are left free: nothing was fetched. Make room, and it is fetched"
             ),
             "{said}"
         );
