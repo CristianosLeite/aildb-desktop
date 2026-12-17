@@ -458,6 +458,13 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   takes away the files of the model that is installed, each while
   it is the file that was installed, and that an index of one is
   then given its model again (`docs/install.md`).
+- [x] What an installer and a window of 0.1.0 do with an
+  installation of this version is written (2026-12-16): a second
+  copy of the model under its name alone, a manifest without sums,
+  settings of a model of pictures saved without `projector` and
+  `name`, and a changed model removed without a line, as they were
+  seen on Linux, and what is to be done before going back
+  (`docs/install.md`).
 - [x] The room on the disk asked before a model is fetched
   (2026-12-16): a model was fetched whatever room the disk had, and
   a disk that filled ended the fetch of 1.9 GB with the error of

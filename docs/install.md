@@ -1072,6 +1072,33 @@ The settings of the window are the user's: they are in no manifest
 and stay when the installation is taken away. A model they name
 that is gone is not given to a new index.
 
+### Going back to 0.1.0
+
+The installer and the window of 0.1.0 read an installation of this
+version, and know nothing of what it keeps since 2026-12-16. On
+2026-12-16 the code of the installer and of the settings at the
+tag `v0.1.0` was run on Linux on installations that the revision
+`d05cc55` of this one made, and this is what it did:
+
+- An installation by the installer of 0.1.0 over this one fetched
+  the model of texts a second time, to its name alone in the
+  directory of the models (`models/<file>`); the file in the
+  directory of its revision stayed, and the manifest that was
+  written had no member `sums`.
+- The window of 0.1.0, when it read and saved settings that name
+  the model of pictures, wrote them without `projector` and `name`:
+  the model is then one of texts to it, and the projector is named
+  again in the window of this version.
+- The uninstaller of 0.1.0 took away a model that was changed after
+  its installation, which this one leaves, and said nothing.
+
+So before an installer of 0.1.0 is started over an installation of
+this version, or its removal is, a file of a model that was
+changed, or that is to stay, is copied to a place outside the
+directory of the installation; and after it the projector is named
+again where the window of this version is used again. Nothing of
+this was seen on Windows or on macOS.
+
 ## Without a window
 
 ```
