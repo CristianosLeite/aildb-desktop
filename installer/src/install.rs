@@ -249,6 +249,10 @@ fn the_model(
                 .into_iter()
                 .map(|(name, remote)| (done.places.models.join(name), remote))
                 .collect();
+            let before: Vec<Option<String>> = files
+                .iter()
+                .map(|(to, _)| done.manifest.sums.get(to).cloned())
+                .collect();
             let fetched = the_files(asked, done, said, &files);
             // whatever came of it, the manifest lists no file that
             // is not the one of the model by now: when nothing
@@ -256,6 +260,24 @@ fn the_model(
             // files that are there and are the ones of the model,
             // whoever put them there
             let lost = claims(done, &files, fetched.is_ok())?;
+            if fetched.is_err() || lost.is_some() {
+                // a file that this installation wrote anew beside one
+                // that it did not: the settings that name the two
+                // would name a model of two revisions
+                let anew = files.iter().zip(&before).any(|((to, _), was)| {
+                    let now = done.manifest.sums.get(to);
+                    now.is_some() && now != was.as_ref()
+                });
+                if anew
+                    && let Some(at) = &asked.settings
+                    && forget(at, &files)?
+                {
+                    done.notes.push(format!(
+                        "{} names no model any more, since not every file of the one it named is of one revision now",
+                        at.display()
+                    ));
+                }
+            }
             fetched?;
             if let Some(to) = lost {
                 return Err(Error::invalid(format!(
@@ -380,14 +402,19 @@ fn held(done: &mut Done, to: &Path, remote: &fetch::Remote) -> Result<Option<Tak
 }
 
 /// The manifest lists a file of a model only while the file under
-/// that name is the one of the model: one that is gone, or that is
+/// that name is one that an installation wrote: the one of the model,
+/// or the one that the manifest has the sum of, which is the file of
+/// another revision where the one of this could not be fetched over
+/// it, and stays listed so that the next installation fetches over
+/// it and a removal takes it away. One that is gone, or that is
 /// another file by now, was taken away or put there by someone else
 /// since it was fetched, and is no file of this installation any
 /// more, so that no removal takes it away. A file that cannot be
 /// read is as one that is another, and a note says where it is,
-/// since it may be a gigabyte that nothing takes away. With `all` the files that are not
-/// listed are read as well. It returns the first file that is not
-/// the one of the model.
+/// since it may be a gigabyte that nothing takes away. With `all` the
+/// files that are not listed are read as well. It returns the first
+/// file that is not the one of the model, listed still or not: the
+/// model is installed only where there is none.
 fn claims(
     done: &mut Done,
     files: &[(PathBuf, &fetch::Remote)],
@@ -406,7 +433,8 @@ fn claims(
         if matches!(&sum, Some(Ok(sum)) if *sum == remote.sha256) {
             continue;
         }
-        if listed {
+        let as_listed = matches!(&sum, Some(Ok(sum)) if done.manifest.sums.get(to) == Some(sum));
+        if listed && !as_listed {
             done.manifest.release(to)?;
             // a file that cannot be read may be the one that was
             // fetched, and nothing takes it away any more: a person
@@ -421,6 +449,37 @@ fn claims(
         lost.get_or_insert_with(|| to.clone());
     }
     Ok(lost)
+}
+
+/// The settings of the window name no model whose files are of two
+/// revisions: where an installation wrote a file of the model anew
+/// and the model is not whole, the member `model` that names one of
+/// these files is taken out, and a model is chosen in the window.
+/// Settings that name other files, or the files as they were before
+/// this installation, stay. It returns whether the member was taken
+/// out.
+fn forget(at: &Path, files: &[(PathBuf, &fetch::Remote)]) -> Result<bool> {
+    let Some(mut all) = fs::read(at)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
+        .filter(Json::is_object)
+    else {
+        return Ok(false);
+    };
+    let names = |member: &str| {
+        all["model"][member]
+            .as_str()
+            .is_some_and(|named| files.iter().any(|(to, _)| to.to_str() == Some(named)))
+    };
+    if !names("file") && !names("projector") {
+        return Ok(false);
+    }
+    if let Some(members) = all.as_object_mut() {
+        members.remove("model");
+    }
+    crate::manifest::replace(at, format!("{all:#}\n").as_bytes())
+        .map_err(|e| Error::io(format!("cannot write {}", at.display()), e))?;
+    Ok(true)
 }
 
 /// Whether the file `to` of a model is this installation's to fetch.

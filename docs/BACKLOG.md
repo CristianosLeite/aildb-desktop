@@ -305,6 +305,17 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   has no sum, has its model taken away where it is one that the
   installer offers, and an installer of 0.1.0 reads the new
   manifest as it read its own (`docs/install.md`).
+- [x] A revision that cannot be fetched leaves the one that was
+  installed (2026-12-16): an installation that fetched another
+  revision of a model over the one that was installed, and whose
+  fetch failed, compared the file that stayed with the sum of the
+  revision it asked for, took it out of the manifest with its sum,
+  and the next installation found a file of someone else under the
+  name and asked no server. A listed file that has the sum the
+  manifest kept of it stays listed, and the model is named in the
+  settings only where every file has the sum that was asked for. A
+  model of two files whose first file is of the next revision and
+  whose second is not is named in the settings no more, with a note.
 - [x] The model that is said to be fetched, said once it is known
   (2026-12-16): without a window the installer printed which model
   is fetched and about how much before it installed, and a variant

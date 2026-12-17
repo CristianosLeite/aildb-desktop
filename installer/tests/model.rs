@@ -1525,6 +1525,152 @@ fn a_model_that_was_changed_since_it_was_installed_stays() {
     assert_eq!(server.1.lock().unwrap().len(), 1);
 }
 
+/// A revision of a model that cannot be fetched over the one that
+/// is installed leaves that one as it was: its files stay listed
+/// with their sums, so the next installation fetches over them, and
+/// the settings name them while they are of one revision.
+#[test]
+fn a_revision_that_cannot_be_fetched_leaves_the_one_that_was_installed() {
+    const NEXT_MODEL: &[u8] = b"the next revision of the model of pictures";
+    const NEXT_PROJECTOR: &[u8] = b"and the next revision of its projector";
+    let at = |home: &Path| home.join(".local/share/aildb").join(Manifest::NAME);
+    let models = |home: &Path| home.join(".local/share/aildb/models");
+    let remote_of = |served: &common::Served, body: &[u8]| Remote {
+        url: served.0.clone(),
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    };
+    let listed = |home: &Path, name: &str, body: &[u8]| {
+        let file = models(home).join(name);
+        let saved = Manifest::load(&at(home)).unwrap();
+        assert!(saved.entries.contains(&Entry::Kept(file.clone())), "{name}");
+        assert_eq!(saved.sums.get(&file), Some(&sha256(body)), "{name}");
+        assert_eq!(fs::read(&file).unwrap(), body, "{name}");
+        assert!(!fetch::part(&file).exists());
+    };
+    let named = |home: &Path| {
+        let model = settings(&home.join(".config/aildb/gui.json"))["model"].clone();
+        assert_eq!(
+            model["file"],
+            models(home).join(model::PICTURE_FILE).to_str().unwrap()
+        );
+        assert_eq!(
+            model["projector"],
+            models(home)
+                .join(model::PICTURE_PROJECTOR)
+                .to_str()
+                .unwrap()
+        );
+    };
+    // which of the two files have another revision, and which of
+    // their servers has it not at first
+    for (model, projector, fails) in [
+        (false, true, 1),
+        (true, true, 0),
+        (true, true, 1),
+        (true, false, 0),
+    ] {
+        let case = format!("{model} {projector} {fails}");
+        let top = tempfile::tempdir().unwrap();
+        let (first, _) = pictures(PROJECTOR);
+        let (env, mut a, home) = asked(top.path(), Model::Fetch(first.clone()));
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert!(done.notes.is_empty(), "{:?}", done.notes);
+        named(&home);
+
+        let bodies = [
+            if model { NEXT_MODEL } else { PICTURES },
+            if projector { NEXT_PROJECTOR } else { PROJECTOR },
+        ];
+        let servers = [
+            serve(bodies[0].to_vec(), Answer::File),
+            serve(bodies[1].to_vec(), Answer::File),
+        ];
+        *servers[fails].2.lock().unwrap() = Answer::Missing;
+        a.model = Some(Model::Fetch(model::Offered {
+            remote: remote_of(&servers[0], bodies[0]),
+            projector: Some((
+                model::PICTURE_PROJECTOR.to_string(),
+                remote_of(&servers[1], bodies[1]),
+            )),
+            ..first
+        }));
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert!(
+            done.notes
+                .last()
+                .unwrap()
+                .starts_with("the model was not installed"),
+            "{case}: {:?}",
+            done.notes
+        );
+        assert_eq!(servers[fails].1.lock().unwrap().len(), 1, "{case}");
+        // the file whose revision was not fetched is the one that was
+        // installed, and the manifest has it with the sum of then
+        let was = [PICTURES, PROJECTOR];
+        let names = [model::PICTURE_FILE, model::PICTURE_PROJECTOR];
+        listed(&home, names[fails], was[fails]);
+        // the model came first: with it fetched and the projector
+        // not, the two are of two revisions, and the settings name
+        // no model; otherwise they name the pair that was installed
+        let mixed = fails == 1 && model;
+        match mixed {
+            true => {
+                listed(&home, names[0], NEXT_MODEL);
+                assert!(
+                    settings(&home.join(".config/aildb/gui.json"))["model"].is_null(),
+                    "{case}"
+                );
+                assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+                assert!(done.notes[0].contains("names no model any more"));
+            }
+            false => {
+                listed(&home, names[1 - fails], was[1 - fails]);
+                named(&home);
+                assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+            }
+        }
+
+        // the server has it now: it is asked again, and the pair is
+        // the next revision, with its sums
+        *servers[fails].2.lock().unwrap() = Answer::File;
+        let done = install::install(&env, &a, &mut |_| {}).unwrap();
+        assert!(done.notes.is_empty(), "{case}: {:?}", done.notes);
+        assert_eq!(servers[fails].1.lock().unwrap().len(), 2, "{case}");
+        listed(&home, names[0], bodies[0]);
+        listed(&home, names[1], bodies[1]);
+        named(&home);
+        assert!(install::uninstall(&env, None).unwrap().is_empty());
+        assert!(!home.join(".local/share/aildb").exists(), "{case}");
+    }
+
+    // and a model of one file
+    let top = tempfile::tempdir().unwrap();
+    let file = |home: &Path| models(home).join(model::FILE);
+    let server = serve(BODY.to_vec(), Answer::File);
+    let (env, mut a, home) = asked(top.path(), Model::Fetch(offered(remote_of(&server, BODY))));
+    install::install(&env, &a, &mut |_| {}).unwrap();
+    let next = serve(NEXT_MODEL.to_vec(), Answer::Missing);
+    a.model = Some(Model::Fetch(offered(remote_of(&next, NEXT_MODEL))));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    listed(&home, model::FILE, BODY);
+    let gui = home.join(".config/aildb/gui.json");
+    assert_eq!(
+        settings(&gui)["model"]["file"],
+        file(&home).to_str().unwrap()
+    );
+    *next.2.lock().unwrap() = Answer::File;
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    assert_eq!(next.1.lock().unwrap().len(), 2);
+    listed(&home, model::FILE, NEXT_MODEL);
+    assert_eq!(
+        settings(&gui)["model"]["file"],
+        file(&home).to_str().unwrap()
+    );
+}
+
 /// The first file of the model that an installation was asked for.
 fn a_remote(asked: &Asked) -> Remote {
     match &asked.model {

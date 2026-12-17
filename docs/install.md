@@ -657,6 +657,24 @@ a new one, which takes the name only while no file has it. That is
 a read of every file of the model, 1.9 GB for the model of
 pictures, in a removal and in an installation over another.
 
+A revision that cannot be fetched over the one that is installed
+leaves that one as it was. The file of the other revision stays
+listed with the sum that was kept of it, since it is the file that
+an installation wrote, whatever revision is asked for now: the next
+installation fetches over it, and a removal takes it away. The
+settings of the window are written only once every file has the
+sum that was asked for. Until then they name what they named, the
+model that was installed, while its files are as they were. Where
+the model of two files has one file of the next revision and one of
+the revision before, since the first was fetched and the second was
+not, the member `model` that names them is taken out of `gui.json`,
+a note says so, and a model is chosen in the window: the two files
+were not published as one model. `installer/tests/model.rs` has a
+server that has not the next revision of the projector, of the
+model, of the projector once the model was fetched, and of a model
+of one file, then asks again, and reads the manifest, the files and
+the settings after each.
+
 A manifest that an installer of before 2026-12-16 wrote has no sum.
 A file that it keeps is taken away where its SHA-256 is that of a
 file of a model that this installer offers, and stays otherwise,

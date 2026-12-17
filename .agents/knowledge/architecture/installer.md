@@ -322,6 +322,28 @@ follows was chosen on 2026-12-13 and waits for review.
   installation listed is taken away, and gone on with, by its name
   alone, since nothing is known of its bytes; and a file of the
   payload is written over and removed as every installer did.
+- **Whose a file is, and whether the model is whole, are two
+  questions** (2026-12-16). After a fetch that failed `claims`
+  compared each listed file with the sum of the revision that was
+  asked for and released one that had another. The file of the
+  revision that was installed, which the fetch of the next one had
+  not touched, has another: it lost its entry and its sum, and the
+  next installation took it for a file of someone else and stopped
+  before it asked the server, for ever. `claims` now releases a
+  listed file only where it has neither the sum that was asked for
+  nor the sum that the manifest kept of it (gone, changed,
+  unreadable), and still returns the first file that has not the
+  sum that was asked for: the settings are written only where it
+  returns none. The settings are not touched by an installation
+  that wrote no file, so they name the model that was installed.
+  Where it wrote one file anew and the model is not whole (the
+  model of pictures with the next model and the projector of
+  before), `forget` takes the member `model` out of `gui.json` if it
+  names one of the files, with a note. Rejected: to fetch every part
+  first and give the names together, which is the right order and a
+  larger change of `the_files`, and still two renames; and to leave
+  the settings, which would have the window load two files that were
+  never published together.
 - **The part of a fetch is listed only while the fetch left it**
   (2026-12-16). The part is put in the manifest before it is
   written, so that an installer that is ended leaves nothing
