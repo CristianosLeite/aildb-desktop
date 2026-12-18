@@ -129,7 +129,7 @@ fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<cache:
         let _ = writeln!(
             std::io::stderr(),
             "aildb-installer: {}",
-            aildb_installer::fetch::kept_line(&part, bytes)
+            aildb_installer::fetch::kept_line(&part, bytes, None)
         );
     }
     match fetched? {

@@ -77,13 +77,36 @@ pub fn room_for(needed: u64, free: Option<u64>, dir: &Path) -> Result<()> {
 
 /// What is said of the part of a fetch that did not come to its
 /// end and is kept: where it is and how many bytes it has, that the
-/// next fetch goes on from it, and what takes it away.
-pub fn kept_line(part: &Path, bytes: u64) -> String {
+/// next fetch goes on from it, and what takes it away. `dir` is the
+/// directory of the installation that the part is in, where it was
+/// named and is not the one of the system: the command is then said
+/// with it, since without it the command cleans the installation of
+/// the system and leaves this part. The part of the variant of CUDA
+/// is in the directory of the installer and has none.
+pub fn kept_line(part: &Path, bytes: u64, dir: Option<&Path>) -> String {
+    let named = dir.map_or_else(String::new, |dir| format!(" --dir {}", quoted(dir)));
     format!(
-        "what came of the fetch is kept in {}, {} bytes, and the next installation goes on from it; aildb-installer --clean-cache takes it away",
+        "what came of the fetch is kept in {}, {} bytes, and the next installation goes on from it; aildb-installer --clean-cache{named} takes it away",
         part.display(),
         bytes
     )
+}
+
+/// A path as one argument of a command, for the shell of the system:
+/// as it is where it has only letters, digits and the signs of a
+/// plain path, between double quotes on Windows, where a name has
+/// none, and between single quotes elsewhere, with a single quote of
+/// its own written as the shells of Unix read one.
+fn quoted(path: &Path) -> String {
+    let path = path.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || "/\\._-:".contains(c);
+    if !path.is_empty() && path.chars().all(plain) {
+        path
+    } else if cfg!(windows) {
+        format!("\"{path}\"")
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
 }
 
 /// What is said of a file that cannot be written: that the disk is

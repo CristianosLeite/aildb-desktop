@@ -2998,6 +2998,99 @@ fn a_part_that_a_fetch_left_is_named_and_is_taken_away_when_asked() {
     assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 }
 
+/// The part that a fetch left in an installation whose directory
+/// was named is said with a command that names the directory, as
+/// one argument of a shell though it has a space in it: the command
+/// takes that part away and leaves the part of the installation of
+/// the system, which the command without a directory is of.
+#[test]
+fn the_command_that_takes_a_part_away_names_the_directory_that_was_named() {
+    let big: Vec<u8> = (0..(1u32 << 20)).map(|i| (i % 249) as u8).collect();
+    let top = tempfile::tempdir().unwrap();
+    let (offered, _server) = with_projector(&big);
+    let (env, a, home) = asked(top.path(), Model::Fetch(offered));
+    let named = top.path().join("other folder").join("it's here");
+    let there = Asked {
+        dir: Some(named.clone()),
+        settings: Some(top.path().join("other.json")),
+        ..a.clone()
+    };
+    // each installation is stopped while it fetches the projector
+    let stopped = |a: &Asked| {
+        let stop = a.stop.clone();
+        let mut projector = false;
+        let done = install::install(&env, a, &mut |s| {
+            projector |= s == Said::Part(install::FETCHING[1]);
+            if projector && matches!(s, Said::Fetched { done, .. } if done > 0) {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        })
+        .unwrap();
+        stop.store(false, std::sync::atomic::Ordering::Relaxed);
+        let part = part_of(&done.places.models, model::PICTURE_PROJECTOR, &big);
+        assert!(fs::metadata(&part).unwrap().len() > 0);
+        (done.notes, part)
+    };
+    let (of_system, part) = stopped(&a);
+    assert_eq!(
+        part,
+        part_of(
+            &home.join(".local/share/aildb/models"),
+            model::PICTURE_PROJECTOR,
+            &big
+        )
+    );
+    assert!(
+        of_system[0].ends_with("; aildb-installer --clean-cache takes it away"),
+        "{of_system:?}"
+    );
+    let (notes, other) = stopped(&there);
+    assert!(other.starts_with(fs::canonicalize(&named).unwrap()));
+    let files = fs::canonicalize(&named).unwrap();
+    let command = format!(
+        "aildb-installer --clean-cache --dir '{}'",
+        files.display().to_string().replace('\'', "'\\''")
+    );
+    assert!(
+        notes[0].ends_with(&format!("; {command} takes it away")),
+        "{notes:?}"
+    );
+
+    // the command as a shell reads it, from another directory
+    let bin = top.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_aildb-installer"),
+        bin.join("aildb-installer"),
+    )
+    .unwrap();
+    let run = |command: &str| {
+        let out = std::process::Command::new("sh")
+            .args(["-c", command])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", &home)
+            .current_dir(top.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let left = fs::metadata(&other).unwrap().len();
+    assert_eq!(
+        run(&command),
+        format!("removed {}, {left} bytes\n", other.display())
+    );
+    assert!(!other.exists() && part.is_file());
+    // and the one without a directory is of the other installation
+    let left = fs::metadata(&part).unwrap().len();
+    assert_eq!(
+        run("aildb-installer --clean-cache"),
+        format!("removed {}, {left} bytes\n", part.display())
+    );
+    assert!(!part.exists());
+}
+
 /// The two files of a revision of a model of pictures that stay
 /// when the next is installed are said in one note: how many and
 /// about how much, and where, in the installation that made them

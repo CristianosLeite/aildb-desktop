@@ -258,9 +258,15 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
         if let Err(e) = the_model(asked, model, &mut done, said) {
             let mut note =
                 format!("the model was not installed, and one is chosen in the window: {e}");
-            // what a fetch left for the next time, and where
+            // what a fetch left for the next time, and where: in an
+            // installation whose directory was named, which the
+            // command that takes it away is to be given too
+            let dir = asked.dir.as_ref().map(|_| done.places.files.clone());
             for (part, bytes) in parts_kept(&done.manifest) {
-                note.push_str(&format!("; {}", fetch::kept_line(&part, bytes)));
+                note.push_str(&format!(
+                    "; {}",
+                    fetch::kept_line(&part, bytes, dir.as_deref())
+                ));
             }
             done.notes.push(note);
         }

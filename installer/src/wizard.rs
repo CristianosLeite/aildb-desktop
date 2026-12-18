@@ -818,7 +818,7 @@ impl Job {
             // what a fetch that did not come to its end left there
             // for the next time, and how much
             let kept = |why: String| match cache::kept(&self.env, remote) {
-                Some((part, bytes)) => format!("{why}; {}", fetch::kept_line(&part, bytes)),
+                Some((part, bytes)) => format!("{why}; {}", fetch::kept_line(&part, bytes, None)),
                 None => why,
             };
             match whole {

@@ -1186,7 +1186,17 @@ so: the note of the model that was not installed, the error of
 the variant that was not fetched in the window, and a line of the
 standard error of the command line end with `what came of the
 fetch is kept in <path>, <n> bytes, and the next installation goes
-on from it; aildb-installer --clean-cache takes it away`. A part
+on from it; aildb-installer --clean-cache takes it away`. For the
+part of a model in an installation whose directory was named
+(`--dir`), the command is said with that directory, whole and as
+one argument of a shell, `aildb-installer --clean-cache --dir
+'<directory>'`: without it the command is of the installation of
+the system, or of the directory its executable is in, and would
+take the part of that one away and leave this one. A directory of
+letters, digits and `/ \ . _ - :` alone is said as it is; another is
+between single quotes, and between double quotes on Windows. The
+part of the variant of CUDA is among the caches of the user, and
+its command names no directory. A part
 with no byte is not said. `--clean-cache` takes away what such
 fetches left, and nothing else: in the directory of the installer
 among the caches of the user, for each record that is one as the

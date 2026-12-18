@@ -643,6 +643,20 @@ follows was chosen on 2026-12-13 and waits for review.
   part is what makes the next fetch short. Rejected: removing
   parts older than some days, which needs a clock that the files
   do not carry reliably and takes a slow connection's work away.
+- **The command that takes a part away names a directory that was
+  named** (2026-12-18). `fetch::kept_line` said `aildb-installer
+  --clean-cache` for every part, and `--clean-cache` without
+  `--dir` is of the installation of the system or of the directory
+  of its executable: after a fetch that was stopped under `--dir`
+  the command left the part it was said for and took one of the
+  other installation away. `kept_line` takes the directory of the
+  installation, which `install` gives it where `Asked::dir` is
+  named, as `Places::files` has it, whole and with its links
+  followed, so that the command holds from any working directory;
+  it is written as one argument of a shell (`quoted`). The lines of
+  the variant of CUDA name none. Rejected: naming the directory
+  always, which makes the line of every usual installation longer
+  for nothing.
 - **A fetch of CUDA that is at work has a lock of the system**
   (2026-12-18). The record of a fetch that is at work and the one
   of a fetch that was ended are the same bytes, so
