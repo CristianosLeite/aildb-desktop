@@ -15,6 +15,7 @@ use aildb_desktop::theme;
 use iced::Task;
 use iced::futures::StreamExt;
 
+use crate::cache;
 use crate::detect::{self, Choice, Found};
 use crate::fetch::{self, Remote};
 use crate::install::{self, Asked, Done, PROCESSOR, Said};
@@ -38,6 +39,9 @@ pub struct Setup {
     /// the one for a variant that computes on a graphics card.
     pub model: Offered,
     pub card_model: Offered,
+    /// The model that embeds pictures as well as texts, which is
+    /// fetched in the place of either where a person chooses it.
+    pub picture_model: Offered,
     /// The settings of the window.
     pub settings: Option<PathBuf>,
     /// This executable, which is kept as the uninstaller.
@@ -74,11 +78,54 @@ impl Step {
     ];
 }
 
-/// The model of an installation, as it is chosen.
+/// A kind of file that is indexed only with a model that embeds it,
+/// which the step of the options asks a person about. Texts and
+/// documents are no kind: every model embeds them. A further kind is
+/// a further line of the step, and a further question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Pictures,
+}
+
+impl Kind {
+    /// The kinds that are asked about, in the order of their lines.
+    pub const ALL: [Kind; 1] = [Kind::Pictures];
+
+    /// What a person reads of it: its name, and the formats of it
+    /// that the engine reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Pictures => "Pictures",
+        }
+    }
+
+    pub fn formats(self) -> &'static str {
+        match self {
+            Kind::Pictures => "PNG and JPEG",
+        }
+    }
+}
+
+/// What a person takes in the place of an answer: the question is
+/// put aside then, and no model is chosen from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Other {
+    /// A file that is on the disk.
+    File,
+    /// No model is fetched: the window asks for one.
+    Nothing,
+}
+
+/// The model of an installation, as the answers and what was taken
+/// in their place come to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chosen {
-    /// The one that is offered is fetched.
+    /// The model of texts that is offered with the variant is
+    /// fetched.
     Fetch,
+    /// The model that embeds pictures as well as texts is fetched,
+    /// with its projector.
+    Pictures,
     /// A file that is on the disk.
     File,
     /// None: the window asks for one.
@@ -106,7 +153,11 @@ pub enum Message {
     Path(bool),
     Shortcut(bool),
     Replace(bool),
-    Model(Chosen),
+    /// Whether a kind of file will be indexed, as a person says.
+    Answer(Kind, bool),
+    /// A file or no model is taken in the place of an answer, or the
+    /// question is come back to.
+    Other(Option<Other>),
     ModelFile(String),
     PickModel,
     /// The directory of the MCP server.
@@ -143,7 +194,11 @@ pub struct Wizard {
     pub cuda_file: Option<PathBuf>,
     pub dir: String,
     pub wanted: Wanted,
-    pub model: Chosen,
+    /// Whether each kind will be indexed: nothing until a person
+    /// says, since the model is chosen from it.
+    pub answers: Vec<(Kind, Option<bool>)>,
+    /// What was taken in the place of an answer.
+    pub other: Option<Other>,
     pub model_file: String,
     /// The clients of MCP that are on the machine, those that are
     /// given the server, and the directory it is of: none while it
@@ -155,6 +210,10 @@ pub struct Wizard {
     /// fetch is.
     pub part: &'static str,
     pub fetched: Option<(u64, u64)>,
+    /// The model that the installation said it fetches, with about
+    /// how much it is: another than the step of the options chose
+    /// where the variant turned out not to compute on a card.
+    pub fetches: Option<String>,
     pub stop: Arc<AtomicBool>,
     pub done: Option<Done>,
     pub error: Option<String>,
@@ -191,13 +250,15 @@ impl Wizard {
                 shortcut: true,
                 replace: false,
             },
-            model: Chosen::Fetch,
+            answers: Kind::ALL.iter().map(|kind| (*kind, None)).collect(),
+            other: None,
             model_file: String::new(),
             mcp_clients: clients.clone(),
             clients,
             mcp_dir: String::new(),
             part: "",
             fetched: None,
+            fetches: None,
             stop: Arc::default(),
             done: None,
             error: None,
@@ -242,6 +303,16 @@ impl Wizard {
         Manifest::load(&places.files.join(Manifest::NAME)).ok()
     }
 
+    /// Of each file of a model that is offered, whether the
+    /// installation in the directory of the files has it already,
+    /// by its manifest and the length of the file: no file is read
+    /// for it, since the step is drawn from it.
+    pub fn there(&self, offered: &Offered) -> Vec<bool> {
+        system::places(&self.setup.env, self.directory().as_deref())
+            .map(|places| crate::install::there(&places, offered))
+            .unwrap_or_default()
+    }
+
     /// The programs that have the name of a command already.
     pub fn in_the_way(&self) -> Vec<PathBuf> {
         if !self.wanted.path {
@@ -282,7 +353,7 @@ impl Wizard {
     /// Whether the installation that was made named a model to the
     /// window.
     pub fn model_is_there(&self) -> bool {
-        self.model != Chosen::Nothing
+        self.chosen() != Some(Chosen::Nothing)
             && self.done.as_ref().is_some_and(|done| {
                 !done
                     .notes
@@ -291,12 +362,80 @@ impl Wizard {
             })
     }
 
-    /// The model that is offered with the variant that is chosen.
+    /// The model of texts that is offered with the variant that is
+    /// chosen.
     pub fn offered_model(&self) -> &Offered {
         if model::for_card(&self.variant) {
             &self.setup.card_model
         } else {
             &self.setup.model
+        }
+    }
+
+    /// The model that is fetched as the steps have it: the one of
+    /// texts of the variant, the one that embeds pictures where that
+    /// was chosen, and none where a file or nothing was.
+    pub fn fetched_model(&self) -> Option<&Offered> {
+        match self.chosen()? {
+            Chosen::Fetch => Some(self.offered_model()),
+            Chosen::Pictures => Some(&self.setup.picture_model),
+            Chosen::File | Chosen::Nothing => None,
+        }
+    }
+
+    /// What a person said of a kind, or nothing while they did not.
+    pub fn answer(&self, kind: Kind) -> Option<bool> {
+        self.answers
+            .iter()
+            .find(|(of, _)| *of == kind)
+            .and_then(|(_, answer)| *answer)
+    }
+
+    /// The model as the step has it: what was taken in the place of
+    /// an answer, and otherwise what the answers come to, which is
+    /// nothing while one is missing. The model that embeds pictures
+    /// is for whoever will index them, and the model of texts of the
+    /// variant for whoever will not.
+    pub fn chosen(&self) -> Option<Chosen> {
+        match self.other {
+            Some(Other::File) => return Some(Chosen::File),
+            Some(Other::Nothing) => return Some(Chosen::Nothing),
+            None => {}
+        }
+        if self.answers.iter().any(|(_, answer)| answer.is_none()) {
+            return None;
+        }
+        Some(match self.answer(Kind::Pictures) {
+            Some(true) => Chosen::Pictures,
+            _ => Chosen::Fetch,
+        })
+    }
+
+    /// What the step of the options still waits for before it
+    /// installs, as a person is told beside the button, or nothing.
+    pub fn waits(&self) -> Option<String> {
+        if self.dir.trim().is_empty() {
+            return Some("Name the directory of the files.".to_string());
+        }
+        match self.chosen() {
+            None => {
+                let missing = self
+                    .answers
+                    .iter()
+                    .find(|(_, answer)| answer.is_none())
+                    .map(|(kind, _)| kind.name().to_lowercase())
+                    .unwrap_or_default();
+                Some(format!(
+                    "Say whether you will index {missing}, or take another model."
+                ))
+            }
+            Some(Chosen::Fetch | Chosen::Pictures) if !self.agreed.model => {
+                Some("Agree to the licence of the model.".to_string())
+            }
+            Some(Chosen::File) if self.model_file.trim().is_empty() => {
+                Some("Name the model file.".to_string())
+            }
+            Some(_) => None,
         }
     }
 
@@ -309,14 +448,7 @@ impl Wizard {
                 self.choices().iter().any(|c| c.variant == self.variant)
                     && (self.variant != "cuda" || self.agreed.cuda)
             }
-            Step::Options => {
-                !self.dir.trim().is_empty()
-                    && match self.model {
-                        Chosen::Fetch => self.agreed.model,
-                        Chosen::File => !self.model_file.trim().is_empty(),
-                        Chosen::Nothing => true,
-                    }
-            }
+            Step::Options => self.waits().is_none(),
             _ => false,
         }
     }
@@ -329,9 +461,7 @@ impl Wizard {
             (Some(payload), _) => payload.clone(),
             (None, Some(file)) if self.variant == "cuda" => Payload::File(file.clone()),
             (None, _) if self.variant == "cuda" => match &self.setup.cuda {
-                Some(remote) => Payload::File(
-                    std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)),
-                ),
+                Some(remote) => Payload::File(cache::place(&self.setup.env, remote)?),
                 None => return Err(detect::unknown(&self.variant, &self.offered())),
             },
             (None, _) => return Err(detect::unknown(&self.variant, &self.offered())),
@@ -343,14 +473,19 @@ impl Wizard {
             wanted: self.wanted,
             uninstaller: self.setup.uninstaller.clone(),
             fallback: self.payload(PROCESSOR).cloned(),
-            model: match self.model {
-                Chosen::Fetch => Some(Model::Fetch(self.offered_model().clone())),
-                Chosen::File => Some(Model::File(PathBuf::from(self.model_file.trim()))),
-                Chosen::Nothing => None,
+            model: match (self.fetched_model(), self.chosen()) {
+                (Some(offered), _) => Some(Model::Fetch(offered.clone())),
+                (None, Some(Chosen::File)) => {
+                    Some(Model::File(PathBuf::from(self.model_file.trim())))
+                }
+                (None, _) => None,
             },
-            processor_model: matches!(self.model, Chosen::Fetch)
+            processor_model: matches!(self.chosen(), Some(Chosen::Fetch))
                 .then(|| Model::Fetch(self.setup.model.clone())),
             settings: self.setup.settings.clone(),
+            // the window has no way to ask for it yet: what was
+            // installed before stays
+            drop_old_models: false,
             stop: self.stop.clone(),
             agreed: self.agreed,
             mcp: (!self.mcp_dir.trim().is_empty() && !self.mcp_clients.is_empty())
@@ -519,7 +654,17 @@ impl Wizard {
             Message::Path(on) => self.wanted.path = on,
             Message::Shortcut(on) => self.wanted.shortcut = on,
             Message::Replace(on) => self.wanted.replace = on,
-            Message::Model(chosen) => self.model = chosen,
+            Message::Answer(kind, said) => {
+                for (of, answer) in &mut self.answers {
+                    if *of == kind && *answer != Some(said) {
+                        *answer = Some(said);
+                        // the licence that was agreed to is that of
+                        // the model of the answers of before
+                        self.agreed.model = false;
+                    }
+                }
+            }
+            Message::Other(other) => self.other = other,
             Message::ModelFile(text) => self.model_file = text,
             Message::PickModel => {
                 let picked = rfd::FileDialog::new()
@@ -527,7 +672,7 @@ impl Wizard {
                     .pick_file();
                 if let Some(path) = picked {
                     self.model_file = path.display().to_string();
-                    self.model = Chosen::File;
+                    self.other = Some(Other::File);
                 }
             }
             Message::McpDir(text) => self.mcp_dir = text,
@@ -557,6 +702,14 @@ impl Wizard {
                 self.fetched = None;
             }
             Message::Said(Said::Fetched { done, of }) => self.fetched = Some((done, of)),
+            // the part that is shown says what is done meanwhile
+            Message::Said(Said::Read(_)) => {}
+            Message::Said(Said::Model { name, size }) => {
+                self.fetches = Some(format!("Download: {name}, {size}."));
+            }
+            Message::Said(Said::There { name }) => {
+                self.fetches = Some(format!("{name} is installed already: nothing is fetched."));
+            }
             Message::Stop => self.stop.store(true, Ordering::Relaxed),
             Message::Installed(done) => match done {
                 Ok(done) => {
@@ -647,6 +800,7 @@ impl Job {
     /// everything `install` does. Nothing is fetched before the
     /// licences are agreed to.
     pub fn run(&self, hears: &mut dyn FnMut(Said)) -> std::result::Result<Done, String> {
+        let mut fetched = None;
         if let Some((remote, to)) = &self.cuda {
             let missing = self.asked.agreed.missing(&self.asked.variant, false);
             if !missing.is_empty() {
@@ -656,14 +810,33 @@ impl Job {
                 ));
             }
             hears(Said::Part("Fetching the variant of CUDA"));
-            let whole = fetch::fetch(remote, to, &self.asked.stop, &mut |done, of| {
+            // into the directory of the installer, where the
+            // installation is asked to read it
+            let whole = cache::fetched(&self.env, remote, &self.asked.stop, &mut |done, of| {
                 hears(Said::Fetched { done, of })
-            })
-            .map_err(said)?;
-            if !whole {
-                return Err("the fetch of the variant of CUDA was stopped".to_string());
+            });
+            // what a fetch that did not come to its end left there
+            // for the next time, and how much
+            let kept = |why: String| match cache::kept(&self.env, remote) {
+                Some((part, bytes)) => format!("{why}; {}", fetch::kept_line(&part, bytes, None)),
+                None => why,
+            };
+            match whole {
+                Ok(Some(whole)) if whole.archive == *to => fetched = Some(whole),
+                Ok(_) => {
+                    return Err(kept(
+                        "the fetch of the variant of CUDA was stopped".to_string(),
+                    ));
+                }
+                Err(e) => return Err(kept(said(e))),
             }
         }
-        install::install(&self.env, &self.asked, hears).map_err(said)
+        let mut done = install::install(&self.env, &self.asked, hears).map_err(said)?;
+        // installed: what was fetched for it goes, while it is the
+        // file that was fetched
+        if let Some(whole) = fetched {
+            done.notes.extend(cache::installed(&self.env, whole));
+        }
+        Ok(done)
     }
 }

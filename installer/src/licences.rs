@@ -7,6 +7,7 @@
 
 use std::sync::OnceLock;
 
+use crate::model::Offered;
 use crate::payload::CUDA_LICENCE;
 
 /// The Apache License 2.0, which aildb, aildb-desktop and the model
@@ -155,9 +156,29 @@ pub fn card_model() -> Licence {
     }
 }
 
-/// The licence of a model that is offered.
-pub fn of_model(card: bool) -> Licence {
-    if card { card_model() } else { model() }
+/// The model that the installer fetches for whoever chose the one
+/// that embeds pictures: the two files are a conversion to GGUF,
+/// which is published under the licence of the model.
+pub fn picture_model() -> Licence {
+    Licence {
+        of: "The model Qwen3-VL-Embedding-2B, by Alibaba Cloud, and its projector, \
+             as the files of GGUF that gorse-io publishes of them"
+            .to_string(),
+        licence: "Apache-2.0".to_string(),
+        source: "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF".to_string(),
+        texts: vec![("LICENSE", APACHE)],
+    }
+}
+
+/// The licence of a model that is offered: the one of the model
+/// that embeds pictures for one that has a projector, and otherwise
+/// the one for a card or the one for the processor.
+pub fn of_model(offered: &Offered) -> Licence {
+    match (&offered.projector, offered.card) {
+        (Some(_), _) => picture_model(),
+        (None, true) => card_model(),
+        (None, false) => model(),
+    }
 }
 
 /// What a person agreed to.
@@ -208,7 +229,10 @@ impl Agreed {
 /// its file THIRD-PARTY.
 pub fn all() -> String {
     let mut all = String::new();
-    for licence in own().into_iter().chain([cuda(), model(), card_model()]) {
+    for licence in own()
+        .into_iter()
+        .chain([cuda(), model(), card_model(), picture_model()])
+    {
         all.push_str(&format!(
             "{}\n{}\n{}\n\n",
             licence.of, licence.licence, licence.source

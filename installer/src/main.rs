@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use aildb::error::{Error, Result};
+use aildb_installer::cache;
 use aildb_installer::detect;
-use aildb_installer::fetch;
-use aildb_installer::install::{self, Asked};
+use aildb_installer::install::{self, Asked, Said};
 use aildb_installer::licences::{self, Agreed};
 use aildb_installer::manifest::Manifest;
 use aildb_installer::mcp;
@@ -23,10 +23,12 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE] [--mcp DIRECTORY]
+                       [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
+                       [--drop-old-models]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
+       aildb-installer --clean-cache [--dir DIRECTORY]
        aildb-installer --version";
 
 #[derive(Default, PartialEq)]
@@ -45,6 +47,9 @@ struct Args {
     licences: bool,
     accept: bool,
     model: Option<PathBuf>,
+    pictures: bool,
+    drop_old_models: bool,
+    clean_cache: bool,
 }
 
 fn usage<T>() -> Result<T> {
@@ -71,6 +76,9 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--no-shortcut" => parsed.no_shortcut = true,
             "--replace" => parsed.replace = true,
             "--no-model" => parsed.no_model = true,
+            "--picture-model" => parsed.pictures = true,
+            "--drop-old-models" => parsed.drop_old_models = true,
+            "--clean-cache" => parsed.clean_cache = true,
             "--licences" => parsed.licences = true,
             "--accept-licences" => parsed.accept = true,
             "--model" => parsed.model = Some(absolute(value()?)?),
@@ -83,6 +91,11 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--mcp" => parsed.mcp = Some(absolute(value()?)?),
             _ => return usage(),
         }
+    }
+    // one model at the most: none, a file, or the one of pictures
+    let models = [parsed.no_model, parsed.model.is_some(), parsed.pictures];
+    if models.iter().filter(|named| **named).count() > 1 {
+        return usage();
     }
     Ok(parsed)
 }
@@ -99,17 +112,33 @@ fn installed(dir: Option<PathBuf>) -> Option<PathBuf> {
 
 /// The payload of a variant: the one this executable carries, or
 /// for CUDA the one of the release, which is fetched into the
-/// directory of temporary files, after what a fetch before left.
-fn payload_of(variant: &str) -> Result<Option<Payload>> {
+/// directory of the installer, after what a fetch before left
+/// there, and is named with it so that it goes once it is installed.
+fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<cache::Whole>)>> {
     if let Some(payload) = Payload::of(variant) {
-        return Ok(Some(payload));
+        return Ok(Some((payload, None)));
     }
     let Some(remote) = payload::cuda().filter(|_| variant == "cuda") else {
         return Ok(None);
     };
-    let to = std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256));
-    fetch::fetch(&remote, &to, &Default::default(), &mut |_, _| {})?;
-    Ok(Some(Payload::File(to)))
+    let fetched = cache::fetched(env, &remote, &Default::default(), &mut |_, _| {});
+    if !matches!(fetched, Ok(Some(_)))
+        && let Some((part, bytes)) = cache::kept(env, &remote)
+    {
+        // what the fetch left for the next time, and where
+        let _ = writeln!(
+            std::io::stderr(),
+            "aildb-installer: {}",
+            aildb_installer::fetch::kept_line(&part, bytes, None)
+        );
+    }
+    match fetched? {
+        Some(whole) => Ok(Some((Payload::File(whole.archive.clone()), Some(whole)))),
+        // nothing stops it
+        None => Err(Error::invalid(
+            "the fetch of the variant of CUDA was stopped",
+        )),
+    }
 }
 
 /// The window, in an executable that has one.
@@ -126,6 +155,7 @@ fn window(env: Env, remove: bool, dir: Option<PathBuf>) -> Result<()> {
         cuda: payload::cuda(),
         model: model::nomic(),
         card_model: model::qwen3(),
+        picture_model: model::pictures(),
         uninstaller: std::env::current_exe().ok(),
         dir,
     };
@@ -146,7 +176,8 @@ fn run(args: Args) -> Result<()> {
     if args.detect {
         let found = detect::look(&env, &offered, Payload::of("vulkan").as_ref())?;
         for card in &found.nvidia {
-            let _ = writeln!(out, "nvidia: {card}");
+            // the memory in MiB, as the driver says it
+            let _ = writeln!(out, "nvidia: {}, {} MiB", card.name, card.memory >> 20);
         }
         for choice in found.choices() {
             let _ = writeln!(
@@ -161,6 +192,26 @@ fn run(args: Args) -> Result<()> {
                 if choice.recommended { ", taken" } else { "" },
                 choice.said
             );
+        }
+        return Ok(());
+    }
+    if args.clean_cache {
+        // alone, or with the directory of an installation
+        if args
+            != (Args {
+                clean_cache: true,
+                dir: args.dir.clone(),
+                ..Args::default()
+            })
+        {
+            return usage();
+        }
+        let lines = install::clean(&env, installed(args.dir).as_deref())?;
+        if lines.is_empty() {
+            let _ = writeln!(out, "nothing of a fetch was there");
+        }
+        for line in lines {
+            let _ = writeln!(out, "{line}");
         }
         return Ok(());
     }
@@ -198,23 +249,24 @@ fn run(args: Args) -> Result<()> {
                 .to_string(),
         ));
     }
-    let (variant, payload) = match (args.variant, args.payload) {
+    let (variant, payload, fetched) = match (args.variant, args.payload) {
         (variant, Some(file)) => (
             variant.unwrap_or_else(|| install::PROCESSOR.to_string()),
             Payload::File(file),
+            None,
         ),
-        (Some(variant), None) => match payload_of(&variant)? {
-            Some(payload) => (variant, payload),
+        (Some(variant), None) => match payload_of(&env, &variant)? {
+            Some((payload, fetched)) => (variant, payload, fetched),
             None => return Err(detect::unknown(&variant, &offered)),
         },
         (None, None) => {
             let found = detect::look(&env, &offered, Payload::of("vulkan").as_ref())?;
             let taken = match found.recommended() {
-                Some(variant) => payload_of(&variant)?.map(|payload| (variant, payload)),
+                Some(variant) => payload_of(&env, &variant)?.map(|payload| (variant, payload)),
                 None => None,
             };
             match taken {
-                Some((variant, payload)) => (variant, payload),
+                Some((variant, (payload, fetched))) => (variant, payload, fetched),
                 None => {
                     return Err(Error::Usage(
                         "this installer carries no payload: name one with --payload".to_string(),
@@ -223,7 +275,15 @@ fn run(args: Args) -> Result<()> {
             }
         }
     };
-    let offered = model::offered(&variant);
+    let offered = match args.pictures {
+        true => model::pictures(),
+        false => model::offered(&variant),
+    };
+    let model = match (args.no_model, args.model) {
+        (true, _) => None,
+        (false, Some(file)) => Some(Model::File(file)),
+        (false, None) => Some(Model::Fetch(offered)),
+    };
     let asked = Asked {
         variant,
         payload,
@@ -235,19 +295,30 @@ fn run(args: Args) -> Result<()> {
         },
         uninstaller: std::env::current_exe().ok(),
         fallback: Payload::of(install::PROCESSOR),
-        model: match (args.no_model, args.model) {
-            (true, _) => None,
-            (false, Some(file)) => Some(Model::File(file)),
-            (false, None) => Some(Model::Fetch(offered)),
-        },
+        model,
         processor_model: Some(Model::Fetch(model::nomic())),
         settings: system::settings(&env),
+        drop_old_models: args.drop_old_models,
         stop: Default::default(),
         agreed: Agreed::ALL,
         mcp: args.mcp.map(|directory| (directory, mcp::clients(&env))),
     };
-    let done = install::install(&env, &asked, &mut |_| {})?;
-    for line in &done.notes {
+    // what is fetched, and about how much, before any of it is: the
+    // installation says it once it knows which model that is, after
+    // the variant that was installed was asked for its devices
+    let done = install::install(&env, &asked, &mut |said| match said {
+        Said::Model { name, size } => {
+            let _ = writeln!(out, "{}", model::fetched_line(&name, &size));
+        }
+        Said::There { name } => {
+            let _ = writeln!(out, "{}", model::there_line(&name));
+        }
+        _ => {}
+    })?;
+    // installed: the payload that was fetched for it goes, while it
+    // is the file that was fetched
+    let left = fetched.map_or_else(Vec::new, |whole| cache::installed(&env, whole));
+    for line in done.notes.iter().chain(&left) {
         let _ = writeln!(std::io::stderr(), "aildb-installer: {line}");
     }
     let _ = writeln!(
@@ -272,7 +343,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some("--help" | "-h") if args.len() == 1 => {
-            let _ = writeln!(std::io::stdout(), "{USAGE}");
+            let _ = writeln!(std::io::stdout(), "{USAGE}\n\n{}", model::help());
             return ExitCode::SUCCESS;
         }
         _ => {}

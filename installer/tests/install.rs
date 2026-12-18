@@ -62,6 +62,7 @@ impl Home {
             model: None,
             processor_model: None,
             settings: None,
+            drop_old_models: false,
             stop: Default::default(),
             agreed: aildb_installer::licences::Agreed::ALL,
             mcp: None,
@@ -158,6 +159,10 @@ fn an_installation_and_its_removal() {
         "\nExec=\"{}\" --uninstall\n",
         files.join("aildb-installer").display()
     )));
+    // the entry is named as the window names itself, so that a shell
+    // shows the window with the icon of the entry
+    assert!(entry.contains("\nIcon=aildb-desktop\n"));
+    assert!(entry.contains("\nStartupWMClass=aildb-desktop\n"));
     // the profile was not needed
     assert_eq!(
         fs::read_to_string(home.join(".profile")).unwrap(),

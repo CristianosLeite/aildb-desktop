@@ -1,6 +1,6 @@
 [package]
 name = "aildb-installer"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.90"
 description = "The installer of aildb and of its desktop client"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 # the error and the exit statuses of aildb; no embedding engine is in
 # the installer
-aildb = { git = "https://github.com/nighttware/aildb", tag = "v0.3.2", default-features = false }
+aildb = { git = "https://github.com/nighttware/aildb", rev = "b7be52b", default-features = false }
 # the palette, the styles and the icons of the window, for the one
 # of the installer; nothing that installs without a window names it
 aildb-desktop = { path = "..", default-features = false, optional = true }
@@ -26,12 +26,24 @@ aildb-desktop = { path = "..", default-features = false, optional = true }
 iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas"], optional = true }
 rfd = { version = "0.17.2", optional = true }
 flate2 = "1.1.11"
+# whether a name is still the one of a file that is open, which
+# each system says in its own way
+same-file = "1.0.6"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
+# the SHA-256 of the first bytes of the part of a file that is
+# fetched, by which the part is known again by a later installation
+sha2 = "0.11.3"
 tar = "0.4.46"
 # the model file and a payload that the installer does not carry are
 # fetched; the bytes are compared by their SHA-256, so they are taken
 # as the server sends them
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+
+# the room that is free on the disk of a directory, which the
+# standard library does not say: the call of POSIX, which is in the
+# tree through other crates
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
 
 # Windows keeps the directories of the commands of a user and the
 # list of its installed programs in the registry, and a shortcut of
@@ -41,7 +53,8 @@ winreg = "0.56.0"
 mslnk = "0.1.8"
 # the one call that tells the running programs of a new Path, in the
 # versions that winreg takes
-windows-sys = { version = ">=0.59, <=0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# and the one that says the room that is free on a disk
+windows-sys = { version = ">=0.59, <=0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = ["window"]

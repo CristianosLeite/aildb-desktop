@@ -48,8 +48,16 @@ fn exec_argument(path: &str) -> String {
     quoted
 }
 
+/// The name the window gives of itself to the desktop
+/// (`APPLICATION_ID` of aildb-desktop), which is the name of the
+/// desktop entry and of the icon: a shell finds the entry of a window
+/// by it, and shows the window with the icon of the entry.
+const APPLICATION_ID: &str = "aildb-desktop";
+
 /// The desktop entry of the window, with an action that takes the
-/// installation away.
+/// installation away. `StartupWMClass` is for X11, where the window
+/// has its name as its class; on Wayland the name of the file is what
+/// is compared.
 pub fn desktop_entry(files: &Path) -> String {
     let exec = |name: &str| exec_argument(&files.join(name).to_string_lossy());
     format!(
@@ -59,6 +67,7 @@ pub fn desktop_entry(files: &Path) -> String {
          Comment=Index a directory and search it in words\n\
          Exec={}\n\
          Icon=aildb-desktop\n\
+         StartupWMClass={}\n\
          Terminal=false\n\
          Categories=Utility;Development;\n\
          Actions=uninstall;\n\
@@ -67,6 +76,7 @@ pub fn desktop_entry(files: &Path) -> String {
          Name=Uninstall aildb\n\
          Exec={} --uninstall\n",
         exec(EXECUTABLES[0]),
+        APPLICATION_ID,
         exec(UNINSTALLER),
     )
 }

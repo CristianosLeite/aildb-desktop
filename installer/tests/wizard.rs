@@ -10,15 +10,49 @@ use std::path::{Path, PathBuf};
 
 use aildb_desktop::settings::Settings;
 use aildb_desktop::work::Indexing;
-use aildb_installer::fetch::Remote;
+use aildb_installer::cache;
+use aildb_installer::fetch::{self, Remote};
 use aildb_installer::install::Said;
 use aildb_installer::model::{self, Model, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
-use aildb_installer::wizard::{Chosen, Message, Setup, Step, Wizard};
-use common::{Answer, CARD, CLIENT, PROCESSOR, aildb, payload_of, script, serve, sha256, tree};
+use aildb_installer::wizard::{Chosen, Kind, Message, Other, Setup, Step, Wizard};
+use common::{
+    Answer, CARD, CLIENT, PROCESSOR, SMALL, aildb, payload_of, script, serve, sha256, tree,
+};
 
 const MODEL: &[u8] = b"a model of GGUF, as far as a test goes";
+
+/// What the buttons of the model send: the two answers to whether
+/// pictures will be indexed, the two things that are taken in the
+/// place of an answer, and the way back to the question.
+const YES: Message = Message::Answer(Kind::Pictures, true);
+const NO: Message = Message::Answer(Kind::Pictures, false);
+const FILE: Message = Message::Other(Some(Other::File));
+const NOTHING: Message = Message::Other(Some(Other::Nothing));
+const BACK: Message = Message::Other(None);
+const PICTURES: &[u8] = b"a model that embeds pictures too";
+const PROJECTOR: &[u8] = b"and the projector of that model";
+
+/// A file that a server of the test has.
+fn served(body: &[u8]) -> Remote {
+    let (url, _, _) = serve(body.to_vec(), Answer::File);
+    Remote {
+        url,
+        sha256: sha256(body),
+        bytes: body.len() as u64,
+    }
+}
+
+/// The model that embeds pictures, its two files on servers of the
+/// test.
+fn pictures() -> Offered {
+    Offered {
+        remote: served(PICTURES),
+        projector: Some((model::PICTURE_PROJECTOR.to_string(), served(PROJECTOR))),
+        ..model::pictures()
+    }
+}
 
 struct Machine {
     top: tempfile::TempDir,
@@ -79,6 +113,7 @@ impl Machine {
                 remote,
                 ..model::qwen3()
             },
+            picture_model: pictures(),
             uninstaller: None,
             dir: None,
         }
@@ -104,7 +139,7 @@ fn install(w: &mut Wizard) -> Vec<Said> {
     send(
         w,
         said.iter()
-            .map(|s| Message::Said(*s))
+            .map(|s| Message::Said(s.clone()))
             .chain([Message::Installed(done.map(Box::new))])
             .collect::<Vec<_>>(),
     );
@@ -156,7 +191,7 @@ fn the_steps_of_an_installation() {
     // the model that is offered follows the variant, and the licence
     // of one is not the agreement to that of the other
     assert_eq!(w.offered_model().file, model::CARD_FILE);
-    send(&mut w, [Message::AgreeModel(true)]);
+    send(&mut w, [NO, Message::AgreeModel(true)]);
     // the installation is given the model of the processor beside it,
     // for a variant that turns out not to compute on a card
     let asked = w.asked().unwrap();
@@ -172,27 +207,39 @@ fn the_steps_of_an_installation() {
     );
     assert_eq!(w.step, Step::Options);
 
-    // the options: the model that is fetched has a licence of its own
-    assert_eq!(w.model, Chosen::Fetch);
+    // the options: the model of texts, since pictures are not to be
+    // indexed, and the step says what it waits for
+    assert_eq!(w.chosen(), Some(Chosen::Fetch));
     assert!(!w.can_next());
-    send(&mut w, [Message::Model(Chosen::Nothing)]);
-    assert!(w.can_next());
-    send(&mut w, [Message::Model(Chosen::File)]);
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model.")
+    );
+    send(&mut w, [NOTHING]);
+    assert!(w.can_next() && w.waits().is_none());
+    send(&mut w, [FILE]);
     assert!(!w.can_next());
+    assert_eq!(w.waits().as_deref(), Some("Name the model file."));
     send(&mut w, [Message::ModelFile("/models/m.gguf".to_string())]);
     assert!(w.can_next());
     send(&mut w, [Message::Dir("  ".to_string())]);
     assert!(!w.can_next());
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Name the directory of the files.")
+    );
     let dir = home.join(".local/share/aildb");
+    // back at the question, with the answer it had: the model that
+    // is fetched has a licence of its own
     send(
         &mut w,
-        [
-            Message::Dir(dir.display().to_string()),
-            Message::Model(Chosen::Fetch),
-            Message::Next,
-        ],
+        [Message::Dir(dir.display().to_string()), BACK, Message::Next],
     );
-    assert_eq!(w.step, Step::Options);
+    assert_eq!((w.step, w.chosen()), (Step::Options, Some(Chosen::Fetch)));
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model.")
+    );
     send(&mut w, [Message::AgreeModel(true)]);
     assert!(w.can_next());
 
@@ -219,10 +266,15 @@ fn the_steps_of_an_installation() {
     );
     // the variant is for a card, and the model is the one for it
     assert_eq!(
-        fs::read(dir.join("models").join(model::CARD_FILE)).unwrap(),
+        fs::read(model::place(
+            &dir.join("models"),
+            model::CARD_FILE,
+            &sha256(MODEL)
+        ))
+        .unwrap(),
         MODEL
     );
-    assert!(!dir.join("models").join(model::FILE).exists());
+    assert_eq!(fs::read_dir(dir.join("models")).unwrap().count(), 1);
 
     // the window of aildb reads what was written for it: the model
     // is what a new index begins with, and the window says which it
@@ -231,7 +283,10 @@ fn the_steps_of_an_installation() {
     assert_eq!(at, home.join(".config/aildb/gui.json"));
     let settings = Settings::load(&at);
     let named = settings.model.clone().unwrap();
-    assert_eq!(named.file, dir.join("models").join(model::CARD_FILE));
+    assert_eq!(
+        named.file,
+        model::place(&dir.join("models"), model::CARD_FILE, &sha256(MODEL))
+    );
     assert_eq!(
         (named.name.as_str(), named.card),
         ("Qwen3-Embedding-0.6B", Some(true))
@@ -306,11 +361,7 @@ fn an_installation_that_fails_is_said() {
     look(&mut w);
     send(
         &mut w,
-        [
-            Message::Variant("cpu".to_string()),
-            Message::Next,
-            Message::Model(Chosen::Nothing),
-        ],
+        [Message::Variant("cpu".to_string()), Message::Next, NOTHING],
     );
     install(&mut w);
     assert_eq!(w.step, Step::Failed);
@@ -339,6 +390,64 @@ fn an_installation_that_fails_is_said() {
 }
 
 #[test]
+fn a_card_of_little_memory_is_chosen_and_not_taken() {
+    // a machine whose card has 2 GiB, by Vulkan and by its driver
+    let m = Machine::new();
+    let mut setup = m.setup(None);
+    setup.payloads[1].1 = m.kept("small.tar.gz", &payload_of(&aildb(&[PROCESSOR, SMALL])));
+    script(
+        &m.top.path().join("commands/nvidia-smi"),
+        b"#!/bin/sh\necho 'A small card, 2048'\n",
+    );
+    let mut w = Wizard::new(setup, false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    // the processor is taken, with its model, and the variant of the
+    // card is said to work
+    assert_eq!(w.variant, "cpu");
+    assert_eq!(w.offered_model().file, model::nomic().file);
+    let shown: Vec<(String, bool, bool, String)> = w
+        .choices()
+        .into_iter()
+        .map(|c| (c.variant, c.works, c.recommended, c.said))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (
+                "vulkan".to_string(),
+                true,
+                false,
+                "A small card (less than 4 GiB of memory)".to_string()
+            ),
+            (
+                "cpu".to_string(),
+                true,
+                true,
+                "It works on every machine".to_string()
+            )
+        ]
+    );
+    // it is installed for a person who chooses it
+    send(
+        &mut w,
+        [
+            Message::Variant("vulkan".to_string()),
+            Message::Next,
+            NOTHING,
+            Message::Path(false),
+            Message::Shortcut(false),
+        ],
+    );
+    assert_eq!(w.variant, "vulkan");
+    install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    let done = w.done.clone().unwrap();
+    assert_eq!(done.manifest.variant, "vulkan");
+    assert_eq!(done.notes, Vec::<String>::new());
+}
+
+#[test]
 fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
     let m = Machine::new();
     let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
@@ -351,10 +460,16 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
     // the driver of NVIDIA answers on this machine
     script(
         &m.top.path().join("commands/nvidia-smi"),
-        b"#!/bin/sh\necho 'GPU 0: NVIDIA Test Card (UUID: GPU-1)'\n",
+        b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
     );
-    let fetched_to = std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256));
-    let _ = fs::remove_file(&fetched_to);
+    // it is fetched into a directory of the installer, among the
+    // caches of the user
+    let env = Env::of(&[("HOME", m.home())]);
+    let fetched_to = cache::place(&env, &remote).unwrap();
+    assert_eq!(
+        fetched_to.parent().unwrap(),
+        m.home().join(".cache/aildb-installer")
+    );
 
     let mut w = Wizard::new(m.setup(Some(remote)), false);
     assert_eq!(w.offered(), ["cpu", "vulkan", "cuda"]);
@@ -376,7 +491,7 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
 
     send(&mut w, [Message::AgreeCuda(true), Message::Next]);
     assert_eq!(w.step, Step::Options);
-    send(&mut w, [Message::Model(Chosen::Nothing)]);
+    send(&mut w, [NOTHING]);
     let said = install(&mut w);
     assert_eq!(w.step, Step::Done, "{:?}", w.error);
     assert_eq!(said[0], Said::Part("Fetching the variant of CUDA"));
@@ -388,7 +503,264 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
             .agreed
             .contains(&"the licence of the libraries of CUDA".to_string())
     );
-    let _ = fs::remove_file(&fetched_to);
+    // installed, and nothing of the fetch is left
+    assert!(!fetched_to.parent().unwrap().exists());
+}
+
+/// A wizard on a machine with a card of NVIDIA, with the variant of
+/// CUDA taken, its licence agreed to and no model: what is left is
+/// to install.
+fn with_cuda(m: &Machine, remote: &Remote) -> Wizard {
+    script(
+        &m.top.path().join("commands/nvidia-smi"),
+        b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
+    );
+    let mut w = Wizard::new(m.setup(Some(remote.clone())), false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "cuda");
+    send(&mut w, [Message::AgreeCuda(true), Message::Next, NOTHING]);
+    w
+}
+
+/// The variant of CUDA is fetched into a directory of the installer,
+/// and what is there under one of its names is used only where it
+/// is the installer's: the part of a fetch that was cut is gone on
+/// with, and the archive that is expected is installed without a
+/// fetch, once it was read. A file of someone under the name of the
+/// part, or of the archive, stays as it is, the server is not
+/// asked, and the installation says which file is in the way.
+#[test]
+fn the_variant_of_cuda_is_fetched_where_no_file_of_someone_is_touched() {
+    const THEIRS: &[u8] = b"a file of a person, and no payload";
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    // a machine, a server of the payload, and the names of the fetch
+    let begun = |answer: Answer| {
+        let m = Machine::new();
+        let (url, asked, answer) = serve(cuda.clone(), answer);
+        let remote = Remote {
+            url,
+            sha256: sha256(&cuda),
+            bytes: cuda.len() as u64,
+        };
+        let env = Env::of(&[("HOME", m.home())]);
+        let archive = cache::place(&env, &remote).unwrap();
+        let part = fetch::part(&archive);
+        (m, remote, asked, answer, archive, part)
+    };
+    let installed = |w: &Wizard, archive: &Path| {
+        let done = w.perform(&mut |_| {}).unwrap();
+        assert_eq!(done.manifest.variant, "cuda");
+        assert_eq!(done.notes, Vec::<String>::new());
+        assert!(!archive.parent().unwrap().exists());
+    };
+
+    // a connection that is cut after 19 bytes: the part stays, and
+    // the next time goes on from it
+    let (m, remote, asked, answer, archive, part) = begun(Answer::Cut(19));
+    let w = with_cuda(&m, &remote);
+    let cut = w.perform(&mut |_| {}).unwrap_err();
+    assert!(cut.starts_with("cannot fetch"), "{cut}");
+    // and says where what came is kept, and how much it is
+    assert!(
+        cut.ends_with(&format!(
+            "; what came of the fetch is kept in {}, 19 bytes, and the next installation goes on from it; aildb-installer --clean-cache takes it away",
+            part.display()
+        )),
+        "{cut}"
+    );
+    assert_eq!(fs::read(&part).unwrap(), cuda[..19]);
+    assert!(!archive.exists());
+    assert!(!m.home().join(".local/share/aildb").exists());
+    *answer.lock().unwrap() = Answer::File;
+    installed(&w, &archive);
+    assert_eq!(*asked.lock().unwrap(), ["", "19-"]);
+
+    // a file of someone under the name of the part, where no fetch
+    // of the installer left one: it stays, and no server is asked
+    let (m, remote, asked, _, archive, part) = begun(Answer::File);
+    let w = with_cuda(&m, &remote);
+    fs::create_dir_all(part.parent().unwrap()).unwrap();
+    fs::write(&part, &THEIRS[..17]).unwrap();
+    let refused = w.perform(&mut |_| {}).unwrap_err();
+    assert!(
+        refused.starts_with(&format!(
+            "{} is there already and is not the part of a fetch that this installer left",
+            part.display()
+        )) && refused.contains("Move it away"),
+        "{refused}"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&part).unwrap(), THEIRS[..17]);
+    assert!(!archive.exists());
+    assert!(!m.home().join(".local/share/aildb").exists());
+    // moved away, the variant is fetched and installed
+    fs::remove_file(&part).unwrap();
+    installed(&w, &archive);
+    assert_eq!(*asked.lock().unwrap(), [""]);
+
+    // and where a fetch left a part that someone wrote another file
+    // over, of the same length: it is not gone on with either
+    let (m, remote, asked, answer, archive, part) = begun(Answer::Cut(19));
+    let w = with_cuda(&m, &remote);
+    w.perform(&mut |_| {}).unwrap_err();
+    assert_eq!(fs::read(&part).unwrap(), cuda[..19]);
+    fs::write(&part, &THEIRS[..19]).unwrap();
+    *answer.lock().unwrap() = Answer::File;
+    let refused = w.perform(&mut |_| {}).unwrap_err();
+    assert!(
+        refused.contains("is not the part of a fetch that this installer left"),
+        "{refused}"
+    );
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(&part).unwrap(), THEIRS[..19]);
+    assert!(!archive.exists());
+
+    // a file of someone under the name of the archive: it stays, no
+    // server is asked, and nothing is installed from it
+    let (m, remote, asked, _, archive, part) = begun(Answer::File);
+    let w = with_cuda(&m, &remote);
+    fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    fs::write(&archive, THEIRS).unwrap();
+    let refused = w.perform(&mut |_| {}).unwrap_err();
+    assert!(
+        refused.starts_with(&format!(
+            "{} is there already and is not the payload that is fetched",
+            archive.display()
+        )) && refused.contains("Move it away"),
+        "{refused}"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&archive).unwrap(), THEIRS);
+    assert!(!part.exists());
+    assert!(!m.home().join(".local/share/aildb").exists());
+
+    // a file that is put there while the payload is fetched stays
+    // too, and what was fetched is in the part
+    fs::remove_file(&archive).unwrap();
+    let mut put = false;
+    let refused = w
+        .perform(&mut |s| {
+            if matches!(s, Said::Fetched { done, .. } if done > 0) && !put {
+                put = true;
+                fs::write(&archive, THEIRS).unwrap();
+            }
+        })
+        .unwrap_err();
+    assert!(put && refused.contains("is there already"), "{refused}");
+    assert_eq!(fs::read(&archive).unwrap(), THEIRS);
+    assert_eq!(fs::read(&part).unwrap(), cuda);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    // the name is free again: the part is the archive, with no fetch
+    fs::remove_file(&archive).unwrap();
+    installed(&w, &archive);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+
+    // the archive that is expected, there already: it is read and
+    // installed, and no server is asked
+    let (m, remote, asked, _, archive, _) = begun(Answer::File);
+    let w = with_cuda(&m, &remote);
+    fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    fs::write(&archive, &cuda).unwrap();
+    installed(&w, &archive);
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+/// What the installation takes away of the fetch of CUDA once the
+/// variant is installed is the archive that it read: one that was
+/// moved away after it was unpacked, with a file of someone under
+/// its name, leaves that file, and a note names it.
+#[test]
+fn an_archive_of_cuda_that_is_another_once_it_is_installed_stays() {
+    const THEIRS: &[u8] = b"a file of a person, and no payload";
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    let m = Machine::new();
+    let (url, _, _) = serve(cuda.clone(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&cuda),
+        bytes: cuda.len() as u64,
+    };
+    let env = Env::of(&[("HOME", m.home())]);
+    let archive = cache::place(&env, &remote).unwrap();
+    let record = archive.with_file_name(format!("cuda-{}.json", &remote.sha256[..12]));
+    let aside = m.top.path().join("aside");
+    let w = with_cuda(&m, &remote);
+    let mut put = false;
+    let done = w
+        .perform(&mut |s| {
+            if s == Said::Part("Asking the installed aildb for its devices") {
+                put = true;
+                assert!(record.is_file());
+                fs::rename(&archive, &aside).unwrap();
+                fs::write(&archive, THEIRS).unwrap();
+            }
+        })
+        .unwrap();
+    assert!(put);
+    assert_eq!(done.manifest.variant, "cuda");
+    assert_eq!(
+        done.notes,
+        [format!(
+            "{} is not the file that this installer fetched or wrote any more: it was left as it is",
+            archive.display()
+        )]
+    );
+    assert_eq!(fs::read(&archive).unwrap(), THEIRS);
+    assert_eq!(fs::read(&aside).unwrap(), cuda);
+    // the record is the one that was written, and goes
+    assert!(!record.exists());
+}
+
+/// A file under the name of the record of the fetch, in the
+/// directory of the installer, that is no record of this payload is
+/// someone's: the variant is not fetched, nothing is installed, the
+/// file stays and the installation names it. Moved away, the variant
+/// is fetched and installed.
+#[test]
+fn the_variant_of_cuda_is_not_fetched_over_a_record_of_someone() {
+    let cuda = payload_of(&aildb(&[PROCESSOR, CARD]));
+    let digest = sha256(&cuda);
+    let mut other = digest.clone();
+    let last = if other.ends_with('0') { "1" } else { "0" };
+    other.replace_range(63.., last);
+    let of_another = format!("{:#}\n", serde_json::json!({"sha256": other, "part": null}));
+    for theirs in [
+        b"{\"of\": \"a person\"}\n".to_vec(),
+        of_another.into_bytes(),
+    ] {
+        let m = Machine::new();
+        let (url, asked, _) = serve(cuda.clone(), Answer::File);
+        let remote = Remote {
+            url,
+            sha256: digest.clone(),
+            bytes: cuda.len() as u64,
+        };
+        let env = Env::of(&[("HOME", m.home())]);
+        let archive = cache::place(&env, &remote).unwrap();
+        let record = archive.with_file_name(format!("cuda-{}.json", &digest[..12]));
+        let w = with_cuda(&m, &remote);
+        fs::create_dir_all(record.parent().unwrap()).unwrap();
+        fs::write(&record, &theirs).unwrap();
+        let refused = w.perform(&mut |_| {}).unwrap_err();
+        assert!(
+            refused.starts_with(&format!(
+                "{} is there already and is not the record of the payload that is fetched",
+                record.display()
+            )) && refused.contains("Move it away"),
+            "{refused}"
+        );
+        assert!(asked.lock().unwrap().is_empty());
+        assert_eq!(fs::read(&record).unwrap(), theirs);
+        assert!(!archive.exists() && !fetch::part(&archive).exists());
+        assert!(!m.home().join(".local/share/aildb").exists());
+        // moved away, the variant is fetched and installed
+        fs::remove_file(&record).unwrap();
+        let done = w.perform(&mut |_| {}).unwrap();
+        assert_eq!(done.manifest.variant, "cuda");
+        assert_eq!(*asked.lock().unwrap(), [""]);
+        assert!(!archive.parent().unwrap().exists());
+    }
 }
 
 /// The file of the settings is where the window of aildb looks for
@@ -447,22 +819,13 @@ fn a_variant_of_cuda_that_is_not_fetched_leads_back_to_the_card() {
     };
     script(
         &m.top.path().join("commands/nvidia-smi"),
-        b"#!/bin/sh\necho 'GPU 0: NVIDIA Test Card (UUID: GPU-1)'\n",
+        b"#!/bin/sh\necho 'NVIDIA Test Card, 4096'\n",
     );
-    let _ =
-        fs::remove_file(std::env::temp_dir().join(format!("aildb-cuda-{}.tar.gz", remote.sha256)));
     let mut w = Wizard::new(m.setup(Some(remote)), false);
     send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
     look(&mut w);
     assert_eq!(w.variant, "cuda");
-    send(
-        &mut w,
-        [
-            Message::AgreeCuda(true),
-            Message::Next,
-            Message::Model(Chosen::Nothing),
-        ],
-    );
+    send(&mut w, [Message::AgreeCuda(true), Message::Next, NOTHING]);
     assert!(!w.cuda_not_fetched());
     install(&mut w);
     assert_eq!(w.step, Step::Failed);
@@ -494,7 +857,7 @@ fn the_removal_is_of_the_installation_it_was_started_for() {
         let mut w = Wizard::new(m.setup(None), false);
         send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
         look(&mut w);
-        send(&mut w, [Message::Next, Message::Model(Chosen::Nothing)]);
+        send(&mut w, [Message::Next, NOTHING]);
         if let Some(dir) = dir {
             // the links and the shortcut are those of the first, and
             // a second installation does not write over them
@@ -571,6 +934,7 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         cuda: None,
         model: of_processor,
         card_model: of_card,
+        picture_model: pictures(),
         uninstaller: None,
         dir: Some(home.join("aildb")),
     };
@@ -578,7 +942,7 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
     // the one variant it has, which is the one it installs whatever
     // the look at the machine said of it
     w.variant = "vulkan".to_string();
-    drop(w.update(Message::Model(Chosen::Fetch)));
+    send(&mut w, [NO]);
     assert_eq!(w.offered_model().name, "Qwen3-Embedding-0.6B");
     // the step of the options says the other model, and nothing of an
     // executable of the processor, which this installer has not
@@ -602,8 +966,31 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         shortcut: false,
         replace: false,
     };
-    let done = aildb_installer::install::install(&env, &a, &mut |_| {}).unwrap();
+    let mut models = Vec::new();
+    let done = aildb_installer::install::install(&env, &a, &mut |s| {
+        if matches!(s, Said::Model { .. }) {
+            models.push(s);
+        }
+    })
+    .unwrap();
     assert_eq!(done.manifest.variant, "vulkan");
+    // the installation says the model it fetches once it knows, and
+    // the step of the installation shows that one
+    assert_eq!(
+        models,
+        [Said::Model {
+            name: "nomic-embed-text v1.5".to_string(),
+            size: w.setup.model.size(),
+        }]
+    );
+    send(&mut w, [Message::Said(models.remove(0))]);
+    assert_eq!(
+        w.fetches,
+        Some(format!(
+            "Download: nomic-embed-text v1.5, {}.",
+            w.setup.model.size()
+        ))
+    );
     assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
     assert!(done.notes[0].starts_with("the variant vulkan does not compute on a card here: "));
     assert_eq!(
@@ -646,5 +1033,211 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         !w.model_note().contains("in the place of"),
         "{}",
         w.model_note()
+    );
+}
+
+/// The model that embeds pictures is chosen in the place of the one
+/// of texts, under a licence of its own, and is what the
+/// installation fetches: its two files and no other, named to the
+/// window with the projector.
+#[test]
+fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
+    let m = Machine::new();
+    let home = m.home();
+    let mut w = Wizard::new(m.setup(None), false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "vulkan");
+    send(&mut w, [Message::Next]);
+    assert_eq!(w.step, Step::Options);
+
+    // nothing is chosen at first: the model is the one of what a
+    // person says will be indexed, and the step waits for it
+    assert_eq!(w.answers, [(Kind::Pictures, None)]);
+    assert_eq!(w.chosen(), None);
+    assert!(w.fetched_model().is_none() && !w.can_next());
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Say whether you will index pictures, or take another model.")
+    );
+    // an agreement before the answer is to no model, and installs
+    // nothing
+    send(&mut w, [Message::AgreeModel(true), Message::Next]);
+    assert_eq!(w.step, Step::Options);
+    // what either answer fetches is said before it is given, and
+    // about how much: the sizes are those of the files of the test
+    assert_eq!(
+        w.download_line().as_deref(),
+        Some(
+            "Without pictures: Qwen3-Embedding-0.6B, less than 1 MB. With pictures: \
+             Qwen3-VL-Embedding-2B, less than 1 MB, in two files."
+        )
+    );
+
+    // no: the model of texts of the variant
+    send(&mut w, [NO]);
+    assert_eq!(w.chosen(), Some(Chosen::Fetch));
+    assert_eq!(w.fetched_model().unwrap().file, model::CARD_FILE);
+    assert_eq!(
+        w.download_line().as_deref(),
+        Some("Download: Qwen3-Embedding-0.6B, less than 1 MB.")
+    );
+    // the agreement of before the answer was to no model
+    assert!(!w.agreed.model && !w.can_next());
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model.")
+    );
+    send(&mut w, [Message::AgreeModel(true)]);
+    assert!(w.can_next() && w.waits().is_none());
+    // the same answer again changes nothing
+    send(&mut w, [NO]);
+    assert!(w.agreed.model);
+
+    // yes: the model that embeds pictures, whose licence is another
+    send(&mut w, [YES]);
+    assert_eq!(w.chosen(), Some(Chosen::Pictures));
+    assert_eq!(w.fetched_model().unwrap().file, model::PICTURE_FILE);
+    assert_eq!(
+        w.download_line().as_deref(),
+        Some(
+            "Download: Qwen3-VL-Embedding-2B, less than 1 MB, in two files. It embeds texts \
+             too, and is larger and slower than the model of texts."
+        )
+    );
+    assert!(!w.agreed.model && !w.can_next());
+    send(&mut w, [Message::AgreeModel(true)]);
+    assert!(w.can_next());
+    // and back to no asks again
+    send(&mut w, [NO]);
+    assert!(!w.agreed.model);
+    send(&mut w, [YES, Message::AgreeModel(true)]);
+
+    // a file, or no model, in the place of the answer: the question
+    // is put aside, nothing is said to be fetched, and the answer
+    // and its agreement are there again on the way back
+    send(&mut w, [FILE]);
+    assert_eq!(w.chosen(), Some(Chosen::File));
+    assert!(w.download_line().is_none() && w.fetched_model().is_none());
+    assert_eq!(w.waits().as_deref(), Some("Name the model file."));
+    send(&mut w, [NOTHING]);
+    assert_eq!(w.chosen(), Some(Chosen::Nothing));
+    assert!(w.can_next());
+    assert!(w.asked().unwrap().model.is_none());
+    send(&mut w, [BACK]);
+    assert_eq!(w.chosen(), Some(Chosen::Pictures));
+    assert!(w.agreed.model && w.can_next());
+    // from a question that was not answered they are taken too, and
+    // the way back leads to it as it was
+    let mut other = Wizard::new(w.setup.clone(), false);
+    send(&mut other, [NOTHING]);
+    assert_eq!(other.chosen(), Some(Chosen::Nothing));
+    send(&mut other, [BACK]);
+    assert_eq!(other.chosen(), None);
+
+    // the note of the model that is chosen says its two files, where
+    // they are from and who made them, and nothing of a video
+    let note = w.model_note();
+    for part in [
+        "pictures of PNG and JPEG as well as texts",
+        "the model, 0.0 MB, and its projector, 0.0 MB",
+        "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF",
+        "a conversion that gorse-io publishes",
+        "Apache License 2.0",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    assert!(!note.to_lowercase().contains("video"), "{note}");
+    // it is the model of any variant, and none is fetched in its
+    // place where the variant does not compute on a card
+    let asked = w.asked().unwrap();
+    assert!(matches!(&asked.model, Some(Model::Fetch(m)) if m.file == model::PICTURE_FILE));
+    assert!(asked.processor_model.is_none());
+    assert!(w.can_next());
+
+    let said = install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    let parts: Vec<&str> = said
+        .iter()
+        .filter_map(|s| match s {
+            Said::Part(part) if part.starts_with("Fetching") => Some(*part),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        ["Fetching the model", "Fetching the projector of the model"]
+    );
+    let done = w.done.clone().unwrap();
+    assert_eq!(done.notes, Vec::<String>::new());
+    assert!(w.model_is_there());
+    let models = home.join(".local/share/aildb/models");
+    assert_eq!(
+        fs::read(model::place(
+            &models,
+            model::PICTURE_FILE,
+            &sha256(PICTURES)
+        ))
+        .unwrap(),
+        PICTURES
+    );
+    assert_eq!(
+        fs::read(model::place(
+            &models,
+            model::PICTURE_PROJECTOR,
+            &sha256(PROJECTOR)
+        ))
+        .unwrap(),
+        PROJECTOR
+    );
+    // only that pair
+    assert_eq!(fs::read_dir(&models).unwrap().count(), 2);
+
+    // the window of aildb reads both: a directory that has no index
+    // begins with the model and its projector
+    let settings = Settings::load(&w.setup.settings.clone().unwrap());
+    let named = settings.model.clone().unwrap();
+    assert_eq!(
+        (named.name.as_str(), named.card),
+        ("Qwen3-VL-Embedding-2B", None)
+    );
+    let (inputs, origin) = Indexing::of(m.top.path(), settings.model.as_ref(), None);
+    assert_eq!(
+        (inputs.model.as_str(), inputs.projector.as_str()),
+        (
+            model::place(&models, model::PICTURE_FILE, &sha256(PICTURES))
+                .to_str()
+                .unwrap(),
+            model::place(&models, model::PICTURE_PROJECTOR, &sha256(PROJECTOR))
+                .to_str()
+                .unwrap()
+        )
+    );
+    assert_eq!(
+        (
+            inputs.document_prefix.as_str(),
+            inputs.query_prefix.as_str()
+        ),
+        ("", "")
+    );
+    let line = origin.line().unwrap();
+    assert!(line.contains("fetched with its projector"), "{line}");
+
+    // and both go with the installation
+    let mut remove = Wizard::new(w.setup.clone(), true);
+    let left = remove.remove();
+    send(&mut remove, [Message::Removed(left)]);
+    assert!(remove.left.is_empty() && remove.error.is_none());
+    let left: Vec<PathBuf> = tree(&home).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(
+        left,
+        [
+            ".config",
+            ".config/aildb",
+            ".config/aildb/gui.json",
+            ".local",
+            ".local/bin"
+        ]
+        .map(PathBuf::from)
     );
 }

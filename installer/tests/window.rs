@@ -12,13 +12,13 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use aildb_installer::detect::{Device, Found};
+use aildb_installer::detect::{Card, Device, Found};
 use aildb_installer::fetch::Remote;
 use aildb_installer::install::Said;
 use aildb_installer::model::{self, Offered};
 use aildb_installer::payload::Payload;
 use aildb_installer::system::{self, Env};
-use aildb_installer::wizard::{Message, Setup, Step, Wizard};
+use aildb_installer::wizard::{Chosen, Kind, Message, Other, Setup, Step, Wizard};
 use common::{CARD, CLIENT, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
@@ -102,6 +102,21 @@ fn setup(top: &Path) -> Setup {
             },
             ..model::qwen3()
         },
+        // the sizes are those of the files that are offered
+        picture_model: Offered {
+            remote: Remote {
+                url: "http://127.0.0.1:1/picture-model".to_string(),
+                ..model::picture_remote()
+            },
+            projector: Some((
+                model::PICTURE_PROJECTOR.to_string(),
+                Remote {
+                    url: "http://127.0.0.1:1/projector".to_string(),
+                    ..model::picture_projector_remote()
+                },
+            )),
+            ..model::pictures()
+        },
         uninstaller: None,
         dir: None,
     }
@@ -157,7 +172,10 @@ fn the_steps_clicked_through() {
             description: "NVIDIA GeForce RTX 3050 Laptop GPU".to_string(),
             memory: 4 << 30,
         }])),
-        nvidia: vec!["NVIDIA GeForce RTX 3050 Laptop GPU".to_string()],
+        nvidia: vec![Card {
+            name: "NVIDIA GeForce RTX 3050 Laptop GPU".to_string(),
+            memory: 4 << 30,
+        }],
     };
     drop(w.update(Message::Found(Ok(found))));
     assert_eq!(w.variant, "cuda");
@@ -179,27 +197,85 @@ fn the_steps_clicked_through() {
 
     // a program of the name of the command is said, with its choice
     fs::write(home.join(".local/bin/aildb"), b"another").unwrap();
+    // the model is asked for as what will be indexed: texts and
+    // documents always, and pictures as a question that nothing
+    // answers at first. What either answer fetches is said, and why
+    // the button gives nothing
+    assert_eq!(w.chosen(), None);
     shot(&w, "installer-options");
     let sent = act(&mut w, |ui| {
+        ui.find("What will you index?").unwrap();
+        ui.find("Texts and documents").unwrap();
+        ui.find("text, PDF, Excel and Word").unwrap();
+        ui.find("Pictures").unwrap();
+        ui.find("PNG and JPEG").unwrap();
+        ui.find(
+            "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+             Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.",
+        )
+        .unwrap();
+        ui.find("Say whether you will index pictures, or take another model.")
+            .unwrap();
+        assert!(ui.find("I agree to the licence of the model").is_err());
         ui.click("Install").unwrap();
     });
     assert!(sent.is_empty());
-    act(&mut w, |ui| {
-        ui.click("No model").unwrap();
+
+    // what is taken in the place of an answer, and the way back
+    let sent = act(&mut w, |ui| {
+        ui.click("fetch no model now").unwrap();
     });
+    assert!(matches!(sent[..], [Message::Other(Some(Other::Nothing))]));
     shot(&w, "installer-options-no-model");
-    act(&mut w, |ui| {
-        ui.click("A file on this disk").unwrap();
+    // the question is put aside: its buttons give nothing
+    let sent = act(&mut w, |ui| {
+        ui.click(selector::id("pictures-yes")).unwrap();
     });
+    assert!(sent.is_empty());
     act(&mut w, |ui| {
+        ui.click("use a model file that is on this disk").unwrap();
+    });
+    assert_eq!(w.chosen(), Some(Chosen::File));
+    act(&mut w, |ui| {
+        ui.find("Name the model file.").unwrap();
         ui.click("/path/to/model.gguf").unwrap();
         ui.typewrite("/models/m.gguf");
     });
     assert_eq!(w.model_file, "/models/m.gguf");
-    act(&mut w, |ui| {
-        ui.click("Fetch Qwen3-Embedding-0.6B").unwrap();
+    shot(&w, "installer-options-file");
+    let sent = act(&mut w, |ui| {
+        ui.click("back to the question").unwrap();
     });
+    assert!(matches!(sent[..], [Message::Other(None)]));
+    assert_eq!(w.chosen(), None);
+
+    // yes: the model that embeds pictures, with about what is fetched
+    let sent = act(&mut w, |ui| {
+        ui.click(selector::id("pictures-yes")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Answer(Kind::Pictures, true)]));
+    assert_eq!(w.chosen(), Some(Chosen::Pictures));
+    shot(&w, "installer-options-pictures");
     act(&mut w, |ui| {
+        ui.find(
+            "Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts \
+             too, and is larger and slower than the model of texts.",
+        )
+        .unwrap();
+        ui.find("Agree to the licence of the model.").unwrap();
+        ui.click("I agree to the licence of the model").unwrap();
+    });
+    assert!(w.agreed.model && w.can_next());
+    // no: the model of texts of the variant, and the agreement was
+    // to the licence of the other
+    act(&mut w, |ui| {
+        ui.click(selector::id("pictures-no")).unwrap();
+    });
+    assert!(w.chosen() == Some(Chosen::Fetch) && !w.agreed.model && !w.can_next());
+    shot(&w, "installer-options-texts");
+    act(&mut w, |ui| {
+        ui.find("Download: Qwen3-Embedding-0.6B, about 0.6 GB.")
+            .unwrap();
         ui.click("I agree to the licence of the model").unwrap();
     });
     assert!(w.agreed.model && w.can_next());
@@ -218,10 +294,22 @@ fn the_steps_clicked_through() {
         ui.click("Skip the model").unwrap();
     });
     assert!(matches!(sent[..], [Message::Stop]));
+    // the projector of a model is skipped as the model is
+    drop(w.update(Message::Said(Said::Part(
+        "Fetching the projector of the model",
+    ))));
+    drop(w.update(Message::Said(Said::Fetched {
+        done: 1_000_000,
+        of: 819_395_200,
+    })));
+    let sent = act(&mut w, |ui| {
+        ui.click("Skip the model").unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Stop]));
 
     // the end, as the thread of the window brings it: here the
     // model was not asked for, so that no server is
-    drop(w.update(Message::Model(aildb_installer::wizard::Chosen::Nothing)));
+    drop(w.update(Message::Other(Some(Other::Nothing))));
     let done = w.perform(&mut |_| {});
     drop(w.update(Message::Installed(done.map(Box::new))));
     assert_eq!(w.step, Step::Done, "{:?}", w.error);

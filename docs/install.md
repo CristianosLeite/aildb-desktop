@@ -30,9 +30,15 @@ gives no message.
    the place of the fetch.
 4. **Options.** The directory of the files, whether the commands
    are found by their names, whether a shortcut is made, and the
-   model: the one that is fetched, which is the one for the variant
-   that was chosen, with its licence to agree to, a file on the
-   disk, or none. A program that has the name of a
+   model, which is asked for as what will be indexed: texts and
+   documents always, and pictures as a question that a person
+   answers with yes or no. The answer chooses the model that is
+   fetched, the one of texts of the variant or the one that embeds
+   pictures as well, which is said with about what is fetched for
+   it and has its licence to agree to; a file on the disk, or no
+   model, is taken in the place of an answer. The step installs
+   once the question is answered, and says beside its button what
+   it still waits for. A program that has the name of a
    command already is said there, with the choice to give it
    another name.
 5. **Install.** The part that is running, and for a fetch a bar and
@@ -70,9 +76,13 @@ server, while one that the installation needs is missing.
 | The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
 | The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
 | The model Qwen3-Embedding-0.6B | Apache License 2.0 | when it is fetched |
+| The model Qwen3-VL-Embedding-2B and its projector, as the files of GGUF that gorse-io publishes | Apache License 2.0 | when it is fetched |
 
 The first three are one agreement, the second step of the window;
-the other two are asked where the variant and the model are chosen.
+the others are asked where the variant and the model are chosen.
+The agreement to the licence of a model is to that of the model
+that the answer chooses then: it is asked again when the answer is
+another, since the model is.
 `--silent` installs only with `--accept-licences`, which agrees to
 all of them, and `--licences` prints every text.
 
@@ -158,8 +168,13 @@ finds which fits:
   away. It works if it lists a device that is no processor; if it
   does not start, as on a machine without the library of Vulkan, its
   first line of error is why.
-- A card of NVIDIA is known by `nvidia-smi -L`, the command that
-  comes with its driver. With one, the variant of CUDA works.
+- A card of NVIDIA is known by `nvidia-smi`, the command that comes
+  with its driver, which is asked for the name and the memory of
+  each card (`--query-gpu=name,memory.total
+  --format=csv,noheader,nounits`). With one, the variant of CUDA
+  works. A line of its answer is a card where it is a name, a comma
+  and a memory that is a number or `[N/A]`; any other line, as a
+  warning that the driver prints before its answer, is of no card.
 
 What is taken without a choice is `metal` where the installer has
 it, then `cuda` for a card of NVIDIA, then `vulkan` for a card of
@@ -167,10 +182,31 @@ its own (`"kind":"gpu"`), then `cpu`. A card that is a part of the
 processor (`"kind":"igpu"`) makes Vulkan an offer, and the processor
 is taken.
 
+Since 2026-12-15 `cuda` and `vulkan` are taken without a choice only
+for a card of 4 GiB of memory or more (4294967296 bytes), as the
+driver of NVIDIA says it for `cuda` and as `aildb devices` says it
+for `vulkan`. A card of less is as one that is a part of the
+processor: its variants work, are offered and can be chosen in the
+window or named with `--variant`, and the processor is taken, with
+the model of the processor. The line of such a variant says after
+the name of each such card, and of no other, that it has less than
+4 GiB of memory, as `A small card (less than 4 GiB of memory), A
+part of the processor`, also where another card has the variant
+taken, as `A small card (less than 4 GiB of memory), A card`, and
+not what is taken, which the mark of a variant says: beside a card of NVIDIA of 2 GiB, a card of
+4 GiB that Vulkan lists has `vulkan` taken. The model that is fetched for a card is a file of
+639150592 bytes, and a person reported on 2026-12-15 that the
+variant of Vulkan did not run a model on a notebook with a GeForce
+MX110; what its `aildb` printed was not kept, so no figure of that
+run is here, and the run is to be made again
+([TODO.md](TODO.md)). A card that does not say its memory, 0, is
+taken as before, and so is the one variant of macOS, whose card
+shares the memory of the machine.
+
 `aildb-installer --detect` prints what was found: a line
-`nvidia: NAME` for each card of NVIDIA, and for each variant of the
-installer whether it works, whether it is the one taken, and what
-it computes on or why it does not.
+`nvidia: NAME, MEMORY MiB` for each card of NVIDIA, and for each
+variant of the installer whether it works, whether it is the one
+taken, and what it computes on or why it does not.
 
 A variant for a card is asked again once its files are written:
 `aildb devices` of the executable in its place must list a card. If
@@ -192,17 +228,94 @@ The variant of CUDA has the libraries of CUDA in it and is too
 large to carry. A release has it as a file, and an installer is
 built with its address, its SHA-256 and its size (`AILDB_CUDA_URL`,
 `AILDB_CUDA_SHA256`, `AILDB_CUDA_BYTES`); it then offers `cuda` and
-fetches the file into the directory of temporary files when that
-variant is taken. Built without them it offers no `cuda`, and the
-file is named by `--payload FILE --variant cuda`.
+fetches the file when that variant is taken. Built without them it
+offers no `cuda`, and the file is named by
+`--payload FILE --variant cuda`.
+
+The file is fetched into a directory of the installer among the
+caches of the user, which the installer makes for the user alone
+where the system has such a thing and which no other program
+writes in: `aildb-installer` in `$XDG_CACHE_HOME` or `~/.cache` on
+Linux, in `~/Library/Caches` on macOS and in `%LOCALAPPDATA%` on
+Windows. It has three names there, each with the first 12
+characters of the SHA-256 of the archive: `cuda-<12>.tar.gz`, the
+archive once it is whole; `cuda-<12>.tar.gz.part` while it is
+fetched; and `cuda-<12>.json`, a record of the sum of the archive
+and of what the part is known by, as the manifest says it of the
+part of a model (`bytes`, `sha256`, `whole`). A fourth name,
+`cuda-<12>.lock`, is a file with no byte that an installer holds
+locked by the system from before it reads the record until the
+variant is installed, or its fetch has ended otherwise, and takes
+away as it gives the lock up. While it is locked the other three
+names are of an installer that is at work: another installer that
+is asked for the variant fetches nothing, changes nothing and
+fails with `another installer is fetching the variant of CUDA into
+<directory>`, and `--clean-cache` leaves them. The system gives
+the lock up when the process ends, however it ends, so a fetch of
+an installer that was ended is gone on with, and cleaned, as
+before. A part is gone on
+with only where the record is of that archive and the file is the
+whole of what the record says was left, or begins so where the
+installer was ended while it added to it, or has no byte. An
+archive that is there is used only once it was read to its end and
+has the SHA-256 that is expected. The record is made only where
+nothing has its name, and written again only while the file under
+its name is, byte for byte, the record that the installer read or
+wrote last. A file under the name of the record that is no record
+as the installer writes one (its two members and no other, with
+the sums as 64 characters), or that is the record of an archive
+with another SHA-256 that begins with the same 12 characters, is
+someone's, and so is any other file under the name of
+the part or of the archive, and a name that is a link: it stays as it is, no server is asked, and the
+installation fails with a line that names the file and says to
+move it away. The archive takes its name only where nothing has
+it, as a file of a model does. Once the variant is installed the
+archive and the record are taken away, and the directory where
+nothing is left in it; what a fetch that was stopped or cut left
+there is said, with its bytes, and `--clean-cache` takes it away
+([without a window](#without-a-window)). Each goes only while it is the file that
+the installation used: the archive while its name is the one of
+the file that was read for its sum, which the installer holds open
+until then, and has its length; the record while its bytes are the
+ones that were written last. A file that has one of the two names
+by then and is another stays, and a note of the installation names
+it. A fetch that was stopped or cut and an
+installation that failed leave what came there for the next time,
+and nothing takes it away if there is none. Until 2026-12-16 the
+file was `aildb-cuda-<SHA-256>.tar.gz` in the directory of
+temporary files, where every program writes: a file that was there
+under the name of its part was added to, and removed when it had
+not the sum, and one under the name of the archive was written
+over. `installer/tests/wizard.rs` has, through the installation of
+the window, a connection that is cut after 19 bytes and the fetch
+that goes on from them, a file of a person under the name of the
+part, with and without a record of a fetch, one under the name of
+the archive, there before the fetch and put there during it, and
+the archive that is expected there already;
+`installer/tests/cache.rs` stops a fetch, goes on with it, puts
+back the record and the part as they were while bytes were added,
+and reads the record at each; it and `wizard.rs` put a file that
+is no record, and the record of another archive, under the name of
+the record, and `cache.rs` writes over the record while the
+payload is fetched. `wizard.rs` moves the archive away once it is
+unpacked and puts another file under its name, which is there
+after the installation with a note, and `cache.rs` does it with a
+file of the same bytes, with a record that was written over and
+with one that came where none was.
 
 ## The model
 
 aildb computes embeddings with a model file of GGUF, and the window
 asks for one before it indexes. The installer fetches one of two,
-by the variant that is installed, into the directory `models` of the
+by the variant that is installed, or the one that embeds pictures
+where a person chose it ([a model of pictures](#a-model-of-pictures)),
+into the directory `models` of the
 installation, from the repository of its authors at a revision, and
-takes the file only if its SHA-256 is the one below:
+takes the file only if its SHA-256 is the one below. The file is
+kept under a name of its revision,
+`models/<the first 12 characters of its SHA-256>/<file>`, so that
+another revision of a model is never written over the one that is
+installed ([the manifest](#the-manifest)):
 
 | Variant | Model | File | Bytes | Revision | SHA-256 |
 |---|---|---|---|---|---|
@@ -246,11 +359,62 @@ without the file and a model that is there already.
 card whose `aildb` lists none: the text of the step and the settings
 after the installation name the same model.
 
-A file is written as `<name>.part` and takes its name once it is whole
-and its SHA-256 is that one. A fetch that was interrupted goes on
-from the bytes that are there, by a request for the rest; a server
-that answers with the whole file has it written anew. A file that
-is there with that SHA-256 is not fetched.
+A file is written as a part and takes its name once it is whole
+and its SHA-256 is that one. The part of a file of a model is in a
+directory of its own in the one of the models,
+`models/fetching/<the first 12 characters of the SHA-256>-<name>.part`,
+where no other program writes ([the manifest](#the-manifest) has
+why); the archive of the variant of CUDA is written as
+`<name>.part` beside its file, in a directory of the installer
+([the variant](#the-variant)). A
+fetch that was interrupted goes on
+from the bytes that are there, by a request for the rest, where
+what is there is known to be its own; a server
+that answers with the whole file has it written anew. Nothing is
+fetched over a file: a file takes its name only where nothing has
+it, and one that is there with that SHA-256 is found by the
+installation, which does not fetch then.
+
+A file under the name of the model that no installation listed is
+someone else's. If it is the file that would be fetched, it is used
+and never written nor listed, so that no removal takes it away; any
+other is left as it is, and the model is not installed. Since
+2026-12-16 that is asked of each file again when its turn comes,
+and not only before the first is fetched, which takes minutes for a
+model of two files: a file that was put under the name of the
+projector by then stops the model, and one of someone else that is
+gone by then is fetched. A file that this installation fetches under
+a name that no installation listed takes that name only while no
+file has it: it is given the name as a second name of the part
+(`link`, `CreateHardLink`), which no system makes over a file that
+is there, and the name of the part is taken away then, so a file
+that is put there while the other is fetched stays, with the part
+beside it. On a file system that gives a file no second name the
+name is looked at and the part renamed, which does not stop a file
+that is put there between the two. Before the settings are written
+every file of the model is read once more, and a file that is gone
+or is another by then leaves the window without a model, with a
+line that says which. Such a file is no file of the installation
+any more, though the installation fetched it: someone took it away
+or put another under its name since. Whenever the model is not
+installed, for that or for any other reason, each file of it that
+the manifest lists is read, and one that is gone, is no file, cannot
+be read or has another SHA-256 is taken out of the manifest before
+it is saved, so that the removal leaves what has the name. A file
+that cannot be read may be the one that was fetched, a gigabyte
+that nothing takes away any more: a line names it and says that a
+removal leaves it. A file
+that is still the one that was fetched stays listed, as the model
+does whose projector was not fetched. `installer/tests/model.rs`
+puts another file under the name of the model while the projector
+is fetched, with a projector that is fetched and with one that is
+not, takes the model away then, and does the same over an
+installation that had the model, and reads the manifest that was
+saved and the file after a removal. It also puts another file
+under the name of the projector while the model is fetched and
+while the projector is, and moves a projector of someone else away
+while the model is fetched; `installer/tests/fetch.rs` has the name
+taken at each of those moments.
 
 The model is then named in the settings of the window, `gui.json`,
 with the prefixes it asks for, its name and whether it is the one
@@ -273,25 +437,227 @@ An installation is whole without the model. If it cannot be
 fetched, the installer says so in a line and what it did stays; the
 window then asks for a model as it did.
 
-A file that has the name of the model in that directory already,
-and that no installation fetched, is someone else's. If it is the
-model, by its SHA-256, nothing is fetched and the settings name it;
-otherwise the installer says in a line that it was left as it is.
-In both cases it is in no manifest, and the removal leaves it. The
-same holds for a part of a fetch that no installation began. The
+### A model of pictures
+
+Since 2026-12-16 a person may take, in the place of the model of
+texts of the variant, one that embeds pictures as well as texts:
+Qwen3-VL-Embedding-2B, which is two files, the model and its
+projector (`docs/embedding.md` of aildb). Nothing fetches it but
+the word of a person: in the window the answer that pictures will
+be indexed, and without a window the option `--picture-model`.
+Whoever takes it fetches that pair and no model of texts, since it
+embeds texts too. The engine reads pictures of PNG and of JPEG, and
+the step names those two.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `Qwen3-VL-Embedding-2B-Q4_K_M.gguf`, the model, 4 bits | 1107410656 | `feec6d40b22cacd3860863fb2e2fa2c3d20e4842dd6a65f290a3d501ab44ed1e` |
+| `mmproj-Qwen3-VL-Embedding-2B-F16.gguf`, the projector, 16 bits | 819395200 | `d35b24beca8f743ed2ebd56fb357881b90457d2509fea5521cd71a28378f790a` |
+
+Both are fetched from
+`https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF` at the
+revision `608fc16365b286124e1f908e2603a981a3759994`. The authors of
+the model, Alibaba Cloud, publish no file of GGUF of it: these are a
+conversion that gorse-io publishes, under the Apache License 2.0 as
+the model is, and the licence that is shown and agreed to names
+both. The two sums were computed with `sha256sum` on 2026-12-16 from
+copies of the files on the disk of the machine of the tests, and on
+that day `curl -sI` of the address of the model at that revision
+answered with `x-linked-size: 1107410656` and that sum as
+`x-linked-etag`, and `x-repo-commit` the revision. No file was
+fetched from that address by the installer: the tests fetch from
+servers of their own.
+
+Since 2026-12-16 the step of the options does not offer the models
+by their names: it asks what will be indexed, as lines one under
+another.
+
+```
+What will you index?
+✓ Texts and documents   text, PDF, Excel and Word
+  Pictures              PNG and JPEG                        [Yes] [No]
+Other: [use a model file that is on this disk] [fetch no model now]
+```
+
+The first line is no question, since every model embeds texts. The
+line of pictures is one, and neither answer is taken when the step
+opens, also over an installation that is there: the step takes
+nothing else from such an installation either, and a model that it
+fetched is found by its sum and not fetched again. No to pictures
+is the model of texts of the variant, and yes is
+Qwen3-VL-Embedding-2B with its projector. A line under them says
+what is fetched and about how much, before the answer for both and
+after it for the model it chose, here with a variant for a card:
+
+```
+Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.
+Download: Qwen3-Embedding-0.6B, about 0.6 GB.
+Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts too, and is larger and slower than the model of texts.
+```
+
+and with the variant of the processor the model of texts is
+`nomic-embed-text v1.5, about 84 MB`. Since 2026-12-17 the line is
+of what is still fetched where the installation in the directory
+of the files has files of the model: a file that its manifest
+lists, under the name of its revision or under its name alone, and
+that is there with the length of the model's, is not fetched, and
+the line says so, for a model that is whole, for one of two files
+of which one is there, and before an answer:
+
+```
+Qwen3-VL-Embedding-2B is installed already: nothing is fetched. Its files are checked when the installation runs.
+Download: Qwen3-VL-Embedding-2B, about 1.1 GB, the file Qwen3-VL-Embedding-2B-Q4_K_M.gguf: its other file is installed already. It embeds texts too, and is larger and slower than the model of texts.
+Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, installed already.
+```
+
+No file is read for that line, since the step is drawn from it: a
+file that is another with the same length is found by the
+installation, which reads each file for its sum and fetches the
+one that is not the model's. The line follows the directory of the
+files as it is typed. It said `Download:` and the size of the
+whole model whatever was installed. Under that line are the
+agreement to the licence of the model that the answer chose, which
+is asked again when the answer is another, and then the note of
+that model. `Install` gives nothing until the question is answered
+and the licence agreed to, and a line beside it says which is
+missing: `Say whether you will index pictures, or take another
+model.`, `Agree to the licence of the model.`, and for the other
+things the step needs `Name the model file.` and `Name the directory
+of the files.`
+
+A file on the disk and no model are the small line `Other:`. One
+that is taken puts the question aside: its buttons give nothing, no
+answer is needed, and nothing is said to be fetched; a third button,
+`back to the question`, leads back to it with the answer and the
+agreement it had. What each of the two does is as it was.
+
+The question is of the window alone. A command line says what it
+means by its options: `--silent` fetches the model of texts of the
+variant unless `--picture-model`, `--model` or `--no-model` is
+named, and asks nothing.
+
+The figures are
+computed from the bytes of the files that are fetched
+(`model::about`): megabytes without a fraction below a hundred of
+them and gigabytes with one decimal from there on, of powers of
+ten, and the sum of the two files for the pair. That the pair is
+slower is said without a figure: none was measured beside the
+models of texts. The note under the agreement names the two files
+with their sizes, the repository and who made the conversion.
+`--help` says the three models with those sizes, and `--silent`
+prints `the model <name> is fetched: <size>` before it fetches one,
+of the model that the installation fetches
+([without a window](#without-a-window)). The step of the
+installation in the window says the same under the part that runs,
+as `Download: <name>, <size>.`, while the bytes of a fetch are
+shown. Where files of the model are there, the installation reads
+them first, under the part `Checking the model that is installed`,
+and says what is fetched once it knows: the size is of the files
+that are missing, with their names, and where none is missing the
+part stays, no part of a fetch is said, and the line is
+`<name> is installed already: nothing is fetched.`
+
+The two files are fetched one after the other, each as the one file
+of a model of texts is: as a part in `models/fetching` until it is whole and its
+SHA-256 is the one above, after what a fetch before left, and not
+at all where the file is there with that sum. Before either is
+fetched both names are looked at, so that a file of someone else
+under the name of the projector has nothing fetched for the model
+either. The model is named in `gui.json` only once both are there,
+with the projector as `projector`, with no prefix and without
+`card`, since it was chosen for neither a card nor the processor:
+the Index view of the window then begins, for a directory that has
+no index, with both inputs filled (`docs/desktop.md`). It is given
+no prefix because `docs/evaluation.md` and `docs/index.md` of aildb
+measured it with none; whether the instruction of Qwen3-Embedding,
+or the one its authors give, finds more with it was not measured,
+and waits for review.
+
+A projector that cannot be fetched, whose sum is another, or whose
+fetch is passed over is a model that was not installed: the line
+says so with the reason, `gui.json` is not written, and the window
+asks for a model. The file of the model that was fetched before it
+stays in the directory of the models and in the manifest, as the
+part of a fetch that was stopped does: the next installation finds
+it by its sum and fetches the projector alone, and a removal takes
+away what is there. It is not removed at once, since it is more
+than a gigabyte that a second try would fetch again.
+
+Where a variant for a card does not compute on one here, the pair
+stays the model: it was chosen for what it embeds and not for the
+card. Whether it should be refused, or a person warned, with the
+variant of the processor or with a card of little memory is not
+decided: nothing refuses it, and `docs/embedding.md` of aildb has
+what a picture cost on a processor. The limit of 4 GiB
+by which a variant for a card is taken is as it was. Nothing checks
+the room on the disk before a fetch, of this model or of another.
+
+A file that is already where the model goes, in the directory of
+its revision, and that no installation fetched, is someone else's.
+If it is the model, by its SHA-256, nothing is fetched and the
+settings name it; otherwise the installer says in a line that it
+was left as it is, and that the model is fetched once it is moved
+away. In both cases it is in no manifest, and the removal leaves it.
+A file with the SHA-256 of the model under its name alone in
+`models`, where an installer of before 2026-12-16 kept it and a
+person may have put it, is the model too, used where it is; any
+other file under that name is not looked at, and is not in the way.
+The
+same holds for a part of a fetch that no installation began, also
+one that is begun while this installation waits for its server: a
+part that no installation listed is made by the fetch when the first
+byte comes, and only where no file has its name
+(`OpenOptions::create_new`), so a file that was put there since the
+names were looked at is not written over. The installer says in a
+line that it was left as it is, and lists neither it nor the file. A
+part that an installation listed, one of no bytes too, is the one
+the fetch goes on with. The part of a fetch is the file that the
+fetch opened or made: where that file was moved away or taken away
+while it was written, or another file has its name by then, a fetch
+that is stopped or interrupted leaves no part of the installation,
+and one that came to its end gives the name of the model to nothing
+and says that the part is not the file that was fetched any more.
+The name of the part is taken out of the manifest then, and what
+has it stays. The
 model is listed in the manifest once it is whole, and not before: a
 fetch that fails lists nothing that the removal would take away
-later.
+later. Its part is listed before it is written and
+stays listed only while a fetch left it: one that was stopped or
+whose connection ended has what came, which the next installation
+goes on from and the removal takes away while it is that part
+still, which is said below. A fetch that the server
+refused before a byte came, where no part was, and one whose bytes
+were not the file that is expected, which takes them away, leave no
+part, and its name is taken out of the manifest, for the one file
+of a model as for a projector: a file that someone writes under
+that name later is not removed with the installation.
+`installer/tests/model.rs` has a server answer 404 and one send
+other bytes, for both, writes a file under the name of the part
+afterwards and finds it after the removal, and has the part of a
+fetch that was stopped listed and removed;
+`installer/tests/fetch.rs` has what a fetch says of its part
+beside what is on the disk. Both have a server that is asked and
+held back while a file is written under the name of the part: the
+file has its bytes after the installation and after the removal.
+And both move the part away while it is written, with and without
+another file put in its place, and stop the fetch or let it end.
 
 ## On Linux
 
 | What | Where |
 |---|---|
 | The files of the payload, the installer itself as `aildb-installer`, and `installed.json` | `$XDG_DATA_HOME/aildb`, or `~/.local/share/aildb` |
-| The model | `models` in that directory |
+| The model | `models` in that directory, each file in a directory of its revision |
 | Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
 | The desktop entry `aildb-desktop.desktop` | `applications` of `$XDG_DATA_HOME` |
 | Its icon `aildb-desktop.svg` | `icons/hicolor/scalable/apps` of `$XDG_DATA_HOME` |
+
+The window names itself `aildb-desktop` to the desktop, as its
+application id on Wayland and as its class on X11, and the entry is
+named so, with `StartupWMClass=aildb-desktop` for X11: a shell finds
+the entry of the window by that name and shows the window, in its
+dock and in its list of windows, with the icon of the entry. A window
+that is started where no entry was installed has no icon there.
 
 Where `~/.local/bin` is not among the directories of `PATH`, the
 line `export PATH="$HOME/.local/bin:$PATH" # added by aildb-installer`
@@ -313,7 +679,7 @@ in no manifest, and the removal leaves it.
 |---|---|
 | The files of the payload, the installer itself and `installed.json` | `~/Applications/aildb.app/Contents/MacOS` |
 | `Info.plist`, which makes that directory an application whose executable is the window | `~/Applications/aildb.app/Contents` |
-| The model | `~/Library/Application Support/aildb/models` |
+| The model | `~/Library/Application Support/aildb/models`, each file in a directory of its revision |
 | Links to `aildb` and `aildb-desktop` | `~/.local/bin` |
 
 The bundle is the window among the applications, so it is the
@@ -334,7 +700,7 @@ bundle, which waits for review.
 | What | Where |
 |---|---|
 | The files of the payload, the installer itself as `aildb-installer.exe`, and `installed.json` | `%LOCALAPPDATA%\Programs\aildb` |
-| The model | `models` in that directory |
+| The model | `models` in that directory, each file in a directory of its revision |
 | The directory of the files, among those of the commands | the value `Path` of `HKEY_CURRENT_USER\Environment` |
 | The shortcut `aildb.lnk` | `Microsoft\Windows\Start Menu\Programs` of `%APPDATA%` |
 | The entry of the installed programs | `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\aildb` |
@@ -384,6 +750,245 @@ then, and the installer says which file it is. So is a desktop entry
 or another file of that kind that an installation would write. A
 directory that has other names in it is installed into, and the
 removal leaves them.
+
+Since 2026-12-16 the manifest keeps, in a member `sums`, the SHA-256
+of each file of a model that an installation fetched, or found to
+be the file of the model under a name that an installation listed:
+the model and, where it has one, its projector. No other entry has
+a sum. The files of the payload are written again by every
+installation and are not kept across one, and the part of a file
+that is being fetched is known in another way, below. A file of a
+model is taken away, by the removal and by an installation that
+has another revision of it in its place, only
+while it has the sum that was kept: one that was changed since, or
+that someone put under the name, or that cannot be read, stays
+where it is, is listed no more, and a line names it. No
+installation writes over a file of a model: the name of a file is
+of its sum, so what is under the name of the file that is asked for
+and is another file was changed, or put there, by someone, and an
+installation that finds it installs no model, says which file it
+is and that the model is fetched once it is moved away, and the
+window asks for a model. A file that an installation listed and
+that is gone is fetched again, and takes the name only while no
+file has it. That is a read of every file of the model, 1.9 GB for
+the model of pictures, in a removal and in an installation over
+another.
+
+The part of a file of a model that is being fetched is written in
+`models/fetching`, a directory that the installation makes for a
+fetch and takes away once nothing is in it, under a name that has the first
+12 characters of the SHA-256 of the file that is fetched: the part
+of another revision is another file. It is listed in the manifest
+while it is there, and the manifest says in a member `parts` what
+is known of it: a number of bytes, their SHA-256, and whether they
+are the whole part (`whole`). An installation that returns with the
+part there, stopped or interrupted, reads the part and says its
+whole length and sum. The next installation goes on with it, and a
+removal takes it away, only while the file under its name has that
+length and that sum: a part that was left with no byte is known
+again only in a file that has none. A fetch that begins a part
+says the first bytes that came, before it writes them, with `whole`
+false: an installer that is ended while it fetches leaves a part
+that has those bytes and what came after them, which the next
+installation goes on with and a removal takes away while it begins
+so. An installation that goes on with a part that was left says
+the same of it before it adds the first byte: what the manifest
+knew as the whole part is then what the part begins with, with
+`whole` false, since the part has more bytes from then on, and an
+installer that is ended while it adds to the part leaves one that
+is known again. What a part begins with is asked only of a file in
+`models/fetching`. Until 2026-12-16 the part was `<name>.part`
+beside the file of the model, a name that another fetch of that
+file takes too, and a file that began as the part did and went on
+otherwise was added to, or taken away: no part beside its file is
+gone on with or removed any more, whatever a manifest says of it. An
+installation that finds one listed leaves it where it is, lists it
+no more, says in a note where it is and that it may be moved away
+or removed, and fetches the model, whose part has another name; a
+removal leaves it with a line. One that has no byte goes, since
+nothing is lost with it. A file in `models/fetching` that the
+manifest does not list, or that is not as the manifest says, is
+left as well and listed no more: under the name of the part that is
+to be written it is an error that names it, before a server is
+asked, and the model is fetched once it is moved away. And the file
+takes its name among the models only with the SHA-256 that is
+expected, whatever the part began with; a part that has another sum
+once it is whole is removed. What a manifest of 2026-12-16 said of
+a part, a number of bytes and a sum without `whole`, is not read.
+An installer of 0.1.0 does not read the member and takes every
+part that is listed away. To know a part again is a read of it, at
+most the size of the file less one byte, when an installation finds
+it, and again where it leaves it.
+`installer/tests/model.rs` stops the fetch of a projector, and then
+installs again, which asks the server for the bytes from the
+length of the part on; removes; puts another file under the name
+of the part and removes, and installs. It stops a fetch before the
+first byte and does the same with a file that has bytes under the
+name of the part, and with the part as it was. It puts back the
+manifest and the part as they were while a fetch ran, which is what
+an installer that was ended leaves, and installs again; it does
+that also with a part that was left by a fetch that was stopped
+and that the next installation was adding to; and it
+lists a part beside the projector with what it begins with, puts a
+file there that begins so and goes on otherwise, and removes, and
+installs. `installer/tests/manifest.rs` has a part as it was left,
+with more bytes, with other bytes, with fewer and with none, of
+both kinds, and beside a file, and `installer/tests/fetch.rs` what
+a fetch says of a part it begins.
+
+Another revision of a model that is installed is fetched beside
+it. Every file of it is written under the name of its own revision,
+each is read for its sum once all are there, and only then are the
+settings of the window written, once, a file that takes the place
+of the other (`gui.json`). So the settings name
+files that are there and are of one revision, those of before or
+those of now, whenever the installer is ended, and whichever file
+could not be fetched: until 2026-12-16 a file was fetched over the
+one of the revision before, and an installer that was ended, or a
+server that had not the second file, left the settings naming a
+model and a projector of two revisions. A file of the next revision
+that was fetched before another could not be stays, listed, for the
+next installation, which fetches what is missing and writes the
+settings.
+
+The files of the revision before stay where they are, listed in
+the manifest still. An index keeps the path of the model it was
+made with, and a refresh of it reads that file: the engine knows a
+model by the SHA-256 of its file, so an index goes on with its
+records where the same bytes are named under another path, and
+embeds everything again with a model that is another. The
+installer does not know which indexes there are, so it takes away
+no model that one may read. One note of the installation says how
+many files stay and about how much they are, both revisions of the
+model of pictures being 3.8 GB, and a removal takes them away with
+the rest. The note names the files in the installation that made
+them the files of before, the one that fetched or first listed a
+file of the other revision, and not in each installation after
+it: the manifest lists them. What it says they are is their size
+on the disk at that moment, with no read of them, so a file that
+was changed since is counted though it would be left.
+`--drop-old-models` takes away the files of before of the model
+that is installed, and of no other model, once the settings name
+the other, each while it has the sum that the manifest kept of it,
+and the directory of a revision with its last file; one that was
+changed stays then, with a note, and is listed no more. An index
+that was made with a file that is taken away cannot be refreshed
+until its model is named again in the window: with a file of the
+same bytes it keeps its records and embeds nothing, and with
+another revision every file of it is embedded again. The window of
+the installer has no such choice yet. The part of a fetch of
+a revision before is of no index and goes either way.
+
+A model that an installer of before 2026-12-16 fetched is under its
+name alone, `models/<file>`. Where it is the file that is asked
+for, by its sum, it is kept where it is and the settings go on
+naming it: nothing is fetched and nothing is moved. Where another
+revision is asked for, that one is fetched under its own name, and
+the file under the name alone is as the file of any revision
+before. The place that an installation listed is the place of the
+model for as long as its file is there: a copy of the same bytes
+under the other name, the name alone beside a file of a revision
+or the reverse, is not taken for the model, is not listed and is
+not taken away. Until 2026-12-16 the copy under the name alone was
+taken, the settings were written for it and the file that was
+installed was removed, and an index that named that file was
+refreshed no more. A file under the name alone that no
+installation listed is used, and nothing fetched, only while
+nothing is in the place of the revision.
+`installer/tests/model.rs` has a server that has not the next
+revision of the projector, of the model, of the projector once the
+model was fetched, and of a model of one file, then asks again, and
+reads the manifest, the files and the settings after each. It
+keeps what is in the directory of a person when the fetch of the
+projector of the next revision begins, while it comes, and when
+both files are there and the settings are not yet written, puts it
+back once the installation returned, which is what an installer
+that was ended then leaves, reads the settings, and installs again.
+It has an installation whose model is under its name alone
+installed over, with the same model, with another revision and
+with another revision after the file was changed, each asked to
+drop what was there. And it installs the same model again with a
+copy under the other name, in both directions, and another
+revision with and without `--drop-old-models`, and reads the
+settings, the manifest, the note and the files.
+
+Before a model is fetched the installer asks the system how many
+bytes the user can still write on the disk of the directory of the
+models (`statvfs` on Linux and macOS, `GetDiskFreeSpaceExW` on
+Windows), and compares that with what is still to come: the bytes
+of the files that are missing, less what the part of each has, and
+a margin of 32 MiB (33,554,432 bytes) that is left free: what is
+written beside the files, and what a file system keeps of its own
+for them, is far below it, and another program that writes
+meanwhile does not find the disk full to its last byte. The number
+is chosen, and was not measured.
+With less room than that no server is asked and nothing is written:
+the model is not installed, and the note says how many bytes are
+still to be fetched, to which directory, how many are free and the
+margin. A
+file takes its name as a second name of its part, so that nothing
+is needed twice. Another revision of a model is fetched beside the
+one that is installed, so it needs the room of its own files while
+the others are there. Where the system does not say what is free,
+and for a file whose size the installer does not know, the fetch
+is tried. A disk that fills while a file is fetched ends the fetch
+with an error that says so; what came stays in the part, listed,
+and the next installation goes on from it. The archive of the
+variant of CUDA is asked for in the same way before it is fetched,
+on the disk of the directory of the installer.
+
+Before a file of an installation is written, of any variant, the
+disk of the directory of the files is asked for the bytes of the
+files of the payload, as the archive says them before each file,
+the uninstaller and the same margin. The archive of CUDA is in the
+directory of the installer, which may be on another disk, so its
+own bytes are not counted here. An installation over another keeps
+the files that were there until it is whole, so it is asked for
+all of its files. With less room nothing is written and the
+installation fails with the bytes of the files, the bytes that are
+free and the margin; a write that fails after that is an error as
+before, and what was written is taken away.
+`installer/tests/fetch.rs` has the comparison with numbers of its
+own and what this system says of a directory,
+`installer/tests/payload.rs` the comparison for the files of a
+payload and the bytes that an archive says of each, and
+`installer/tests/model.rs` a model with a file of more bytes than
+a disk has, whose servers are not asked, with and without a part
+of it there. No test fills a disk.
+
+A file of a model that is there when an installation begins is read
+to its end twice, 1.9 GB each time for the model of pictures: once
+when the installation finds it, for its SHA-256, and once right
+before the settings are written. What the installation asks of the
+file in between, when the turn of each file comes, is answered by
+the sum of the first read; the last read is of the file as it is
+then, and a file that is another by then is not named in the
+settings. A file that is fetched is read by the fetch, once it is
+whole, and once more before the settings. Until 2026-12-16 the file
+was read each time the installation asked about it, where it chose
+the place of the file and at each of its two looks at what is its
+own to fetch. An installation says each of these reads to
+what listens to it (`Said::Read`), which is how
+`installer/tests/model.rs` counts them, for a model of two files
+that is fetched, that is there under the names of its revisions
+and that is there under its names alone, and changes a file after
+the first read.
+
+A manifest that an installer of before 2026-12-16 wrote has no sum.
+A file that it keeps is taken away where its SHA-256 is that of a
+file of a model that this installer offers, and stays otherwise,
+with the same line; an installation over it keeps the file that is
+the one it would fetch, and writes its sum from then on, and leaves
+any other. An installer of 0.1.0
+reads a manifest with the member `sums` and does not look at it:
+its removal takes every file that is kept away, and an installation
+by it over this one writes a manifest without sums.
+`installer/tests/model.rs` changes a model after its installation
+and removes it, installs over it with the same model and with
+another revision, changes it while the other revision is fetched,
+and does the same with a manifest whose sums the test took out;
+`installer/tests/manifest.rs` has the file of the manifest and
+each kind of file that is kept.
 
 An installation over another takes nothing of the other away before
 it is whole itself, and leaves the manifest of the other as it is
@@ -502,15 +1107,44 @@ The settings of the window are the user's: they are in no manifest
 and stay when the installation is taken away. A model they name
 that is gone is not given to a new index.
 
+### Going back to 0.1.0
+
+The installer and the window of 0.1.0 read an installation of this
+version, and know nothing of what it keeps since 2026-12-16. On
+2026-12-16 the code of the installer and of the settings at the
+tag `v0.1.0` was run on Linux on installations that the revision
+`d05cc55` of this one made, and this is what it did:
+
+- An installation by the installer of 0.1.0 over this one fetched
+  the model of texts a second time, to its name alone in the
+  directory of the models (`models/<file>`); the file in the
+  directory of its revision stayed, and the manifest that was
+  written had no member `sums`.
+- The window of 0.1.0, when it read and saved settings that name
+  the model of pictures, wrote them without `projector` and `name`:
+  the model is then one of texts to it, and the projector is named
+  again in the window of this version.
+- The uninstaller of 0.1.0 took away a model that was changed after
+  its installation, which this one leaves, and said nothing.
+
+So before an installer of 0.1.0 is started over an installation of
+this version, or its removal is, a file of a model that was
+changed, or that is to stay, is copied to a place outside the
+directory of the installation; and after it the projector is named
+again where the window of this version is used again. Nothing of
+this was seen on Windows or on macOS.
+
 ## Without a window
 
 ```
 aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                 [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                [--no-model | --model FILE] [--mcp DIRECTORY]
+                [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
+                [--drop-old-models]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
+aildb-installer --clean-cache [--dir DIRECTORY]
 aildb-installer --version
 ```
 
@@ -533,6 +1167,76 @@ the system. `--no-path` makes no links and changes no profile, and
 directory that is named, or the one the executable is in when a
 manifest is beside it, or the one of the system.
 
+`--picture-model` fetches the model that embeds pictures as well as
+texts, with its projector, in the place of the model of texts of
+the variant ([a model of pictures](#a-model-of-pictures)); it is
+named with neither `--no-model` nor `--model`. `--drop-old-models`
+takes away the files of the model that an installation before this
+one kept and that the settings name no more, each while it is the
+file that was installed, and an index that was made with one of
+them is then given its model again, or is embedded again with
+another revision ([the model](#the-model)); without it they stay.
+`--help` says,
+under the lines above, each model that is fetched, with what and
+about how much it is, and what `--drop-old-models` does.
+
+A fetch that does not come to its end, of a file of a model or of
+the variant of CUDA, leaves what came for the next one, and says
+so: the note of the model that was not installed, the error of
+the variant that was not fetched in the window, and a line of the
+standard error of the command line end with `what came of the
+fetch is kept in <path>, <n> bytes, and the next installation goes
+on from it; aildb-installer --clean-cache takes it away`. For the
+part of a model in an installation whose directory was named
+(`--dir`), the command is said with that directory, whole and as
+one argument of a shell, `aildb-installer --clean-cache --dir
+'<directory>'`: without it the command is of the installation of
+the system, or of the directory its executable is in, and would
+take the part of that one away and leave this one. A directory of
+letters, digits and `/ \ . _ - :` alone is said as it is; another is
+between single quotes, and between double quotes on Windows. The
+part of the variant of CUDA is among the caches of the user, and
+its command names no directory. A part
+with no byte is not said. `--clean-cache` takes away what such
+fetches left, and nothing else: in the directory of the installer
+among the caches of the user, for each record that is one as the
+installer writes it and has the name that its sum gives, the part
+that the record says was left, an archive that has the sum of the
+record, which is read to its end for that, and the record; and in
+the installation of `--dir`, or of the place of the system, or of
+the directory that the executable is in, each part that the
+manifest keeps, while it is the part that was left by what the
+manifest says of it. It prints a line for each file, `removed
+<path>, <n> bytes` or `left <path>: <why>`: a part that is another
+file by now, an archive with other bytes, a file that is no record
+and a file that no record says anything of stay, and a part of the
+installation that is another file is listed no more. What an
+installer that is at work fetches of the variant of CUDA is not
+read and not touched: `left <part>: an installer is fetching it,
+and it is taken away once that one has ended`. No file of a
+model that is whole is touched. Without the option a part stays
+until the fetch goes on with it, whatever time passes.
+`installer/tests/cache.rs`, `model.rs` and `command.rs` have what
+is said, taken away and left, and a fetch from the first byte
+after it.
+
+Before it fetches a model it prints `the model <name> is fetched:`
+and about how much that is, as `about 1.9 GB, in two files`. Since
+2026-12-16 the line is of the model that is fetched, and is printed
+once the variant that was installed said its devices, right before
+the fetch: with a variant for a card that lists none here it names
+nomic-embed-text and its 84 MB, and with `--picture-model` the pair
+whatever the variant lists. It was printed before the installation
+began, of the model that was asked for. Since 2026-12-17 it is
+printed once the files of the model that are there were read for
+their sums, and is of what is missing: where one file of two is
+there it ends with `the file <name>: its other file is installed
+already`, and where every file is there the line is `the model
+<name> is installed already: nothing is fetched`. A model that
+cannot be fetched, as one whose name a file of someone has, is
+said whole, and the note says why it was not.
+`installer/tests/command.rs` has both with a payload whose `aildb`
+lists the processor alone.
 It prints one line when it is done, and what a person should know
 as lines `aildb-installer: ...` on the standard error. The statuses
 are those of aildb: 2 for arguments that are not those of the
@@ -625,14 +1329,23 @@ without `~/.local/bin` on `PATH`, over another installation, beside
 a program of the same name, with a payload that is not valid and
 with a shortcut that cannot be written, and compares the home after
 the removal with what it was; `detect.rs` has scripts in the place of
-`aildb` and `nvidia-smi` say what a machine has, and
+`aildb` and `nvidia-smi` say what a machine has, also a card of
+2 GiB, for which the processor is taken, one beside a larger card
+of another maker, one beside a part of the processor of more
+memory, and a warning of the driver before its answer, and
 `detect_fallback.rs` installs a variant for a card that lists none;
 `fetch.rs` fetches from a server
 of the test, whole, after a connection that was cut, after a fetch
 that was stopped, and a file with another SHA-256; `model.rs`
 installs with a model that is fetched, kept by an installation over
 it, not there, and on the disk, reads what a GGUF file says it is,
-and has the model that each variant is offered; `licences.rs` shows that every crate
+and has the model that each variant is offered, what is said of the
+size of each from its bytes, and the model of two files on two
+servers of the test: both fetched, kept by an installation over
+them, named in `gui.json` with the projector and taken away, not
+fetched before the licence is agreed to, and a projector with
+another SHA-256, one whose fetch is stopped and one whose name
+someone else has; `licences.rs` shows that every crate
 of the executables is named and is in `Cargo.lock`, that llama.cpp
 is among the texts, that nothing is written before each agreement
 an installation needs, and that the command refuses without
@@ -647,8 +1360,11 @@ compiled without the window. `wizard.rs` gives the state of the
 window the messages that clicks send and does the work of each as
 its thread does: the steps of an installation, with each button
 that waits, an installation that fails, the removal, the variant of
-CUDA fetched once its licence is agreed to, and the settings read
-by the code of aildb-desktop. `window.rs` draws every step without
+CUDA fetched once its licence is agreed to, the question of the
+pictures not answered, answered with no and with yes, the reason
+the step waits for and the licence asked again at each, a file and
+no model taken in the place of an answer and the way back, and the
+settings read by the code of aildb-desktop. `window.rs` draws every step without
 a display at 900x720 with the simulator of iced and clicks through
 them; `make shots` writes each as a PNG file.
 
@@ -802,3 +1518,20 @@ alone, against a server of the test. The installer was built
 without the text of the agreement of NVIDIA and says where it is
 read. In those runs the window of the installer was not opened, and
 neither was the window it installed.
+
+On 2026-12-16, on Linux x86-64, `make test` passed at the commit
+that has this paragraph, and `make shots` wrote the seventeen
+pictures of the steps of the installer. Of them the step of the
+options was looked at, with the card of a program that has the name
+of a command over the model: with the question not answered, the
+two lines, the line `Other:`, the sizes of both models and, beside
+`Install`, what the step waits for; answered with yes and with no,
+the answer marked, the line of what is fetched and the agreement
+to the licence in the window of 900 by 720 without a scroll, with
+the note of the model cut under it; and with a file taken, the
+buttons of the question dimmed and the way back. The two files of the model
+of pictures were not fetched from their address, by the installer
+or by hand: the tests fetch from servers of their own, and what was
+asked of the address is its headers. The window was not opened on a
+display, and no index was made with the pair by a window that an
+installer installed.

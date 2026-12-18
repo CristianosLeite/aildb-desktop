@@ -526,6 +526,77 @@ pub fn settings(env: &Env) -> Option<PathBuf> {
     base.map(|base| base.join("aildb").join("gui.json"))
 }
 
+/// The directory in which the installer keeps what it fetches
+/// before it installs, the payload of CUDA: one of its own among the
+/// caches of the user, which no other program writes in; nothing
+/// where no such directory is known.
+pub fn cache(env: &Env) -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        env.path("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        env.path("HOME")
+            .map(|home| home.join("Library").join("Caches"))
+    } else {
+        env.path("XDG_CACHE_HOME")
+            .or_else(|| env.path("HOME").map(|home| home.join(".cache")))
+    };
+    base.map(|base| base.join("aildb-installer"))
+}
+
+/// A directory made, with those above it, that only the user reads
+/// and writes where the system has such a thing for a directory: on
+/// Windows it is as the directory it is made in, which is the user's.
+/// One that is there stays as it is.
+pub fn private_directory(dir: &Path) -> std::io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if let Some(above) = dir.parent() {
+        fs::create_dir_all(above)?;
+    }
+    let mut builder = fs::DirBuilder::new();
+    only_the_user(&mut builder);
+    match builder.create(dir) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(unix)]
+fn only_the_user(builder: &mut fs::DirBuilder) {
+    use std::os::unix::fs::DirBuilderExt;
+    builder.mode(0o700);
+}
+
+#[cfg(not(unix))]
+fn only_the_user(_: &mut fs::DirBuilder) {}
+
+/// The bytes that the user can still write where `dir` is, or will
+/// be: on the file system of the nearest directory above it that is
+/// there. Nothing where the system does not say, or is not known.
+pub fn room(dir: &Path) -> Option<u64> {
+    let mut at = dir;
+    while !at.is_dir() {
+        at = at.parent()?;
+    }
+    this_room(at)
+}
+
+#[cfg(unix)]
+fn this_room(dir: &Path) -> Option<u64> {
+    unix::room(dir)
+}
+
+#[cfg(windows)]
+fn this_room(dir: &Path) -> Option<u64> {
+    windows::room(dir)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn this_room(_: &Path) -> Option<u64> {
+    None
+}
+
 /// The programs that have the name of a command where the installer
 /// would put it, and are not of an installation in these places.
 pub fn in_the_way(env: &Env, places: &Places) -> Vec<PathBuf> {

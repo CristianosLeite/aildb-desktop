@@ -24,12 +24,15 @@ fn settings_read_back() {
         query_prefix: "search_query: ".to_string(),
         name: "nomic-embed-text v1.5".to_string(),
         card: Some(false),
+        ..Model::default()
     });
-    // the model of the directory that was indexed last has no name,
-    // and the device is kept by the name the engine gives it
+    // the model of the directory that was indexed last has no name
+    // and may have a projector, and the device is kept by the name
+    // the engine gives it
     s.last = Some(Model {
         file: PathBuf::from("/models/other.gguf"),
         query_prefix: "ask: ".to_string(),
+        projector: "/models/mmproj.gguf".to_string(),
         ..Model::default()
     });
     s.device = Some("CUDA0".to_string());
@@ -45,6 +48,7 @@ fn settings_read_back() {
     let old = Settings::load(&file);
     let model = old.model.unwrap();
     assert_eq!((model.name.as_str(), model.card), ("", None));
+    assert_eq!(model.projector, "");
     assert_eq!((old.last, old.device), (None, None));
     s.save(&file).unwrap();
     assert!(!file.with_extension("json.tmp").exists());
@@ -114,6 +118,7 @@ fn the_model_of_a_new_index() {
         query_prefix: "q: ".to_string(),
         name: "Some-Embedding".to_string(),
         card: Some(true),
+        ..Model::default()
     };
     let (none, origin) = Indexing::of(top.path(), None, None);
     assert_eq!(
@@ -185,4 +190,66 @@ fn the_model_of_a_new_index() {
         Indexing::of(top.path(), Some(&model), Some(&last)).1,
         Origin::Last
     );
+}
+
+/// The model that embeds pictures, as the installer names it in
+/// `gui.json` with its projector: a directory that has no index
+/// begins with both files, and with the model alone once the
+/// projector is gone.
+#[test]
+fn the_model_of_the_installer_offers_its_projector() {
+    let top = tempfile::tempdir().unwrap();
+    let file = top.path().join("Qwen3-VL-Embedding-2B-Q4_K_M.gguf");
+    let projector = top.path().join("mmproj-Qwen3-VL-Embedding-2B-F16.gguf");
+    std::fs::write(&file, b"a model").unwrap();
+    std::fs::write(&projector, b"its projector").unwrap();
+    let at = top.path().join("gui.json");
+    let written = serde_json::json!({
+        "model": {
+            "file": file.to_str().unwrap(),
+            "document_prefix": "",
+            "query_prefix": "",
+            "name": "Qwen3-VL-Embedding-2B",
+            "projector": projector.to_str().unwrap(),
+        },
+    });
+    std::fs::write(&at, written.to_string()).unwrap();
+    let settings = Settings::load(&at);
+    let model = settings.model.clone().unwrap();
+    assert_eq!(model.projector, projector.to_str().unwrap());
+    assert_eq!(model.card, None);
+
+    let dir = top.path().join("pictures");
+    std::fs::create_dir(&dir).unwrap();
+    let (inputs, origin) = Indexing::of(&dir, settings.model.as_ref(), None);
+    assert_eq!(
+        (inputs.model.as_str(), inputs.projector.as_str()),
+        (file.to_str().unwrap(), projector.to_str().unwrap())
+    );
+    assert_eq!(
+        origin.line().unwrap(),
+        "This directory has no index yet. The model is Qwen3-VL-Embedding-2B, which the \
+         installer fetched with its projector because the model that embeds pictures as well \
+         as texts was chosen."
+    );
+    // it comes before the one of the directory that was indexed
+    // last, with its own projector and not that one's
+    let other = top.path().join("other.gguf");
+    std::fs::write(&other, b"another projector").unwrap();
+    let last = Model {
+        file: other.clone(),
+        projector: other.display().to_string(),
+        ..Model::default()
+    };
+    let (inputs, _) = Indexing::of(&dir, Some(&model), Some(&last));
+    assert_eq!(inputs.projector, projector.to_str().unwrap());
+
+    // a projector that is gone is not offered, and the model is
+    std::fs::remove_file(&projector).unwrap();
+    let (inputs, origin) = Indexing::of(&dir, Some(&model), None);
+    assert_eq!(
+        (inputs.model.as_str(), inputs.projector.as_str()),
+        (file.to_str().unwrap(), "")
+    );
+    assert!(matches!(origin, Origin::Installed { pictures: true, .. }));
 }

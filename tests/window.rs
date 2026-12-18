@@ -89,6 +89,14 @@ fn the_views_clicked_through() {
         ui.typewrite("fake:32");
     });
     assert_eq!(app.indexing.model, "fake:32");
+    // the projector of a model of images has an input under it,
+    // which is left empty for this model of texts
+    act(&mut app, |ui| {
+        ui.click("/path/to/mmproj.gguf").unwrap();
+        ui.typewrite("mmproj");
+    });
+    assert_eq!(app.indexing.projector, "mmproj");
+    drop(app.update(Message::Projector(String::new())));
     let sent = act(&mut app, |ui| {
         ui.click("Index directory").unwrap();
     });
