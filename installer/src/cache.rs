@@ -18,6 +18,14 @@
 //! someone's: it stays as it is, and an error names it. The archive
 //! takes its name only where nothing has it.
 //!
+//! A fourth name is the lock of the payload, a file with no byte
+//! that an installer holds locked by the system from before it reads
+//! the record until the archive is needed no more: while it is
+//! locked, the three other names are of an installer that is at
+//! work, and nothing else fetches under them or takes them away. The
+//! system gives the lock up when the process ends, however it ends,
+//! so what an installer that was ended left is nobody's again.
+//!
 //! An installation that was made takes the archive and the record
 //! away, and the directory where nothing is left in it. A fetch that
 //! was stopped, or an installation that failed, leaves what came for
@@ -42,6 +50,7 @@ struct Names {
     archive: PathBuf,
     part: PathBuf,
     record: PathBuf,
+    lock: PathBuf,
 }
 
 fn names(env: &Env, remote: &Remote) -> Result<Names> {
@@ -61,6 +70,7 @@ fn names_in(dir: PathBuf, sha256: &str) -> Names {
     Names {
         part: fetch::part(&archive),
         record: dir.join(format!("cuda-{short}.json")),
+        lock: dir.join(format!("cuda-{short}.lock")),
         archive,
         dir,
     }
@@ -69,6 +79,67 @@ fn names_in(dir: PathBuf, sha256: &str) -> Names {
 /// Where the archive of a payload is once it is fetched.
 pub fn place(env: &Env, remote: &Remote) -> Result<PathBuf> {
     Ok(names(env, remote)?.archive)
+}
+
+/// The lock of a payload while this process holds it. When it is
+/// given up its file is taken away first, while it is still locked,
+/// so that no name is left in the directory.
+#[derive(Debug)]
+struct Held {
+    file: fs::File,
+    path: PathBuf,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        let _ = self.file.unlock();
+    }
+}
+
+/// The lock of a payload taken, or nothing where an installer that
+/// is at work has it: nothing waits. The file is made where it is
+/// missing, in a directory that is there. A lock is held only while
+/// its name is still the one of the file that was locked: one who
+/// held it takes the file away as it gives the lock up, and a file
+/// that was opened before that is no lock any more. A link under the
+/// name is someone's and is not followed.
+fn hold(path: &Path) -> std::io::Result<Option<Held>> {
+    // as often as someone gives the lock up between the file being
+    // opened and locked, which is seldom twice
+    for _ in 0..16 {
+        if fs::symlink_metadata(path).is_ok_and(|file| !file.is_file()) {
+            return Err(std::io::Error::other(
+                "it is no file that this installer made",
+            ));
+        }
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(e)) => return Err(e),
+        }
+        let locked = same_file::Handle::from_file(file.try_clone()?)?;
+        if same_file::Handle::from_path(path).is_ok_and(|named| named == locked) {
+            return Ok(Some(Held {
+                file,
+                path: path.to_path_buf(),
+            }));
+        }
+    }
+    Ok(None)
+}
+
+/// What is said where an installer that is at work has the lock.
+fn busy(names: &Names) -> Error {
+    Error::invalid(format!(
+        "another installer is fetching the variant of CUDA into {}: it is left to it, and the variant is fetched here once that one has ended",
+        names.dir.display()
+    ))
 }
 
 /// Whether a text is a SHA-256 as the installer writes one.
@@ -228,22 +299,30 @@ fn someone(path: &Path, what: &str) -> Error {
 /// that was read for its sum, which is held open so that no other
 /// file is taken for it, and its length; and the bytes of the
 /// record. What has one of the two names by then and is another
-/// file is someone's.
+/// file is someone's. It has the lock of the payload, so that the
+/// archive is not taken away while it is installed from.
 #[derive(Debug)]
 pub struct Whole {
     pub archive: PathBuf,
     file: Option<same_file::Handle>,
     bytes: u64,
     record: Option<Vec<u8>>,
+    lock: Option<Held>,
 }
 
 impl Whole {
-    fn of(archive: PathBuf, file: Option<same_file::Handle>, record: Option<Vec<u8>>) -> Whole {
+    fn of(
+        archive: PathBuf,
+        file: Option<same_file::Handle>,
+        record: Option<Vec<u8>>,
+        lock: Held,
+    ) -> Whole {
         Whole {
             bytes: fs::metadata(&archive).map_or(0, |file| file.len()),
             archive,
             file,
             record,
+            lock: Some(lock),
         }
     }
 
@@ -261,7 +340,9 @@ impl Whole {
 
 /// The archive of the payload fetched, or found there with its sum,
 /// or nothing when `stop` ended the fetch, and what came stays for
-/// the next time. `progress` is as that of a fetch.
+/// the next time. `progress` is as that of a fetch. The lock of the
+/// payload is held from before the record is read, and an installer
+/// that finds it held fetches nothing and changes nothing.
 pub fn fetched(
     env: &Env,
     remote: &Remote,
@@ -272,11 +353,20 @@ pub fn fetched(
     system::private_directory(&names.dir)
         .map_err(|e| Error::io(format!("cannot make {}", names.dir.display()), e))?;
     // a name that leads elsewhere is someone's, the directory too
-    for path in [&names.dir, &names.archive, &names.part, &names.record] {
+    for path in [
+        &names.dir,
+        &names.archive,
+        &names.part,
+        &names.record,
+        &names.lock,
+    ] {
         if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
             return Err(someone(path, "a file of this installer"));
         }
     }
+    let lock = hold(&names.lock)
+        .map_err(|e| Error::io(format!("cannot lock {}", names.lock.display()), e))?
+        .ok_or_else(|| busy(&names))?;
     // the record is of this archive, or nothing has its name: one
     // that is someone's is in the way of the one that is written
     let (mut record, said) = Record::open(&names.record, remote)?;
@@ -286,7 +376,7 @@ pub fn fetched(
         // read
         let file = same_file::Handle::from_path(&names.archive).ok();
         let is_it = names.archive.is_file() && file_sha256(&names.archive)? == remote.sha256;
-        let whole = Whole::of(names.archive, file, record.bytes);
+        let whole = Whole::of(names.archive, file, record.bytes, lock);
         return match is_it && whole.named() {
             true => Ok(Some(whole)),
             false => Err(someone(&whole.archive, "the payload that is fetched")),
@@ -358,7 +448,7 @@ pub fn fetched(
     }
     // the file that the fetch read for its sum and gave this name
     let file = same_file::Handle::from_path(&names.archive).ok();
-    Ok(Some(Whole::of(names.archive, file, record.bytes)))
+    Ok(Some(Whole::of(names.archive, file, record.bytes, lock)))
 }
 
 /// The archive and its record taken away once the payload is
@@ -370,7 +460,7 @@ pub fn fetched(
 /// stays, and a line names it. A part is left: there is none after
 /// a fetch that came to its end, and one that is there is not of
 /// this fetch.
-pub fn installed(env: &Env, whole: Whole) -> Vec<String> {
+pub fn installed(env: &Env, mut whole: Whole) -> Vec<String> {
     let mut left = Vec::new();
     let mut another = |path: &Path| {
         left.push(format!(
@@ -397,6 +487,9 @@ pub fn installed(env: &Env, whole: Whole) -> Vec<String> {
             false => another(&record),
         }
     }
+    // the lock goes before the directory, which is taken away only
+    // where nothing is in it
+    drop(whole.lock.take());
     if let Some(dir) = system::cache(env) {
         let _ = fs::remove_dir(dir);
     }
@@ -406,9 +499,14 @@ pub fn installed(env: &Env, whole: Whole) -> Vec<String> {
 /// The part of this payload that a fetch left and that is there,
 /// with its bytes, where it has any: the part that its record says,
 /// which the next fetch goes on from. A file of someone under the
-/// name of the part is none.
+/// name of the part is none, and so is the part of an installer
+/// that is at work, which is not left yet.
 pub fn kept(env: &Env, remote: &Remote) -> Option<(PathBuf, u64)> {
     let names = names(env, remote).ok()?;
+    if !there(&names.record) {
+        return None;
+    }
+    let _lock = hold(&names.lock).ok()??;
     let (sum, said) = said_by(&fs::read(&names.record).ok()?)?;
     if sum != remote.sha256 || !left(&names.part, said.as_ref()) {
         return None;
@@ -426,6 +524,12 @@ pub fn kept(env: &Env, remote: &Remote) -> Option<(PathBuf, u64)> {
 /// that is another file, an archive with another sum. A line says
 /// what was taken away, with its bytes, and what was left and why.
 /// The directory goes where nothing is left in it.
+///
+/// Each record is read and its files are taken away under the lock
+/// of its payload. Where an installer that is at work holds it,
+/// nothing of that payload is read or touched, and a line says so:
+/// the part it writes is not one that a fetch left. A lock that
+/// nothing holds, as an installer that was ended leaves one, goes.
 pub fn clean(env: &Env) -> Vec<String> {
     let mut lines = Vec::new();
     let Some(dir) = system::cache(env) else {
@@ -457,7 +561,7 @@ pub fn clean(env: &Env) -> Vec<String> {
     {
         let link = fs::symlink_metadata(record).is_ok_and(|file| !file.is_file());
         let said = fs::read(record).ok().filter(|_| !link);
-        let Some((sum, part)) = said.as_deref().and_then(said_by) else {
+        let Some((sum, _)) = said.as_deref().and_then(said_by) else {
             continue;
         };
         let names = names_in(dir.clone(), &sum);
@@ -465,6 +569,33 @@ pub fn clean(env: &Env) -> Vec<String> {
             continue;
         }
         seen.push(record.clone());
+        seen.push(names.lock.clone());
+        let _lock = match hold(&names.lock) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                seen.extend([names.part.clone(), names.archive.clone()]);
+                lines.push(format!(
+                    "left {}: an installer is fetching it, and it is taken away once that one has ended",
+                    names.part.display()
+                ));
+                continue;
+            }
+            Err(e) => {
+                seen.extend([names.part.clone(), names.archive.clone()]);
+                lines.push(format!("left {}: {e}", names.lock.display()));
+                continue;
+            }
+        };
+        // the record as it is under the lock: an installer may have
+        // written it, or taken it away, since it was read
+        let said = fs::read(record).ok();
+        let Some((_, part)) = said
+            .as_deref()
+            .and_then(said_by)
+            .filter(|(now, _)| *now == sum)
+        else {
+            continue;
+        };
         if there(&names.part) {
             seen.push(names.part.clone());
             match left(&names.part, part.as_ref()) {
@@ -491,6 +622,22 @@ pub fn clean(env: &Env) -> Vec<String> {
         removed(record, &mut lines);
     }
     for path in all.iter().filter(|path| !seen.contains(path)) {
+        // the lock of a payload that has no record: one that nothing
+        // holds, with no byte, was left by an installer that was
+        // ended before it wrote one
+        let lock = path.extension().is_some_and(|e| e == "lock")
+            && fs::symlink_metadata(path).is_ok_and(|file| file.is_file() && file.len() == 0);
+        if lock {
+            match hold(path) {
+                Ok(Some(_)) => {}
+                Ok(None) => lines.push(format!(
+                    "left {}: an installer is at work with it",
+                    path.display()
+                )),
+                Err(e) => lines.push(format!("left {}: {e}", path.display())),
+            }
+            continue;
+        }
         lines.push(format!(
             "left {}: nothing says that it is a file of this installer",
             path.display()

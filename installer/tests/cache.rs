@@ -419,3 +419,89 @@ fn what_fetches_left_in_the_directory_of_the_installer_is_cleaned() {
     );
     assert_eq!(fs::read(&archive).unwrap(), b"of a person");
 }
+
+/// A fetch that is at work is left to its installer: while it
+/// writes its part, another fetch of the payload is refused, the
+/// part is not said to be one that was left, and the cleaning takes
+/// nothing of it away and says so. The fetch then comes to its end.
+/// What an installer that was ended left, its part, its record and
+/// its lock, which nothing holds any more, is taken away.
+#[test]
+fn a_fetch_that_is_at_work_is_not_cleaned() {
+    let top = tempfile::tempdir().unwrap();
+    let env = Env::of(&[("HOME", top.path())]);
+    let (url, _, _) = serve(body(), Answer::File);
+    let remote = Remote {
+        url,
+        sha256: sha256(&body()),
+        bytes: body().len() as u64,
+    };
+    let dir = system::cache(&env).unwrap();
+    let archive = cache::place(&env, &remote).unwrap();
+    let part = fetch::part(&archive);
+    let said = dir.join(format!("cuda-{}.json", &remote.sha256[..12]));
+    let lock = dir.join(format!("cuda-{}.lock", &remote.sha256[..12]));
+
+    // while the first bytes are there and more come
+    let stop = AtomicBool::new(false);
+    let mut seen = Vec::new();
+    let whole = cache::fetched(&env, &remote, &stop, &mut |done, _| {
+        if done == 0 || !seen.is_empty() {
+            return;
+        }
+        let before = (fs::read(&part).unwrap(), fs::read(&said).unwrap());
+        let other = cache::fetched(&env, &remote, &stop, &mut |_, _| {}).unwrap_err();
+        seen.push(other.to_string());
+        assert_eq!(cache::kept(&env, &remote), None);
+        seen.extend(cache::clean(&env));
+        assert!(lock.is_file());
+        assert_eq!((fs::read(&part).unwrap(), fs::read(&said).unwrap()), before);
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(
+        seen[0].contains("another installer is fetching the variant of CUDA"),
+        "{}",
+        seen[0]
+    );
+    assert_eq!(
+        seen[1],
+        format!(
+            "left {}: an installer is fetching it, and it is taken away once that one has ended",
+            part.display()
+        )
+    );
+    // the archive is held until it was installed from
+    assert_eq!(fs::read(&archive).unwrap(), body());
+    assert!(cache::clean(&env)[0].starts_with("left "));
+    assert!(archive.is_file() && said.is_file());
+    assert_eq!(cache::installed(&env, whole), Vec::<String>::new());
+    assert!(!dir.exists());
+
+    // an installer that was ended while it fetched: nothing holds
+    // its lock, and what it left goes
+    let none = cache::fetched(&env, &remote, &stop, &mut |done, _| {
+        if done > 0 {
+            stop.store(true, Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert!(none.is_none());
+    assert!(!lock.exists());
+    fs::write(&lock, b"").unwrap();
+    let left = fs::metadata(&part).unwrap().len();
+    assert_eq!(cache::kept(&env, &remote), Some((part.clone(), left)));
+    fs::write(&lock, b"").unwrap();
+    // and the lock of one that was ended before it wrote a record
+    fs::write(dir.join("cuda-000000000000.lock"), b"").unwrap();
+    let record = fs::metadata(&said).unwrap().len();
+    assert_eq!(
+        cache::clean(&env),
+        [
+            format!("removed {}, {left} bytes", part.display()),
+            format!("removed {}, {record} bytes", said.display()),
+        ]
+    );
+    assert!(!dir.exists());
+}

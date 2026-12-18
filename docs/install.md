@@ -242,7 +242,18 @@ characters of the SHA-256 of the archive: `cuda-<12>.tar.gz`, the
 archive once it is whole; `cuda-<12>.tar.gz.part` while it is
 fetched; and `cuda-<12>.json`, a record of the sum of the archive
 and of what the part is known by, as the manifest says it of the
-part of a model (`bytes`, `sha256`, `whole`). A part is gone on
+part of a model (`bytes`, `sha256`, `whole`). A fourth name,
+`cuda-<12>.lock`, is a file with no byte that an installer holds
+locked by the system from before it reads the record until the
+variant is installed, or its fetch has ended otherwise, and takes
+away as it gives the lock up. While it is locked the other three
+names are of an installer that is at work: another installer that
+is asked for the variant fetches nothing, changes nothing and
+fails with `another installer is fetching the variant of CUDA into
+<directory>`, and `--clean-cache` leaves them. The system gives
+the lock up when the process ends, however it ends, so a fetch of
+an installer that was ended is gone on with, and cleaned, as
+before. A part is gone on
 with only where the record is of that archive and the file is the
 whole of what the record says was left, or begins so where the
 installer was ended while it added to it, or has no byte. An
@@ -1189,7 +1200,10 @@ manifest says of it. It prints a line for each file, `removed
 <path>, <n> bytes` or `left <path>: <why>`: a part that is another
 file by now, an archive with other bytes, a file that is no record
 and a file that no record says anything of stay, and a part of the
-installation that is another file is listed no more. No file of a
+installation that is another file is listed no more. What an
+installer that is at work fetches of the variant of CUDA is not
+read and not touched: `left <part>: an installer is fetching it,
+and it is taken away once that one has ended`. No file of a
 model that is whole is touched. Without the option a part stays
 until the fetch goes on with it, whatever time passes.
 `installer/tests/cache.rs`, `model.rs` and `command.rs` have what

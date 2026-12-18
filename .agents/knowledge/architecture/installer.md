@@ -1,6 +1,6 @@
 ---
 title: The installer
-last-verified: 2026-12-17
+last-verified: 2026-12-18
 sources: docs/install.md, installer/, tools/dist.sh, Containerfile, .github/workflows/release.yml
 status: current
 ---
@@ -643,6 +643,29 @@ follows was chosen on 2026-12-13 and waits for review.
   part is what makes the next fetch short. Rejected: removing
   parts older than some days, which needs a clock that the files
   do not carry reliably and takes a slow connection's work away.
+- **A fetch of CUDA that is at work has a lock of the system**
+  (2026-12-18). The record of a fetch that is at work and the one
+  of a fetch that was ended are the same bytes, so
+  `--clean-cache` took the part and the record of an installer
+  that was still writing them away, and that installer then failed
+  with status 3. `cache::hold` locks `cuda-<12>.lock` in the
+  directory of the installer with `File::try_lock`, which the
+  system gives up when the process ends: `fetched` takes it before
+  it reads the record and `Whole` keeps it until `installed`, or
+  until it is dropped; `kept` and `clean` take it for the time
+  they read and remove, and where it is held `kept` says no part
+  and `clean` says that the part is left to its installer. Who
+  gives the lock up removes its file first, and who takes it
+  checks that the name is still the file that was locked
+  (`same-file`), so that two processes never hold two files of
+  the one name. It is one lock for each payload and not one for
+  the directory, so that a fetch of another payload is cleaned
+  beside it. Rejected: the lock of an installation
+  (`system::lock`), a file that stays after its process and is
+  taken over by its words, which cannot tell an installer that is
+  at work from one that was ended; and the lock of the
+  installation directory itself, since the cache is shared by the
+  installations of every directory. It was run on Linux alone.
 - **A fetch never goes on by a name alone, and never writes over a
   file** (2026-12-16). `fetch::fetch` and `fetch_new`, `How::AGAIN`
   and the member `new` of `How` are gone, with the rename of a part
