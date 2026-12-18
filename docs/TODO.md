@@ -51,19 +51,54 @@ view without opening another program.
   tip of a cell that is cut and the scroll bar of the pane of a cell
   that was pressed, a picture of a camera of JPEG.
 
+### Audio and video for v0.2.0
+
+Find and play the passage or scene that matched a search. The
+implementation suggestions below are open for review.
+
+- [ ] Follow a revision of aildb with timed results until v0.4.0 is
+  tagged. Read the interval in milliseconds, the kind of match
+  (`speech` or `visual`) and the representative frame time from the
+  library in both Search and Browser.
+- [ ] In Index, show which tracks the engine can process. Let the
+  reader select a local transcription model, visual indexing and
+  the segmentation settings the engine offers. Show progress during
+  decoding, transcription and frame processing, allow cancellation
+  and explain skipped files and tracks.
+- [ ] Offer an optional multilingual speech model in the installer.
+  Show its download size, hardware requirements and licence before
+  fetching it. Allow an existing local model to be used offline.
+- [ ] Show the interval and kind of match on each result card, with
+  the transcript or a thumbnail of the matching frame when available.
+  Load thumbnails off the UI thread and discard stale results.
+- [ ] Read the stored original through the engine with bounded
+  buffers, even after the index moves. With `--store off`, use the
+  local file under the source directory only after checking its
+  identity against the indexed version. Explain missing or changed
+  files and keep the interval visible when playback is unavailable.
+- [ ] Share a local audio player between Search and Browser. Open
+  paused at the start of the match, mark the interval on the timeline
+  and stop at its end. Provide play, pause, volume, seek, replay,
+  playback beyond the match and jumps between matches in one file.
+- [ ] Add video to the same player. Decode on a worker, synchronize
+  frames to audio and use a playback clock for silent scenes. Seek
+  from a preceding keyframe to the requested time before showing
+  the scene. Start no external player or service.
+- [ ] Stop playback and release buffers when the selection, preview
+  or index changes. Ignore late frames from a previous selection
+  using the preview's existing version checks.
+- [ ] Test both views with a simulated clock and media source without
+  a display. Check start and end times, replay, navigation, stale
+  frames and unavailable files. Try the packaged player on Linux,
+  Windows and macOS with speech, silent scenes, long videos and a
+  portable index without its source directory. Check synchronization,
+  seeking, codec licences and notices before release.
+
+### Release
+
 - [ ] Release 0.2.0, which is the owner's: the engine named by the
   tag `v0.4.0`, the merge, the tag `v0.2.0` and the installers of
   the workflow, tried by hand as `docs/desktop.md` says.
-
-## File previews after v0.2.0
-
-- [ ] Add a local player for video and audio when aildb returns the
-  start and end times of a match. Open at the start of the matching
-  scene or passage, mark the interval on the timeline and let the
-  reader play, pause, seek and replay that interval.
-- [ ] Show the matching video frame or audio transcript on the result
-  card when available. Let the reader jump between matches in the
-  same file and stop playback when another file is selected.
 
 ## The window
 
