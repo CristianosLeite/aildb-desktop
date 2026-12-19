@@ -837,7 +837,7 @@ pub fn run(setup: Setup, remove: bool) -> Result<()> {
     .title("Install aildb")
     .theme(Wizard::theme)
     .window(iced::window::Settings {
-        size: iced::Size::new(900.0, 780.0),
+        size: iced::Size::new(975.0, 780.0),
         // the name of the entry that `system::shown` writes
         #[cfg(target_os = "linux")]
         platform_specific: iced::window::settings::PlatformSpecific {

@@ -811,6 +811,6 @@ follows was chosen on 2026-12-13 and waits for review.
   whole large model is three times the bytes. Its question is a
   line of its own and not one with the pictures: whoever has
   recordings alone fetches no 1.9 GB of a model of images. Its
-  licence is agreed to by itself. The window is 780 points high
+  licence is agreed to by itself. The window is 975 by 780 points, of the proportion it had,
   for the two agreements. What it asks of a machine is said without
   figures. Waits for review.

@@ -22,7 +22,7 @@ use common::{CARD, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
 
-const WINDOW: Size = Size::new(900.0, 780.0);
+const WINDOW: Size = Size::new(975.0, 780.0);
 
 fn sim(w: &Wizard) -> Simulator<'_, Message> {
     Simulator::with_size(CoreSettings::default(), WINDOW, w.view())

@@ -696,7 +696,8 @@ bytes, its source and its licence, the model that is fetched in its
 place where the variant turns out not to compute on a card, and
 that a model of speech that is on the disk is named in the Index
 view of the window, for which nothing is fetched. The two
-agreements stand over the two notes, and the window is 900 by 780
+agreements stand over the two notes, and the window is 975 by 780,
+as wide for its height as the one of 900 by 720 was,
 since then, so that they are in it without a scroll. `Install`
 waits for the answer after what the model needs, and then for the
 agreement: `Say whether you will index speech.`, `Agree to the
