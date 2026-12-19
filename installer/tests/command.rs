@@ -53,7 +53,7 @@ A model is fetched unless --no-model or --model FILE says otherwise:
   nomic-embed-text v1.5, about 84 MB, with the variant cpu
   Qwen3-Embedding-0.6B, about 0.6 GB, with a variant for a graphics card
   Qwen3-VL-Embedding-2B, about 1.9 GB, in two files, with --picture-model
-    and any variant: it embeds pictures of PNG and JPEG as well as texts,
+    and any variant: it embeds pictures and the scenes of videos as well as texts,
     and is larger and slower than a model of texts
 The files of a model that was installed before stay, since an index that was
 made with them reads them where they are. --drop-old-models takes away those

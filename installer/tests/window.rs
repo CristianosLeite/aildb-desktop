@@ -207,14 +207,14 @@ fn the_steps_clicked_through() {
         ui.find("What will you index?").unwrap();
         ui.find("Texts and documents").unwrap();
         ui.find("text, PDF, Excel and Word").unwrap();
-        ui.find("Pictures").unwrap();
-        ui.find("PNG and JPEG").unwrap();
+        ui.find("Pictures and videos").unwrap();
+        ui.find("PNG, JPEG, MP4, MOV, MKV and WebM").unwrap();
         ui.find(
-            "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+            "Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: \
              Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.",
         )
         .unwrap();
-        ui.find("Say whether you will index pictures, or take another model.")
+        ui.find("Say whether you will index pictures and videos, or take another model.")
             .unwrap();
         assert!(ui.find("I agree to the licence of the model").is_err());
         ui.click("Install").unwrap();

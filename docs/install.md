@@ -444,8 +444,8 @@ Since 2026-12-16 a person may take, in the place of the model of
 texts of the variant, one that embeds pictures as well as texts:
 Qwen3-VL-Embedding-2B, which is two files, the model and its
 projector (`docs/embedding.md` of aildb). Nothing fetches it but
-the word of a person: in the window the answer that pictures will
-be indexed, and without a window the option `--picture-model`.
+the word of a person: in the window the answer that pictures and
+videos will be indexed, and without a window the option `--picture-model`.
 Whoever takes it fetches that pair and no model of texts, since it
 embeds texts too. The engine reads pictures of PNG and of JPEG, and
 the step names those two.
@@ -476,7 +476,7 @@ another.
 ```
 What will you index?
 ✓ Texts and documents   text, PDF, Excel and Word
-  Pictures              PNG and JPEG                        [Yes] [No]
+  Pictures and videos   PNG, JPEG, MP4, MOV, MKV and WebM    [Yes] [No]
 Other: [use a model file that is on this disk] [fetch no model now]
 ```
 
@@ -484,14 +484,20 @@ The first line is no question, since every model embeds texts. The
 line of pictures is one, and neither answer is taken when the step
 opens, also over an installation that is there: the step takes
 nothing else from such an installation either, and a model that it
-fetched is found by its sum and not fetched again. No to pictures
+fetched is found by its sum and not fetched again. The second line
+was `Pictures`, of PNG and JPEG, until 2026-12-19: it names the
+videos since the engine
+embeds the frame of each scene of a video with the same model, and
+the note of the model says that what is said in a recording or a
+video takes a model of speech, which the installer does not fetch.
+No to them
 is the model of texts of the variant, and yes is
 Qwen3-VL-Embedding-2B with its projector. A line under them says
 what is fetched and about how much, before the answer for both and
 after it for the model it chose, here with a variant for a card:
 
 ```
-Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.
+Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.
 Download: Qwen3-Embedding-0.6B, about 0.6 GB.
 Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts too, and is larger and slower than the model of texts.
 ```
@@ -508,7 +514,7 @@ of which one is there, and before an answer:
 ```
 Qwen3-VL-Embedding-2B is installed already: nothing is fetched. Its files are checked when the installation runs.
 Download: Qwen3-VL-Embedding-2B, about 1.1 GB, the file Qwen3-VL-Embedding-2B-Q4_K_M.gguf: its other file is installed already. It embeds texts too, and is larger and slower than the model of texts.
-Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, installed already.
+Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: Qwen3-VL-Embedding-2B, installed already.
 ```
 
 No file is read for that line, since the step is drawn from it: a
@@ -521,7 +527,7 @@ agreement to the licence of the model that the answer chose, which
 is asked again when the answer is another, and then the note of
 that model. `Install` gives nothing until the question is answered
 and the licence agreed to, and a line beside it says which is
-missing: `Say whether you will index pictures, or take another
+missing: `Say whether you will index pictures and videos, or take another
 model.`, `Agree to the licence of the model.`, and for the other
 things the step needs `Name the model file.` and `Name the directory
 of the files.`
@@ -755,7 +761,9 @@ of an installation or of its manifest; an installer that is killed
 leaves them, and the next one writes them again and takes them
 away. Where they cannot be written the window has no icon, as
 before. `installer/tests/system_shown.rs` has the two files written
-and taken away.
+and taken away. On 2026-12-19, on Ubuntu with GNOME on Wayland,
+the window of the installer of `87ce2bc` was seen with its icon in
+the dock; no other desktop was looked at.
 
 The installer writes over nothing that it did not write. A file
 that is in the directory of the files already, under a name of the

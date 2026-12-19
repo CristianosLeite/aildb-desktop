@@ -81,7 +81,9 @@ impl Step {
 /// A kind of file that is indexed only with a model that embeds it,
 /// which the step of the options asks a person about. Texts and
 /// documents are no kind: every model embeds them. A further kind is
-/// a further line of the step, and a further question.
+/// a further line of the step, and a further question. The pictures
+/// are those of a file of PNG or JPEG and those of a video, of which
+/// a model of images embeds the frame of each scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Pictures,
@@ -95,13 +97,21 @@ impl Kind {
     /// that the engine reads.
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Pictures => "Pictures",
+            Kind::Pictures => "Pictures and videos",
         }
     }
 
     pub fn formats(self) -> &'static str {
         match self {
-            Kind::Pictures => "PNG and JPEG",
+            Kind::Pictures => "PNG, JPEG, MP4, MOV, MKV and WebM",
+        }
+    }
+
+    /// The name of its line among the widgets, which a test finds
+    /// its buttons by.
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Pictures => "pictures",
         }
     }
 }

@@ -1058,7 +1058,7 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     assert!(w.fetched_model().is_none() && !w.can_next());
     assert_eq!(
         w.waits().as_deref(),
-        Some("Say whether you will index pictures, or take another model.")
+        Some("Say whether you will index pictures and videos, or take another model.")
     );
     // an agreement before the answer is to no model, and installs
     // nothing
@@ -1069,7 +1069,7 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     assert_eq!(
         w.download_line().as_deref(),
         Some(
-            "Without pictures: Qwen3-Embedding-0.6B, less than 1 MB. With pictures: \
+            "Without pictures and videos: Qwen3-Embedding-0.6B, less than 1 MB. With them: \
              Qwen3-VL-Embedding-2B, less than 1 MB, in two files."
         )
     );
@@ -1136,10 +1136,11 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     assert_eq!(other.chosen(), None);
 
     // the note of the model that is chosen says its two files, where
-    // they are from and who made them, and nothing of a video
+    // they are from and who made them, and what of a video it does
+    // not embed
     let note = w.model_note();
     for part in [
-        "pictures of PNG and JPEG as well as texts",
+        "pictures and the scenes of videos as well as texts",
         "the model, 0.0 MB, and its projector, 0.0 MB",
         "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF",
         "a conversion that gorse-io publishes",
@@ -1147,7 +1148,14 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     ] {
         assert!(note.contains(part), "{part}: {note}");
     }
-    assert!(!note.to_lowercase().contains("video"), "{note}");
+    assert!(
+        note.ends_with(
+            "What is said in a recording or a video is not indexed with it: that takes a \
+             model of speech of whisper.cpp, which this installer does not fetch and the \
+             Index view names."
+        ),
+        "{note}"
+    );
     // it is the model of any variant, and none is fetched in its
     // place where the variant does not compute on a card
     let asked = w.asked().unwrap();

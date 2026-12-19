@@ -119,7 +119,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
         .collect();
 
     // nothing is installed: every file of either model is fetched
-    const NOTHING: &str = "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+    const NOTHING: &str = "Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: \
                            Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.";
     const ALL: &str = "Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds \
                        texts too, and is larger and slower than the model of texts.";
@@ -171,7 +171,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
     }
     act(&mut w, |ui| {
         ui.find(
-            "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+            "Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: \
              Qwen3-VL-Embedding-2B, installed already.",
         )
         .unwrap();

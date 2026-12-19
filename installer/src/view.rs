@@ -171,11 +171,13 @@ impl Wizard {
         let licence = licences::of_model(offered);
         if let Some((_, projector)) = &offered.projector {
             return format!(
-                "It is the model that embeds pictures of PNG and JPEG as well as texts, in two \
+                "It is the model that embeds pictures and the scenes of videos as well as texts, in two \
                  files: the model, {}, and its projector, {}, from {}. Its authors, Alibaba \
                  Cloud, publish no file of GGUF: these are a conversion that gorse-io publishes. \
                  It is distributed under the Apache License 2.0, whose text is the one of aildb \
-                 in the step of the licences.",
+                 in the step of the licences. What is said in a recording or a video is not \
+                 indexed with it: that takes a model of speech of whisper.cpp, which this \
+                 installer does not fetch and the Index view names.",
                 megabytes(offered.remote.bytes),
                 megabytes(projector.bytes),
                 licence.source
@@ -248,7 +250,7 @@ impl Wizard {
             ),
             Some(_) => chosen(texts, ""),
             None => format!(
-                "Without pictures: {}. With pictures: {}.",
+                "Without pictures and videos: {}. With them: {}.",
                 either(texts),
                 either(pictures)
             ),
@@ -784,7 +786,7 @@ impl Wizard {
         for (kind, answer) in &self.answers {
             let asked = self.other.is_none();
             let says = |said: bool| asked.then_some(Message::Answer(*kind, said));
-            let name = kind.name().to_lowercase();
+            let name = kind.id();
             model = model.push(
                 row![
                     // under the mark of the line over it
