@@ -1,6 +1,6 @@
 ---
 title: The window
-last-verified: 2026-12-16
+last-verified: 2026-12-18
 sources: docs/desktop.md, src/, tests/flow.rs, tests/window.rs, tests/evidence.rs, tests/work.rs
 status: current
 ---
@@ -174,3 +174,14 @@ the executable of aildb, and holds here. It waits for review.
   it go with the preview of another record. Rejected: a tip that is
   scrolled, which the pointer cannot reach since the tip follows it.
   The numbers were chosen and not measured. Waits for review.
+- **An interval is said in seconds** (2026-12-18). A record of a
+  recording or a video has `speech` or `scene` and two times of
+  hours, minutes and seconds where another has its lines, and a
+  scene the time of its frame as a tag of its own. The thousandths
+  that the library gives are left out: the beginning is the second
+  it is in and the end the one by which the interval has ended, so
+  an interval within one second still has two times. A scene is
+  called so, and not `visual` as the record has it, since that is
+  what a person looks for. Rejected: the thousandths on every card,
+  which a person does not seek by; they come back with a player,
+  which seeks by them.

@@ -256,3 +256,30 @@ pub fn indexed(top: &std::path::Path, store: bool) -> std::path::PathBuf {
     aildb::index::run(&dir, &options, &mut |_| {}).unwrap();
     dir
 }
+
+/// A directory of a recording and a video of `tests/media`, indexed
+/// by the library with the engines of the tests: the one of texts,
+/// which is given a projector and so embeds the frame of a scene,
+/// and the one of speech, in which a tone is a word. The recording
+/// says `lantern signal` in its second second; the video has three
+/// scenes of two seconds, red, green and blue, and the same sound.
+/// The two files were written by `tools/media-fixtures.sh` of aildb,
+/// with ffmpeg, and are copied from its `tests/media`.
+pub fn filmed(top: &std::path::Path, store: bool) -> std::path::PathBuf {
+    let dir = top.join("recorded");
+    std::fs::create_dir_all(dir.join("films")).unwrap();
+    let kept = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media");
+    std::fs::copy(kept.join("words.mp3"), dir.join("words.mp3")).unwrap();
+    std::fs::copy(kept.join("scenes.mp4"), dir.join("films/scenes.mp4")).unwrap();
+    let projector = top.join("projector.gguf");
+    std::fs::write(&projector, b"GGUF").unwrap();
+    let options = aildb::index::Options {
+        model: Some("fake:256".into()),
+        projector: Some(projector.display().to_string()),
+        speech_model: Some("fake-speech:".into()),
+        store: Some(store),
+        ..Default::default()
+    };
+    aildb::index::run(&dir, &options, &mut |_| {}).unwrap();
+    dir
+}

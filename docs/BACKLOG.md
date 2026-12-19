@@ -487,3 +487,10 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   the step of the options says the same from the manifest and the
   length of each file, without reading one (2026-12-17,
   `docs/install.md`).
+- [x] A record of a recording or of a video says its interval
+  (2026-12-18): the engine is followed at a revision that has timed
+  results, `64a8764`, and Search and Browser say of such a record
+  whether it is of what is said or of a scene, from which second to
+  which, and the time of the frame of a scene, as the library says
+  them; what was heard is the text of the record
+  (`docs/desktop.md`).

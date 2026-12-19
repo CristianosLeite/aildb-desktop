@@ -506,9 +506,12 @@ fn document_preview<'a>(
             }
 
             let tags = r.tags();
-            let mut meta = row![].spacing(6).align_y(Alignment::Center);
+            // the tags go on in a second line where the pane is narrow,
+            // so that the buttons beside them keep their width
+            let mut pills = row![].spacing(6).align_y(Alignment::Center);
+            let mut acts = row![].spacing(6).align_y(Alignment::Center);
             for tag in tags.iter().take(6) {
-                meta = meta.push(
+                pills = pills.push(
                     container(text(tag.clone()).size(11).style(theme::secondary_text))
                         .padding([3, 8])
                         .style(theme::pill),
@@ -528,11 +531,10 @@ fn document_preview<'a>(
             if evidence.is_none()
                 && let Some(zoom) = zoom
             {
-                meta = meta.push(space().width(Length::Fill)).push(zoom);
+                acts = acts.push(zoom);
             } else if let Some(e) = evidence {
-                meta = meta.push(space().width(Length::Fill));
                 if r.text.is_some() {
-                    meta = meta.push(chip(
+                    acts = acts.push(chip(
                         if e.copied { Icon::Check } else { Icon::Copy },
                         if e.copied { "Copied" } else { "Copy" },
                         e.copied,
@@ -541,10 +543,10 @@ fn document_preview<'a>(
                     ));
                 }
                 if let Some(zoom) = zoom {
-                    meta = meta.push(zoom);
+                    acts = acts.push(zoom);
                 }
                 if e.opens {
-                    meta = meta.push(chip(
+                    acts = acts.push(chip(
                         Icon::Folder,
                         "Open file",
                         false,
@@ -553,6 +555,9 @@ fn document_preview<'a>(
                     ));
                 }
             }
+            let meta = row![container(pills.wrap()).width(Length::Fill), acts]
+                .spacing(6)
+                .align_y(Alignment::Start);
 
             // prose is wrapped at the width of the pane, and any
             // other text has its lines as its file has them, which
@@ -623,9 +628,13 @@ fn document_preview<'a>(
                 .width(Length::Fill)
                 .style(theme::subtle_scrollable)
                 .into(),
-                // a picture has no text, and says so only if nothing
-                // is read or was said of it
-                (None, Some((none, _))) if none.is_empty() && r.kind() == work::Kind::Picture => {
+                // a picture has no text, nor has a scene of a
+                // video, and says so only if nothing is read or was
+                // said of it
+                (None, Some((none, _)))
+                    if none.is_empty()
+                        && matches!(r.kind(), work::Kind::Picture | work::Kind::Scene) =>
+                {
                     space().height(Length::Fill).into()
                 }
                 (None, Some((code, false))) => scrollable(

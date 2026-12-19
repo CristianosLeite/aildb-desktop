@@ -56,10 +56,6 @@ view without opening another program.
 Find and play the passage or scene that matched a search. The
 implementation suggestions below are open for review.
 
-- [ ] Follow a revision of aildb with timed results until v0.4.0 is
-  tagged. Read the interval in milliseconds, the kind of match
-  (`speech` or `visual`) and the representative frame time from the
-  library in both Search and Browser.
 - [ ] In Index, show which tracks the engine can process. Let the
   reader select a local transcription model, visual indexing and
   the segmentation settings the engine offers. Show progress during

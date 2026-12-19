@@ -209,7 +209,15 @@ the record has in any case. A picture is drawn in the pane, fitted
 to it with its proportions and never larger than it is; `Zoom`
 makes it one that the wheel zooms, up to sixteen times, and the
 pointer pans, and `Fit` the fitted one again, as another record
-does, in the search and in the browser alike. Its points are made on the thread that reads it, by the crate
+does, in the search and in the browser alike. A record of a
+recording or of a video has an interval where another has lines:
+`speech, 0:01:05–0:01:20` for what is said in it, with what was
+heard as its text, wrapped as prose, and `scene, 0:02:00–0:02:30`
+with `frame at 0:02:01` for what a video shows, which has no text. A
+time is hours, minutes and seconds, the thousandths left out: the
+second an interval begins in and the one by which it has ended. The
+tags of the preview go on in a second line where the pane is
+narrow, beside its buttons. Its points are made on the thread that reads it, by the crate
 `image` with the readers of PNG and of JPEG alone, a side of more
 than 2048 points made smaller, and a picture that would take more
 than 512 MiB to make is not drawn, with a line that says so. The
@@ -403,7 +411,12 @@ sheet of 60 columns and 81 rows, of which forty columns are shown
 with the line that says so; a passage that is drawn after what was
 read for the table before it came late; the table; the picture and
 the cells from an index that was moved and whose directory is gone,
-in the browser; and the line of an index that keeps no file. `make
+in the browser; and the line of an index that keeps no file.
+`tests/media.rs` has the interval, the kind and the text of a record
+of a recording and of a video, from a search and from the records
+of the file, with a recording and a video of `tests/media`, which
+`tools/media-fixtures.sh` of aildb wrote, and `tests/window_media.rs`
+draws a result of each. `make
 shots` writes each as a PNG file. A view is drawn twice there: the
 renderer gives a picture of 2 MiB of points or more to a thread of
 its own and draws it in the frame after, which a window is told to

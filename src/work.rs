@@ -10,6 +10,7 @@ use aildb::embed;
 use aildb::error::Error;
 use aildb::format::Measure;
 use aildb::format::record::{RecordRef, ValueRef};
+use aildb::index::extract::Modality;
 use aildb::index::source::{self, Place, Source};
 use aildb::index::{self, Progress, Texts};
 use aildb::search::filter::Filter;
@@ -84,6 +85,26 @@ pub enum Kind {
     Passage,
     /// Rows of a table of a document of Word.
     Table,
+    /// What is said in an interval of a recording or a video: the
+    /// text of the record is what was heard.
+    Speech,
+    /// What a video shows in an interval: the record is of one frame
+    /// of it and has no text.
+    Scene,
+}
+
+/// A time of the playing of a recording or a video as a person
+/// reads it, hours, minutes and seconds: `0:01:05`. The thousandths
+/// are left out, so the beginning of an interval is said by the
+/// second it is in.
+pub fn clock(ms: u64) -> String {
+    let seconds = ms / 1000;
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds % 3600 / 60,
+        seconds % 60
+    )
 }
 
 /// The characters of a line from which it is taken for one that was
@@ -112,8 +133,10 @@ impl Row {
 
     /// Where in its file a record of the index of a directory is:
     /// its lines, its page, the cells of its sheet, its blocks or
-    /// the rows of its table under their heading, or the size of a
-    /// picture.
+    /// the rows of its table under their heading, the size of a
+    /// picture, or the interval of a recording or a video with what
+    /// it is of, `speech` or `scene`: from the second it begins in
+    /// to the one by which it has ended.
     pub fn place(&self) -> Option<String> {
         let range = |what: &str, first: u64, last: u64| match first == last {
             true => format!("{what} {first}"),
@@ -140,11 +163,22 @@ impl Row {
                 }
             }
             Place::Picture { width, height } => format!("{width} \u{d7} {height}"),
-            // an interval of a recording or a video, in thousandths
-            // of a second
             Place::Interval {
-                start_ms, end_ms, ..
-            } => format!("{start_ms}\u{2013}{end_ms} ms"),
+                modality,
+                start_ms,
+                end_ms,
+                ..
+            } => format!(
+                "{}, {}\u{2013}{}",
+                match modality {
+                    Modality::Speech => "speech",
+                    Modality::Visual => "scene",
+                },
+                clock(*start_ms),
+                // the second by which it has ended, so that an
+                // interval within one second has two times
+                clock(end_ms.saturating_add(999))
+            ),
         })
     }
 
@@ -181,9 +215,15 @@ impl Row {
             Some(Place::Cells { .. }) => Kind::Cells,
             Some(Place::Blocks { table: Some(_), .. }) => Kind::Table,
             Some(Place::Blocks { table: None, .. }) => Kind::Passage,
-            Some(Place::Lines { .. } | Place::Page(_) | Place::Interval { .. }) | None => {
-                Kind::Text
-            }
+            Some(Place::Interval {
+                modality: Modality::Speech,
+                ..
+            }) => Kind::Speech,
+            Some(Place::Interval {
+                modality: Modality::Visual,
+                ..
+            }) => Kind::Scene,
+            Some(Place::Lines { .. } | Place::Page(_)) | None => Kind::Text,
         }
     }
 
@@ -195,6 +235,14 @@ impl Row {
         match self.place() {
             Some(place) => {
                 let mut tags = vec![place];
+                // the frame that the record of a scene is of
+                if let Some(Place::Interval {
+                    frame_ms: Some(frame_ms),
+                    ..
+                }) = self.source.as_ref().map(|s| &s.place)
+                {
+                    tags.push(format!("frame at {}", clock(*frame_ms)));
+                }
                 tags.extend(self.field("language").map(str::to_string));
                 // what the place says already
                 let known = [
@@ -210,6 +258,10 @@ impl Row {
                     "last_row",
                     "width",
                     "height",
+                    "modality",
+                    "start_ms",
+                    "end_ms",
+                    "frame_ms",
                 ];
                 tags.extend(
                     self.fields
@@ -254,7 +306,9 @@ impl Row {
         let text = self.text.as_deref()?;
         // a paragraph of a document of Word is a line, which the
         // preview wraps and joins to no other
-        if self.kind() == Kind::Passage {
+        // and so is what was heard in an interval, which has no
+        // lines of its own
+        if matches!(self.kind(), Kind::Passage | Kind::Speech) {
             return Some((text.to_string(), true));
         }
         let prose = matches!(self.field("language"), Some("markdown" | "text" | "pdf"))
@@ -525,7 +579,10 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
     let Some(source) = &row.source else {
         return Shown::Text;
     };
-    if matches!(row.kind(), Kind::Text | Kind::Passage) {
+    if matches!(
+        row.kind(),
+        Kind::Text | Kind::Passage | Kind::Speech | Kind::Scene
+    ) {
         return Shown::Text;
     }
     let read = || -> Result<Shown, Error> {

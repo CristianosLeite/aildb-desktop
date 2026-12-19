@@ -42,7 +42,7 @@ test:
 
 shots:
 	mkdir -p $(DIR)
-	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test $(TESTING) --test window --test window_preview
+	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test $(TESTING) --test window --test window_preview --test window_media
 	AILDB_GUI_SHOTS=$(abspath $(DIR)) $(CARGO) test -p aildb-installer --test window --test window_model_there --test window_model_checked
 
 .PHONY: all test shots dist dist-check
