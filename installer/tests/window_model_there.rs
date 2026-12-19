@@ -22,7 +22,7 @@ use common::{CARD, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
 
-const WINDOW: Size = Size::new(975.0, 780.0);
+const WINDOW: Size = Size::new(900.0, 720.0);
 
 fn sim(w: &Wizard) -> Simulator<'_, Message> {
     Simulator::with_size(CoreSettings::default(), WINDOW, w.view())
@@ -102,11 +102,11 @@ fn of_length(path: &Path, bytes: u64) {
 }
 
 #[test]
-fn the_step_of_the_options_says_what_is_still_fetched() {
+fn the_step_of_the_models_says_what_is_still_fetched() {
     let top = tempfile::tempdir().unwrap();
     let mut w = Wizard::new(setup(top.path()), false);
     w.variant = "vulkan".to_string();
-    w.step = Step::Options;
+    w.step = Step::Models;
     let places = system::places(&w.setup.env, None).unwrap();
     let pictures = w.setup.picture_model.clone();
     let files: Vec<(PathBuf, Remote)> = pictures
@@ -152,7 +152,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
     }
     manifest.save(&at).unwrap();
     assert_eq!(w.there(&pictures), [true, true]);
-    shot(&w, "installer-options-pictures-there");
+    shot(&w, "installer-models-pictures-there");
     act(&mut w, |ui| {
         ui.find(
             "Qwen3-VL-Embedding-2B is installed already: nothing is fetched. Its files are \
@@ -184,7 +184,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
     // other is there, and what is fetched is the one, by its name
     fs::remove_file(&files[0].0).unwrap();
     assert_eq!(w.there(&pictures), [false, true]);
-    shot(&w, "installer-options-pictures-one-there");
+    shot(&w, "installer-models-pictures-one-there");
     act(&mut w, |ui| {
         ui.find(
             "Download: Qwen3-VL-Embedding-2B, about 1.1 GB, the file \

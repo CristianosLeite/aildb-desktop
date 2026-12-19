@@ -215,9 +215,9 @@ fn the_steps_of_an_installation() {
         &mut w,
         [Message::Variant("vulkan".to_string()), Message::Next],
     );
-    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.step, Step::Models);
 
-    // the options: the model of texts, since pictures are not to be
+    // the models: the model of texts, since pictures are not to be
     // indexed, and no model of speech; the step says what it waits
     // for
     send(&mut w, [Message::Answer(Kind::Speech, false)]);
@@ -234,7 +234,12 @@ fn the_steps_of_an_installation() {
     assert_eq!(w.waits().as_deref(), Some("Name the model file."));
     send(&mut w, [Message::ModelFile("/models/m.gguf".to_string())]);
     assert!(w.can_next());
+    // the options, which wait for the directory of the files; the
+    // step of the models does not
     send(&mut w, [Message::Dir("  ".to_string())]);
+    assert!(w.can_next() && w.waits_models().is_none());
+    send(&mut w, [Message::Next]);
+    assert_eq!(w.step, Step::Options);
     assert!(!w.can_next());
     assert_eq!(
         w.waits().as_deref(),
@@ -502,7 +507,7 @@ fn the_variant_of_cuda_is_fetched_once_its_licence_is_agreed_to() {
     assert!(asked.lock().unwrap().is_empty());
 
     send(&mut w, [Message::AgreeCuda(true), Message::Next]);
-    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.step, Step::Models);
     send(&mut w, [NOTHING]);
     let said = install(&mut w);
     assert_eq!(w.step, Step::Done, "{:?}", w.error);
@@ -1063,7 +1068,7 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     look(&mut w);
     assert_eq!(w.variant, "vulkan");
     send(&mut w, [Message::Next]);
-    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.step, Step::Models);
 
     // nothing is chosen at first: the model is the one of what a
     // person says will be indexed, and the step waits for it
@@ -1077,7 +1082,7 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     // an agreement before the answer is to no model, and installs
     // nothing
     send(&mut w, [Message::AgreeModel(true), Message::Next]);
-    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.step, Step::Models);
     // what either answer fetches is said before it is given, and
     // about how much: the sizes are those of the files of the test
     assert_eq!(
@@ -1374,6 +1379,11 @@ fn the_model_of_speech_is_asked_about_and_fetched_beside_the_model() {
     // the settings name the three files
     send(&mut w, [BACK, YES, Message::AgreeModel(true)]);
     send(&mut w, [Message::AgreeSpeech(true), Message::Next]);
+    assert_eq!(w.step, Step::Options);
+    // and back from the options is to the models
+    send(&mut w, [Message::Back]);
+    assert_eq!(w.step, Step::Models);
+    send(&mut w, [Message::Next]);
     let said = install(&mut w);
     assert_eq!(w.step, Step::Done, "{:?}", w.error);
     assert!(said.contains(&Said::Part("Fetching the model of speech")));

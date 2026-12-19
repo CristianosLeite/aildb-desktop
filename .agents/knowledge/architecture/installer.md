@@ -807,10 +807,13 @@ follows was chosen on 2026-12-13 and waits for review.
   file is by the variant, as the model of texts is: Whisper small
   for the processor and Whisper large-v3-turbo of 5 bits for a
   card, the two that were chosen among the files of
-  `ggerganov/whisper.cpp`; `base` hears Portuguese badly, and the
-  whole large model is three times the bytes. Its question is a
+  `ggerganov/whisper.cpp`; none was compared with them by a
+  measure. Its question is a
   line of its own and not one with the pictures: whoever has
   recordings alone fetches no 1.9 GB of a model of images. Its
-  licence is agreed to by itself. The window is 975 by 780 points, of the proportion it had,
-  for the two agreements. What it asks of a machine is said without
+  licence is agreed to by itself. The models are a step of
+  their own, before the options, so that neither step is longer
+  than the window of 900 by 720 and none is moved by a bar; a
+  window of 780 points, and one of 975 by 780, were tried first and
+  still had the bar. What it asks of a machine is said without
   figures. Waits for review.

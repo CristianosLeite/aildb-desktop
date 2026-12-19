@@ -23,7 +23,7 @@ use common::{CARD, CLIENT, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
 
-const WINDOW: Size = Size::new(975.0, 780.0);
+const WINDOW: Size = Size::new(900.0, 720.0);
 
 fn sim(w: &Wizard) -> Simulator<'_, Message> {
     Simulator::with_size(CoreSettings::default(), WINDOW, w.view())
@@ -195,16 +195,14 @@ fn the_steps_clicked_through() {
     act(&mut w, |ui| {
         ui.click("Next").unwrap();
     });
-    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.step, Step::Models);
 
-    // a program of the name of the command is said, with its choice
-    fs::write(home.join(".local/bin/aildb"), b"another").unwrap();
     // the model is asked for as what will be indexed: texts and
     // documents always, and pictures as a question that nothing
     // answers at first. What either answer fetches is said, and why
     // the button gives nothing
     assert_eq!(w.chosen(), None);
-    shot(&w, "installer-options");
+    shot(&w, "installer-models");
     let sent = act(&mut w, |ui| {
         ui.find("What will you index?").unwrap();
         ui.find("Texts and documents").unwrap();
@@ -219,7 +217,7 @@ fn the_steps_clicked_through() {
         ui.find("Say whether you will index pictures and videos, or take another model.")
             .unwrap();
         assert!(ui.find("I agree to the licence of the model").is_err());
-        ui.click("Install").unwrap();
+        ui.click("Next").unwrap();
     });
     assert!(sent.is_empty());
 
@@ -228,7 +226,7 @@ fn the_steps_clicked_through() {
         ui.click("fetch no model now").unwrap();
     });
     assert!(matches!(sent[..], [Message::Other(Some(Other::Nothing))]));
-    shot(&w, "installer-options-no-model");
+    shot(&w, "installer-models-no-model");
     // the question is put aside: its buttons give nothing
     let sent = act(&mut w, |ui| {
         ui.click(selector::id("pictures-yes")).unwrap();
@@ -244,7 +242,7 @@ fn the_steps_clicked_through() {
         ui.typewrite("/models/m.gguf");
     });
     assert_eq!(w.model_file, "/models/m.gguf");
-    shot(&w, "installer-options-file");
+    shot(&w, "installer-models-file");
     let sent = act(&mut w, |ui| {
         ui.click("back to the question").unwrap();
     });
@@ -263,7 +261,7 @@ fn the_steps_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Answer(Kind::Speech, true)]));
     // yes: what is fetched, its agreement and its note
-    shot(&w, "installer-options-speech");
+    shot(&w, "installer-models-speech");
     let sent = act(&mut w, |ui| {
         ui.find("Download: Whisper large-v3-turbo, about 0.6 GB.")
             .unwrap();
@@ -272,6 +270,15 @@ fn the_steps_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::AgreeSpeech(true)]));
     assert!(w.agreed.speech && w.speech_note().contains("MIT License"));
+    // with the model of pictures too, the step at its longest: the
+    // two agreements and the two notes
+    act(&mut w, |ui| {
+        ui.click(selector::id("pictures-yes")).unwrap();
+    });
+    shot(&w, "installer-models-both");
+    // and the question of the pictures as it was, with no answer
+    w.answers[0].1 = None;
+    assert_eq!((w.chosen(), w.agreed.speech), (None, true));
     // no: nothing of it is fetched, and nothing is said of it
     let sent = act(&mut w, |ui| {
         ui.click(selector::id("speech-no")).unwrap();
@@ -285,7 +292,7 @@ fn the_steps_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Answer(Kind::Pictures, true)]));
     assert_eq!(w.chosen(), Some(Chosen::Pictures));
-    shot(&w, "installer-options-pictures");
+    shot(&w, "installer-models-pictures");
     act(&mut w, |ui| {
         ui.find(
             "Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts \
@@ -302,13 +309,36 @@ fn the_steps_clicked_through() {
         ui.click(selector::id("pictures-no")).unwrap();
     });
     assert!(w.chosen() == Some(Chosen::Fetch) && !w.agreed.model && !w.can_next());
-    shot(&w, "installer-options-texts");
+    shot(&w, "installer-models-texts");
     act(&mut w, |ui| {
         ui.find("Download: Qwen3-Embedding-0.6B, about 0.6 GB.")
             .unwrap();
         ui.click("I agree to the licence of the model").unwrap();
     });
     assert!(w.agreed.model && w.can_next());
+    let sent = act(&mut w, |ui| {
+        ui.click("Next").unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Next]));
+    assert_eq!(w.step, Step::Options);
+
+    // the options: where, and the server of MCP. A program of the
+    // name of the command is said, with its choice
+    fs::write(home.join(".local/bin/aildb"), b"another").unwrap();
+    shot(&w, "installer-options");
+    act(&mut w, |ui| {
+        ui.find("Where").unwrap();
+        ui.find("MCP server").unwrap();
+        assert!(ui.find("What will you index?").is_err());
+    });
+    // back is to the models, with what was answered there
+    act(&mut w, |ui| {
+        ui.click("Back").unwrap();
+    });
+    assert_eq!((w.step, w.chosen()), (Step::Models, Some(Chosen::Fetch)));
+    act(&mut w, |ui| {
+        ui.click("Next").unwrap();
+    });
     let sent = act(&mut w, |ui| {
         ui.click("Install").unwrap();
     });

@@ -321,6 +321,7 @@ impl Wizard {
             Step::Welcome => self.view_welcome(),
             Step::Licences => self.view_licences(),
             Step::Card => self.view_card(),
+            Step::Models => self.view_models(),
             Step::Options => self.view_options(),
             Step::Installing => self.view_installing(),
             Step::Done => self.view_done(),
@@ -415,6 +416,20 @@ impl Wizard {
                     Some(Message::Back),
                 ));
                 buttons = buttons.push(space().width(Length::Fill));
+                buttons = buttons.push(action(Icon::ChevronRight, "Next", true, next));
+            }
+            Step::Models => {
+                buttons = buttons.push(action(
+                    Icon::ChevronLeft,
+                    "Back",
+                    false,
+                    Some(Message::Back),
+                ));
+                buttons = buttons.push(space().width(Length::Fill));
+                // why the button gives nothing, where it does not
+                if let Some(waits) = self.waits_models() {
+                    buttons = buttons.push(text(waits).size(12).style(theme::accent_text));
+                }
                 buttons = buttons.push(action(Icon::ChevronRight, "Next", true, next));
             }
             Step::Options => {
@@ -819,6 +834,24 @@ impl Wizard {
             ));
         }
 
+        self.view_options_rest(content)
+    }
+
+    /// The step of the models: what will be indexed, the models that
+    /// are fetched for it, their agreements and their notes. It is a
+    /// step of its own so that it and the step of the options are
+    /// each in the window whole, with nothing to scroll.
+    fn view_models(&self) -> El<'_> {
+        let mut content = column![heading(
+            Icon::Database,
+            "Models",
+            format!(
+                "What the variant {} is given to embed and to hear with.",
+                self.variant
+            )
+        )]
+        .spacing(14);
+
         // a small button of a line: an answer, or what is taken in
         // its place
         let small = |label: &'static str, taken: bool, message: Option<Message>| {
@@ -960,7 +993,12 @@ impl Wizard {
             model = model.push(text(note).size(12).style(theme::secondary_text));
         }
         content = content.push(card(model));
+        scrolled(content)
+    }
 
+    /// The step of the options under its first cards: the server of
+    /// MCP.
+    fn view_options_rest<'a>(&'a self, mut content: Column<'a, Message>) -> El<'a> {
         if !self.clients.is_empty() {
             let mut clients = row![].spacing(20);
             for (at, client) in self.clients.iter().enumerate() {

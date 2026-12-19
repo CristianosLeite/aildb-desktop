@@ -11,7 +11,7 @@ apart from the window, and has no embedding engine in it.
 
 Started without an argument, `aildb-installer` opens a window, drawn
 by iced with the palette, the styles and the icons of aildb-desktop.
-A bar at its top names the five steps and has the switch between the
+A bar at its top names the six steps and has the switch between the
 dark and the light palette; the step is below it, and at the bottom
 the buttons that go back and on. A button that cannot be pressed yet
 gives no message.
@@ -28,20 +28,23 @@ gives no message.
    that does not work cannot be chosen. For CUDA the licence of
    NVIDIA is shown and agreed to there, and a file can be chosen in
    the place of the fetch.
-4. **Options.** The directory of the files, whether the commands
+4. **Models.** The model, which is asked for as what will be
+   indexed: texts and documents always, pictures and videos as a
+   question that a person answers with yes or no, and speech as
+   another. The first answer chooses the model that is fetched, the
+   one of texts of the variant or the one that embeds pictures as
+   well, which is said with about what is fetched for it and has
+   its licence to agree to; a file on the disk, or no model, is
+   taken in the place of an answer. The second fetches a model of
+   speech beside it. `Next` waits for the answers and the
+   agreements, and the step says beside the button what it still
+   waits for.
+5. **Options.** The directory of the files, whether the commands
    are found by their names, whether a shortcut is made, and the
-   model, which is asked for as what will be indexed: texts and
-   documents always, and pictures as a question that a person
-   answers with yes or no. The answer chooses the model that is
-   fetched, the one of texts of the variant or the one that embeds
-   pictures as well, which is said with about what is fetched for
-   it and has its licence to agree to; a file on the disk, or no
-   model, is taken in the place of an answer. The step installs
-   once the question is answered, and says beside its button what
-   it still waits for. A program that has the name of a
-   command already is said there, with the choice to give it
-   another name.
-5. **Install.** The part that is running, and for a fetch a bar and
+   directory and the clients of the server of MCP. A program that
+   has the name of a command already is said there, with the choice
+   to give it another name. `Install` waits for the directory.
+6. **Install.** The part that is running, and for a fetch a bar and
    its bytes; the fetch of the model can be passed over, and the
    one of CUDA stopped. Then what was installed and each line the
    installation said, with a button that starts aildb-desktop; or
@@ -650,6 +653,22 @@ file has its bytes after the installation and after the removal.
 And both move the part away while it is written, with and without
 another file put in its place, and stop the fetch or let it end.
 
+### A step of its own
+
+Until 2026-12-19 the models were a card of the step of the options,
+between the directory of the files and the server of MCP, and that
+step was longer than the window of 900 by 720 and was moved by a
+bar. Since then they are the fourth step, `Models`, and the options
+the fifth: each is in the window whole, at its longest, with no bar
+to move it by, and the window has the size it had. Where this page
+says of a model that the step of the options offers it, asks about
+it or says it, that is the step of the models since that day.
+`installer/tests/window.rs` draws both, the step of the models with
+the two answers yes, the two agreements and the two notes
+(`installer-models-both`) and the one of the options with a program
+in the way and the two clients (`installer-options`), and the two
+pictures were looked at on 2026-12-19.
+
 ### A model of speech
 
 Since 2026-12-19 the installer offers a model of speech, by which
@@ -696,9 +715,7 @@ bytes, its source and its licence, the model that is fetched in its
 place where the variant turns out not to compute on a card, and
 that a model of speech that is on the disk is named in the Index
 view of the window, for which nothing is fetched. The two
-agreements stand over the two notes, and the window is 975 by 780,
-as wide for its height as the one of 900 by 720 was,
-since then, so that they are in it without a scroll. `Install`
+agreements stand over the two notes. `Next`
 waits for the answer after what the model needs, and then for the
 agreement: `Say whether you will index speech.`, `Agree to the
 licence of the model of speech.` The answer stands beside a model

@@ -63,6 +63,8 @@ pub enum Step {
     Welcome,
     Licences,
     Card,
+    /// What will be indexed, and the models that are fetched for it.
+    Models,
     Options,
     Installing,
     Done,
@@ -75,10 +77,11 @@ pub enum Step {
 
 impl Step {
     /// The steps of an installation that the top of the window names.
-    pub const NAMED: [(Step, &'static str); 5] = [
+    pub const NAMED: [(Step, &'static str); 6] = [
         (Step::Welcome, "Welcome"),
         (Step::Licences, "Licences"),
         (Step::Card, "Graphics card"),
+        (Step::Models, "Models"),
         (Step::Options, "Options"),
         (Step::Installing, "Install"),
     ];
@@ -460,11 +463,20 @@ impl Wizard {
     }
 
     /// What the step of the options still waits for before it
-    /// installs, as a person is told beside the button, or nothing.
+    /// installs, as a person is told beside the button, or nothing:
+    /// the directory of the files, and then what the step of the
+    /// models waits for, which that step let pass only when it had
+    /// it.
     pub fn waits(&self) -> Option<String> {
         if self.dir.trim().is_empty() {
             return Some("Name the directory of the files.".to_string());
         }
+        self.waits_models()
+    }
+
+    /// What the step of the models still waits for before the next
+    /// one comes, as a person is told beside the button, or nothing.
+    pub fn waits_models(&self) -> Option<String> {
         let chosen = self.chosen();
         if chosen.is_none() {
             return Some(
@@ -500,6 +512,7 @@ impl Wizard {
                 self.choices().iter().any(|c| c.variant == self.variant)
                     && (self.variant != "cuda" || self.agreed.cuda)
             }
+            Step::Models => self.waits_models().is_none(),
             Step::Options => self.waits().is_none(),
             _ => false,
         }
@@ -645,7 +658,8 @@ impl Wizard {
                 self.step = match self.step {
                     Step::Licences => Step::Welcome,
                     Step::Card => Step::Licences,
-                    Step::Options => Step::Card,
+                    Step::Models => Step::Card,
+                    Step::Options => Step::Models,
                     Step::Failed => Step::Options,
                     Step::Remove => Step::Welcome,
                     step => step,
@@ -661,7 +675,8 @@ impl Wizard {
                         self.step = Step::Card;
                         return self.start_looking();
                     }
-                    Step::Card => self.step = Step::Options,
+                    Step::Card => self.step = Step::Models,
+                    Step::Models => self.step = Step::Options,
                     Step::Options => return self.start_installing(),
                     _ => {}
                 }
@@ -837,7 +852,7 @@ pub fn run(setup: Setup, remove: bool) -> Result<()> {
     .title("Install aildb")
     .theme(Wizard::theme)
     .window(iced::window::Settings {
-        size: iced::Size::new(975.0, 780.0),
+        size: iced::Size::new(900.0, 720.0),
         // the name of the entry that `system::shown` writes
         #[cfg(target_os = "linux")]
         platform_specific: iced::window::settings::PlatformSpecific {

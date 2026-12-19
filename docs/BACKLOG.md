@@ -531,3 +531,6 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
 - [x] A fetch that was ended asks no server, and the model of
   speech is not begun after it: its note says that it was stopped
   (2026-12-19, `docs/install.md`).
+- [x] The models are a step of the installer, before the options:
+  no step is longer than the window, which is 900 by 720 again
+  (2026-12-19, `docs/install.md`).
