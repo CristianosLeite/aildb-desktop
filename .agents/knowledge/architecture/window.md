@@ -201,20 +201,30 @@ the executable of aildb, and holds here. It waits for review.
   after the files that could not be read and under its own sentence,
   in the Index view and on a turn of a search: the file has records,
   so it is none of those.
-- **The frame of a scene is read from the directory** (2026-12-19),
-  where every other preview is read from the copy that the index
-  keeps. The library opens a video by its path alone, and a copy of
-  the kept bytes written to a file for it would be the whole video
-  on the disk once more. So the file in the directory is read, and
-  only if its SHA-256 is the one of the manifest, which is the sum
-  of a whole video at each preview; an index that was moved shows
-  the interval and says why it has no frame. The frame is the one
-  of `frame_ms`, made a file of PNG by `index::scene::png` as the
-  model was given it. It is decoded from the beginning of the video,
-  for the library seeks none: no card has a small picture of a
-  scene. Rejected: a decoder in the window, which is of the engine.
-  All of it ends when the library gives seekable access to the
-  original of a file, which `docs/TODO.md` of aildb has.
+- **The frame of a scene is read from the index, and from the
+  directory where the index keeps no copy** (2026-12-19). At first
+  it was read from the directory alone, by the path of the video,
+  after the file of that path was summed: an index that was moved
+  had no frame, the file that was summed and the one that was
+  decoded could be two, and nothing ended the reading of a record
+  that was not in view. Since the revision `84c50e6` of the engine
+  the library reads a video from the bytes that an index keeps
+  (`Video::kept`), so that is tried first, as every other preview
+  is read. Where the index keeps none, the file of the directory is
+  opened once, summed by `index::sum_until` against the SHA-256 of
+  the manifest, and decoded from the same open file (`Video::of`);
+  its length and its time before the sum and after the frame are
+  compared, and a file that was written between the two is refused.
+  The window sets a flag of the preview when the record in view is
+  another or the pane is closed, which the sum and
+  `Video::next_until` look at; the thread ends with nothing and the
+  record in view is read, one at a time as before. The frame is the
+  one of `frame_ms`, made a file of PNG by `index::scene::png` as
+  the model was given it. It is decoded from the beginning of the
+  video, for the library seeks none: no card has a small picture of
+  a scene. Rejected: a decoder in the window, which is of the
+  engine; a thread for each preview, which would decode as many
+  videos at once as records were selected.
 - **What an index says of itself is read where its records are**
   (2026-12-19): the tracks that were not read whole were read by
   the search of a directory alone, and an index opened as a file

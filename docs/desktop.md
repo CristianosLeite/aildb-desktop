@@ -236,16 +236,26 @@ second an interval begins in and the one by which it has ended. The
 tags of the preview go on in a second line where the pane is
 narrow, beside its buttons. The preview of a scene draws its frame,
 as the model was given it, which `Zoom` zooms as a picture. It is
-read from the video in the directory of the index, since the
-library decodes a video from a file and not from the bytes that an
-index keeps, and only if the file there has the sum that the index
-says of it: an index that is not in its directory, a video that is
-gone and one of other bytes each have a line that says so, over the
+read from the copy of the video that the index keeps, as every
+other preview is, so an index that was moved from its directory
+draws it, and so does one whose video was written again or is
+gone. Of an index that keeps no copy, it is read from the video in
+the directory of the index, and only if the file there has the sum
+that the index says of it: the file is opened once, summed, and
+read for its frames as it is open, so a file that takes its name
+meanwhile is not the one that is drawn, and one that is written
+on the way is refused. An index that is not in its directory, a
+video that is gone, one of other bytes and one that was written
+while it was read each have a line that says so, over the
 interval, which the record has in any case. Every frame before it
 is decoded, so the frame of a late scene of a long video takes as
 long as the video up to it; a card has no small picture of a scene
-for that reason. An executable without the decoders of video draws
-no frame and says so. Its points are made on the thread that reads it, by the crate
+for that reason. A preview whose record is not in view any more,
+or whose pane was closed, is told to end, while the video is
+summed and before each packet of it is decoded, and the record in
+view is read when it has: one preview is read at a time still. An
+executable without the decoders of video draws no frame and says
+so. Its points are made on the thread that reads it, by the crate
 `image` with the readers of PNG and of JPEG alone, a side of more
 than 2048 points made smaller, and a picture that would take more
 than 512 MiB to make is not drawn, with a line that says so. The

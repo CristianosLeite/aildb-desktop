@@ -44,7 +44,7 @@ preview in Search and Browser so a record can be inspected in either
 view without opening another program.
 
 - [ ] Name the engine by the tag `v0.4.0` once it is given: it is
-  named by the revision `64a8764` of the branch `audio-and-video`,
+  named by the revision `84c50e6` of the branch `audio-and-video`,
   which the pull request 69 of aildb has.
 - [ ] Look at the previews in a window on a screen: the wheel and
   the pointer on a zoomed picture, the two scroll bars of a grid, the
@@ -66,9 +66,9 @@ implementation suggestions below are open for review.
   fetching it. Allow an existing local model to be used offline.
 - [ ] Show a thumbnail of the matching frame on the card of a
   scene: the preview draws the frame since 2026-12-19, from the
-  video in the directory, decoded from its beginning, which is too
-  much for every card of a turn. It waits for the engine to seek in
-  a video and to read one from the bytes that an index keeps.
+  copy of the video in the index or from the video in the
+  directory, decoded from its beginning, which is too much for
+  every card of a turn. It waits for the engine to seek in a video.
 - [ ] Read the stored original through the engine with bounded
   buffers, even after the index moves. With `--store off`, use the
   local file under the source directory only after checking its

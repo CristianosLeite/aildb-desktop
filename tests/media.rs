@@ -4,8 +4,9 @@
 //! and in the records of the file; the model of speech of the Index
 //! view, what a run and a search say of recordings that were left
 //! out for the lack of one, and of a track that was not read whole.
-//! And the frame of a scene, which the preview reads from the video
-//! in the directory of the index. With the engines of the tests and
+//! And the frame of a scene, which the preview reads from the copy
+//! of the video in the index or from the video in the directory of
+//! the index, and which is let go of when it is not in view. With the engines of the tests and
 //! the files of `tests/media`, so the file is compiled with the
 //! decoders of video too.
 #![cfg(all(feature = "fake-embedder", feature = "video"))]
@@ -325,74 +326,251 @@ fn middle(pixels: &work::Pixels) -> (u8, u8, u8) {
     (pixels.rgba[at], pixels.rgba[at + 1], pixels.rgba[at + 2])
 }
 
+/// Whether the middle of a picture is mostly of this colour.
+fn mostly(pixels: &work::Pixels, colour: &str) -> bool {
+    let (r, g, b) = middle(pixels);
+    match colour {
+        "red" => r > g && r > b,
+        "green" => g > r && g > b,
+        _ => b > r && b > g,
+    }
+}
+
+/// The frame of the scene `scene`, which is to be a picture.
+fn frame(file: &Path, scene: &Row) -> work::Pixels {
+    match work::shown(file, scene) {
+        Shown::Picture(pixels) => pixels,
+        other => panic!("the frame of a scene is a picture: {other:?}"),
+    }
+}
+
+/// What is said of a video that the index keeps no copy of and that
+/// is not read in its directory.
+fn not_read(why: &str) -> Shown {
+    Shown::Missing(format!(
+        "The index keeps no copy of this video, and its frame is read from the video in the \
+         directory of the index, {why}."
+    ))
+}
+
+#[test]
+fn the_frame_of_a_scene_is_read_from_the_copy_in_the_index() {
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    let dir = common::filmed(top.path(), true);
+    let file = work::file_of(&dir);
+    let video = dir.join("films/scenes.mp4");
+
+    // each scene has the frame of its own colour
+    let mut sizes = Vec::new();
+    for colour in ["red", "green", "blue"] {
+        let scene = found(&dir, colour).remove(0);
+        assert_eq!(scene.kind(), Kind::Scene);
+        let pixels = frame(&file, &scene);
+        assert!(mostly(&pixels, colour), "{colour}: {:?}", middle(&pixels));
+        sizes.push((pixels.width, pixels.height));
+    }
+    assert!(sizes[0].0 > 0 && sizes.iter().all(|s| *s == sizes[0]));
+    let scene = found(&dir, "green").remove(0);
+    let green = frame(&file, &scene);
+
+    // the index that was moved has it, with no video beside it
+    let moved = top.path().join("moved.aildb");
+    std::fs::copy(&file, &moved).unwrap();
+    assert!(frame(&moved, &scene) == green);
+    // and so has the index whose video is another by now, or gone:
+    // the frame is of the video that was indexed
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media");
+    std::fs::copy(kept.join("unheard.webm"), &video).unwrap();
+    assert!(frame(&file, &scene) == green);
+    std::fs::remove_file(&video).unwrap();
+    assert!(frame(&file, &scene) == green);
+
+    // told to end, nothing is read of it
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    let reading = work::Reading {
+        stop: &stop,
+        summed: &|| panic!("no file of the directory is summed"),
+    };
+    assert_eq!(work::shown_until(&file, &scene, &reading), None);
+    // and what is no scene is read whatever it is told
+    let said = found(&dir, "lantern signal").remove(0);
+    assert_eq!(work::shown_until(&file, &said, &reading), Some(Shown::Text));
+}
+
 #[test]
 fn the_frame_of_a_scene_is_read_from_the_video_of_the_directory() {
+    use std::sync::atomic::{AtomicBool, Ordering};
     let _alone = alone();
-    // whether the index keeps the bytes of its files or not: the
-    // frame is of the file in the directory
-    for store in [true, false] {
-        let top = tempfile::tempdir().unwrap();
-        let dir = common::filmed(top.path(), store);
-        let file = work::file_of(&dir);
-        let video = dir.join("films/scenes.mp4");
+    // an index that keeps the bytes of no file: the frame is of the
+    // file in the directory
+    let top = tempfile::tempdir().unwrap();
+    let dir = common::filmed(top.path(), false);
+    let file = work::file_of(&dir);
+    let video = dir.join("films/scenes.mp4");
+    for colour in ["red", "green", "blue"] {
+        let scene = found(&dir, colour).remove(0);
+        let pixels = frame(&file, &scene);
+        assert!(mostly(&pixels, colour), "{colour}: {:?}", middle(&pixels));
+    }
+    let scene = found(&dir, "green").remove(0);
+    let green = frame(&file, &scene);
 
-        // each scene has the frame of its own colour
-        let mut sizes = Vec::new();
-        for colour in ["red", "green", "blue"] {
-            let scene = found(&dir, colour).remove(0);
-            assert_eq!(scene.kind(), Kind::Scene);
-            let Shown::Picture(pixels) = work::shown(&file, &scene) else {
-                panic!("the frame of a scene is a picture");
-            };
-            let (r, g, b) = middle(&pixels);
-            let most = match colour {
-                "red" => r > g && r > b,
-                "green" => g > r && g > b,
-                _ => b > r && b > g,
-            };
-            assert!(most, "{colour}: {r} {g} {b}");
-            sizes.push((pixels.width, pixels.height));
-        }
-        assert!(sizes[0].0 > 0 && sizes.iter().all(|s| *s == sizes[0]));
-        let scene = found(&dir, "green").remove(0);
+    // an index that is not in its directory has no video beside
+    // it, by its name or by what is there
+    let moved = top.path().join("moved.aildb");
+    std::fs::copy(&file, &moved).unwrap();
+    assert_eq!(
+        work::shown(&moved, &scene),
+        not_read("and this index is not in its directory")
+    );
+    let other = top.path().join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    let there = work::file_of(&other);
+    std::fs::copy(&file, &there).unwrap();
+    let gone = not_read("and the file is not there");
+    assert_eq!(work::shown(&there, &scene), gone);
 
-        // an index that is not in its directory has no video beside
-        // it, by its name or by what is there
-        let moved = top.path().join("moved.aildb");
-        std::fs::copy(&file, &moved).unwrap();
-        assert_eq!(
-            work::shown(&moved, &scene),
-            Shown::Missing(
-                "The frame is read from the video in the directory of the index, and this \
-                 index is not in its directory."
-                    .into()
-            )
-        );
-        let other = top.path().join("elsewhere");
-        std::fs::create_dir_all(&other).unwrap();
-        let there = work::file_of(&other);
-        std::fs::copy(&file, &there).unwrap();
-        let gone = "The frame is read from the video in the directory of the index, and the \
-                    file is not there.";
-        assert_eq!(work::shown(&there, &scene), Shown::Missing(gone.into()));
+    // a video of other bytes under the name is not the one the
+    // record was made of, and no frame of it is drawn
+    let bytes = std::fs::read(&video).unwrap();
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media");
+    std::fs::copy(kept.join("unheard.webm"), &video).unwrap();
+    assert_eq!(
+        work::shown(&file, &scene),
+        not_read("and the file there is another than the one that was indexed")
+    );
+    // gone, it is said so; back, the frame is drawn again
+    std::fs::remove_file(&video).unwrap();
+    assert_eq!(work::shown(&file, &scene), gone);
+    std::fs::write(&video, &bytes).unwrap();
+    assert!(frame(&file, &scene) == green);
 
-        // a video of other bytes under the name is not the one the
-        // record was made of, and no frame of it is drawn
-        let bytes = std::fs::read(&video).unwrap();
-        let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media");
-        std::fs::copy(kept.join("unheard.webm"), &video).unwrap();
+    // told to end before the file is summed, and when it was summed:
+    // nothing is given, and no frame is decoded for it
+    let stop = AtomicBool::new(true);
+    let reading = work::Reading {
+        stop: &stop,
+        summed: &|| panic!("the file is not summed to its end"),
+    };
+    assert_eq!(work::shown_until(&file, &scene, &reading), None);
+    let stop = AtomicBool::new(false);
+    let reading = work::Reading {
+        stop: &stop,
+        summed: &|| stop.store(true, Ordering::Relaxed),
+    };
+    assert_eq!(work::shown_until(&file, &scene, &reading), None);
+
+    // the file is written between its sum and its frames: what was
+    // summed is not what is decoded, and no frame is drawn
+    let stop = AtomicBool::new(false);
+    let reading = work::Reading {
+        stop: &stop,
+        summed: &|| {
+            use std::io::Write;
+            let mut open = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&video)
+                .unwrap();
+            open.write_all(b"more").unwrap();
+        },
+    };
+    assert_eq!(
+        work::shown_until(&file, &scene, &reading),
+        Some(not_read("which was written while it was read"))
+    );
+    std::fs::write(&video, &bytes).unwrap();
+
+    // another file takes the name between the two, as a program
+    // that saves a video does: the frame is of the file that was
+    // summed, the one that was indexed
+    #[cfg(unix)]
+    {
+        let reading = work::Reading {
+            stop: &stop,
+            summed: &|| {
+                let new = dir.join("films/new");
+                std::fs::copy(kept.join("unheard.webm"), &new).unwrap();
+                std::fs::rename(&new, &video).unwrap();
+            },
+        };
+        let Some(Shown::Picture(pixels)) = work::shown_until(&file, &scene, &reading) else {
+            panic!("the file that was summed is read");
+        };
+        assert!(pixels == green);
+        // and after it the file of that name is the other one
         assert_eq!(
             work::shown(&file, &scene),
-            Shown::Missing(
-                "The frame is read from the video in the directory of the index, and the \
-                 file there is another than the one that was indexed."
-                    .into()
-            )
+            not_read("and the file there is another than the one that was indexed")
         );
-        // gone, it is said so; back, the frame is drawn again
-        std::fs::remove_file(&video).unwrap();
-        assert_eq!(work::shown(&file, &scene), Shown::Missing(gone.into()));
-        std::fs::write(&video, bytes).unwrap();
-        assert!(matches!(work::shown(&file, &scene), Shown::Picture(_)));
     }
+}
+
+/// The preview of a scene that is not in view any more is told to
+/// end, and the record in view is read when it has: the frame of a
+/// late scene of a long video does not keep the next waiting.
+#[test]
+fn a_preview_that_is_not_in_view_is_told_to_end() {
+    use std::sync::atomic::Ordering;
+    let _alone = alone();
+    let top = tempfile::tempdir().unwrap();
+    let dir = common::filmed(top.path(), false);
+    let file = work::file_of(&dir);
+    let mut app = App::new(Some(top.path().join("config/gui.json")));
+    let send = |app: &mut App, m: Message| drop(app.update(m));
+    send(&mut app, Message::Entry(dir.display().to_string()));
+    send(&mut app, Message::AddEntry);
+    send(&mut app, Message::Query("green".into()));
+    send(&mut app, Message::Search);
+    let found = work::search_directory(app.engines(), &dir, &app.asked, None);
+    let session = app.session;
+    send(&mut app, Message::Found(session, found));
+
+    // the first scene is being read, and is not told to end
+    assert_eq!(app.selected_row().unwrap().kind(), Kind::Scene);
+    assert_eq!(app.previews_begun, 1);
+    let first = app.let_go();
+    let first_row = app.previewed_row().unwrap().clone();
+    assert!(!first.load(Ordering::Relaxed));
+
+    // another scene is selected: the first is told to end, and one
+    // preview is read at a time still
+    let next = (0..app.results.len())
+        .find(|i| app.results[*i].kind() == Kind::Scene && app.results[*i] != first_row)
+        .unwrap();
+    send(&mut app, Message::Select(next));
+    assert!(first.load(Ordering::Relaxed));
+    assert_eq!(app.previews_begun, 1);
+    // so its thread ends with nothing, before the file is summed
+    let reading = work::Reading {
+        stop: &first,
+        summed: &|| panic!("the file is not summed to its end"),
+    };
+    assert_eq!(work::shown_until(&file, &first_row, &reading), None);
+    send(&mut app, Message::PreviewStopped);
+
+    // and the scene in view is read, with a flag of its own
+    assert_eq!(app.previews_begun, 2);
+    let second = app.let_go();
+    assert!(!second.load(Ordering::Relaxed));
+    let reading = work::Reading {
+        stop: &second,
+        summed: &|| {},
+    };
+    let row = app.previewed_row().unwrap().clone();
+    let shown = work::shown_until(&file, &row, &reading).unwrap();
+    assert!(matches!(shown, Shown::Picture(_)));
+    let of = app.previewing().unwrap().clone();
+    send(&mut app, Message::Previewed(of, shown));
+    assert!(matches!(app.shown(), Some(Shown::Picture(_))));
+    assert!(!second.load(Ordering::Relaxed));
+
+    // the pane is closed while a third is read: it is told to end
+    send(&mut app, Message::Select(0));
+    assert_eq!(app.previews_begun, 3);
+    let third = app.let_go();
+    send(&mut app, Message::ClosePreview);
+    assert!(third.load(Ordering::Relaxed));
+    send(&mut app, Message::PreviewStopped);
+    assert_eq!(app.previews_begun, 3);
 }

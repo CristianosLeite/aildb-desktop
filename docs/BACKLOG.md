@@ -512,3 +512,8 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
 - [x] A search of an index opened as a file says the tracks that
   were not read whole, as a search of its directory does
   (2026-12-19).
+- [x] The frame of a scene is read from the copy of the video in
+  the index, so an index that was moved draws it; from the
+  directory, the file is opened once for its sum and its frames;
+  and the preview of a record that is not in view is told to end
+  (2026-12-19, the engine at `84c50e6`, `docs/desktop.md`).

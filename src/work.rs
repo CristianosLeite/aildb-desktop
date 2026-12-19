@@ -570,38 +570,99 @@ fn grid(
 pub const WRITTEN_SINCE: &str = "The file was written again since this record was found, and the \
      index keeps its copy of now alone: what is here is the record as it was found.";
 
-/// The frame of a scene, the one shown at `frame_ms`, from the video
-/// in the directory of the index `file`, if it is there and is the
-/// file the record was made of: its bytes have the sum `version`,
-/// which the manifest says. Every frame before it is decoded, since
-/// the library seeks none, so the frame of a late scene of a long
-/// video takes as long as the video up to it.
+/// The frame of a scene of the video `source`, the one shown at
+/// `frame_ms`, or nothing where `stop` was set before it was read.
+/// It is of the bytes that `index` keeps of the video, so an index
+/// that was moved from its directory has it; of an index that keeps
+/// none, it is of the video in the directory of the index `file`,
+/// if the file there is the one the record was made of: its bytes
+/// have the sum `version`, which the manifest says. That file is
+/// opened once, summed and read for its frames as it is open, so
+/// what takes its name meanwhile is not read, and it is refused if
+/// it was written on the way. Every frame before the one asked is
+/// decoded, since the library seeks none.
 #[cfg(feature = "video")]
-fn frame(file: &Path, source: &Source, version: &str, frame_ms: u64) -> Shown {
+fn frame(
+    index: Index,
+    file: &Path,
+    source: &Source,
+    version: &str,
+    frame_ms: u64,
+    reading: &Reading,
+) -> Result<Option<Shown>, Error> {
+    use index::video::{Kept, Video};
+    use std::io::Seek;
     let missing = |why: &str| {
-        Shown::Missing(format!(
-            "The frame is read from the video in the directory of the index, {why}."
-        ))
+        Ok(Some(Shown::Missing(format!(
+            "The index keeps no copy of this video, and its frame is read from the video in \
+             the directory of the index, {why}."
+        ))))
     };
-    let dir = match file.parent() {
-        Some(dir) if index::index_path(dir) == file => dir,
-        _ => return missing("and this index is not in its directory"),
+    let stop = Some(reading.stop);
+    let mut film = match Video::kept(index, &source.path, source.format, stop)? {
+        Kept::Video(film) => *film,
+        Kept::Stopped => return Ok(None),
+        Kept::Unread(why) => {
+            return Ok(Some(Shown::Missing(format!(
+                "The frame cannot be read from the copy of the video in the index: {why}."
+            ))));
+        }
+        Kept::NotKept(_) => {
+            let dir = match file.parent() {
+                Some(dir) if index::index_path(dir) == file => dir,
+                _ => return missing("and this index is not in its directory"),
+            };
+            let Ok(mut video) = std::fs::File::open(dir.join(&source.path)) else {
+                return missing("and the file is not there");
+            };
+            // what the file is as it is opened, by which a file that
+            // is written while it is read is known
+            let state = |f: &std::fs::File| f.metadata().map(|m| (m.len(), m.modified().ok()));
+            let before = state(&video);
+            match index::sum_until(&mut video, stop) {
+                Ok(None) => return Ok(None),
+                Ok(Some(sum)) if sum == version => {}
+                Ok(Some(_)) => {
+                    return missing("and the file there is another than the one that was indexed");
+                }
+                Err(e) => return missing(&format!("which cannot be read: {e}")),
+            }
+            (reading.summed)();
+            if let Err(e) = video.rewind() {
+                return missing(&format!("which cannot be read: {e}"));
+            }
+            let mut film = match video
+                .try_clone()
+                .map_err(|e| e.to_string())
+                .and_then(|open| Video::of(open, source.format))
+            {
+                Ok(film) => film,
+                Err(why) => return missing(&format!("which cannot be read: {why}")),
+            };
+            let Ok(picture) = film.next_until(frame_ms, stop) else {
+                return Ok(None);
+            };
+            // the bytes that were summed are those that were decoded
+            // only if nothing wrote the file between the two
+            match (before, state(&video)) {
+                (Ok(before), Ok(after)) if before == after => {}
+                _ => return missing("which was written while it was read"),
+            }
+            return Ok(Some(drawn(picture)));
+        }
     };
-    let video = dir.join(&source.path);
-    if !video.is_file() {
-        return missing("and the file is not there");
+    match film.next_until(frame_ms, stop) {
+        Ok(picture) => Ok(Some(drawn(picture))),
+        Err(_) => Ok(None),
     }
-    match embed::file_sha256(&video) {
-        Ok(sum) if sum == version => {}
-        Ok(_) => return missing("and the file there is another than the one that was indexed"),
-        Err(e) => return missing(&format!("which cannot be read: {e}")),
-    }
-    let mut film = match index::video::Video::open(&video, source.format) {
-        Ok(film) => film,
-        Err(why) => return missing(&format!("which cannot be read: {why}")),
-    };
-    let Some(picture) = film.next(frame_ms) else {
-        return missing("which has no frame at that time");
+}
+
+/// A frame as the preview draws it, or that the video has none at
+/// the time of the scene.
+#[cfg(feature = "video")]
+fn drawn(picture: Option<index::video::Picture>) -> Shown {
+    let Some(picture) = picture else {
+        return Shown::Missing("The video has no frame at the time of this scene.".to_string());
     };
     // as the model was given it: a file of PNG of no more points a
     // side than the library gives a model
@@ -614,50 +675,78 @@ fn frame(file: &Path, source: &Source, version: &str, frame_ms: u64) -> Shown {
 /// In an executable without the decoders of video, why no frame is
 /// drawn.
 #[cfg(not(feature = "video"))]
-fn frame(_: &Path, _: &Source, _: &str, _: u64) -> Shown {
-    Shown::Missing(
+fn frame(
+    _: Index,
+    _: &Path,
+    _: &Source,
+    _: &str,
+    _: u64,
+    _: &Reading,
+) -> Result<Option<Shown>, Error> {
+    Ok(Some(Shown::Missing(
         "This aildb-desktop was built without the decoders of video, and draws no frame of one."
             .to_string(),
-    )
+    )))
+}
+
+/// What a preview that is read is told: `stop`, which is set when
+/// nobody wants the preview any more, and is looked at while a video
+/// is summed and decoded; and `summed`, which is called when the
+/// video of a directory was summed and before its frames are read,
+/// where a test has another file take its name or writes it.
+pub struct Reading<'a> {
+    pub stop: &'a std::sync::atomic::AtomicBool,
+    pub summed: &'a dyn Fn(),
+}
+
+/// What `shown` gives, of a reading that nothing tells to end.
+pub fn shown(file: &Path, row: &Row) -> Shown {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    let reading = Reading {
+        stop: &never,
+        summed: &|| {},
+    };
+    // it was not told to end, so it has ended with what it shows
+    shown_until(file, row, &reading)
+        .unwrap_or_else(|| Shown::Missing("The preview was not read to its end.".to_string()))
 }
 
 /// What the preview of `row` shows beside its text, from the index
 /// of the file `file`: the picture, the cells of its sheet or the
 /// rows of its table, as the bytes that the index keeps of its file
 /// have them, so that an index that was moved from its directory
-/// shows them still; and the frame of a scene of a video, from the
-/// video in the directory of the index.
-pub fn shown(file: &Path, row: &Row) -> Shown {
+/// shows them still; and the frame of a scene of a video. Nothing is
+/// given where `reading.stop` was set before the frame of a scene
+/// was read: the preview of a late scene of a long video is let go
+/// of so, and the thread that reads it is free for the next.
+pub fn shown_until(file: &Path, row: &Row, reading: &Reading) -> Option<Shown> {
     let Some(source) = &row.source else {
-        return Shown::Text;
+        return Some(Shown::Text);
     };
     if matches!(row.kind(), Kind::Text | Kind::Passage | Kind::Speech) {
-        return Shown::Text;
+        return Some(Shown::Text);
     }
-    let read = || -> Result<Shown, Error> {
+    let read = || -> Result<Option<Shown>, Error> {
         let index = Index::open(file)?;
         if Files::of(&index).version(&source.path) != row.version {
-            return Ok(Shown::Missing(WRITTEN_SINCE.to_string()));
+            return Ok(Some(Shown::Missing(WRITTEN_SINCE.to_string())));
         }
-        // the frame of a scene is read from the video itself, which
-        // the library decodes from a file and not from the bytes
-        // that an index keeps
         if let Place::Interval {
             frame_ms: Some(frame_ms),
             ..
         } = &source.place
         {
-            return Ok(frame(file, source, &row.version, *frame_ms));
+            return frame(index, file, source, &row.version, *frame_ms, reading);
         }
         let bytes = match index::original(&index, &source.path)? {
             index::Original::Kept(bytes) => bytes,
             index::Original::NotKept(why) => {
-                return Ok(Shown::Missing(format!(
+                return Ok(Some(Shown::Missing(format!(
                     "The index keeps no copy of this file: {why}."
-                )));
+                ))));
             }
         };
-        Ok(match &source.place {
+        Ok(Some(match &source.place {
             Place::Picture { .. } => match pixels(bytes, SIDE) {
                 Ok(pixels) => Shown::Picture(pixels),
                 Err(e) => Shown::Missing(format!("The picture cannot be drawn: {e}.")),
@@ -666,9 +755,9 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
                 let found = index::xlsx::sheets(bytes)
                     .and_then(|all| all.into_iter().find(|s| &s.name == sheet));
                 let Some(found) = found else {
-                    return Ok(Shown::Missing(format!(
+                    return Ok(Some(Shown::Missing(format!(
                         "The copy of this file in the index has no sheet {sheet:?} that can be read."
-                    )));
+                    ))));
                 };
                 // one column more than is shown says that there are
                 // more: a cell far to the right makes no row that long
@@ -707,9 +796,9 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
                         .nth((*number as usize).checked_sub(1)?)
                 });
                 let Some(found) = found else {
-                    return Ok(Shown::Missing(format!(
+                    return Ok(Some(Shown::Missing(format!(
                         "The copy of this file in the index has no table {number} that can be read."
-                    )));
+                    ))));
                 };
                 let all = found
                     .into_iter()
@@ -723,9 +812,13 @@ pub fn shown(file: &Path, row: &Row) -> Shown {
                 Shown::Grid(grid(title, Vec::new(), all, (*first, *last)))
             }
             _ => Shown::Text,
-        })
+        }))
     };
-    read().unwrap_or_else(|e| Shown::Missing(format!("The preview could not be read: {e}.")))
+    read().unwrap_or_else(|e| {
+        Some(Shown::Missing(format!(
+            "The preview could not be read: {e}."
+        )))
+    })
 }
 
 /// What a search is asked for, as the window has it in its inputs.
