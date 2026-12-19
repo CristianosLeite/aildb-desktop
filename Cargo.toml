@@ -1,6 +1,6 @@
 [package]
 name = "aildb-desktop"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.90"
 description = "The desktop client of aildb, a local vector database in one file"
@@ -20,9 +20,15 @@ name = "aildb-desktop"
 path = "src/main.rs"
 
 [dependencies]
-aildb = { git = "https://github.com/nighttware/aildb", tag = "v0.3.2", default-features = false }
-iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas"] }
+aildb = { git = "https://github.com/nighttware/aildb", rev = "b7be52b", default-features = false }
+iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas", "image-without-codecs"] }
+# a picture of PNG or of JPEG made its points, for the preview of one:
+# the two formats that aildb indexes and no other
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 rfd = "0.17.2"
+# whether two paths are one file, as the system says it: a source may
+# be another name of the index of another
+same-file = "1.0.6"
 serde_json = { version = "1.0.156", features = ["preserve_order"] }
 
 [features]
@@ -48,3 +54,5 @@ codegen-units = 1
 [dev-dependencies]
 iced_test = "0.14.0"
 tempfile = "3.27.0"
+# the packages of Word and of Excel that a test writes
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

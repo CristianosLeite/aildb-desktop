@@ -1,6 +1,6 @@
 ---
 title: The window
-last-verified: 2026-12-15
+last-verified: 2026-12-16
 sources: docs/desktop.md, src/, tests/flow.rs, tests/window.rs, tests/evidence.rs, tests/work.rs
 status: current
 ---
@@ -109,9 +109,63 @@ the executable of aildb, and holds here. It waits for review.
   loads, refreshes and embeds, so the window stood still for a long
   refresh. It is let go only if no search has it; a search compares
   the device of the model it finds with its own and loads another.
+- **A device that the engine has not is let go** (2026-12-15). The
+  installer keeps `device` of `gui.json` when it installs another
+  variant, and since that day it takes the processor for a card of
+  less than 4 GiB: a `Vulkan0` that was chosen then met an engine
+  that has the processor alone, and every search and run failed
+  with `this aildb has no device Vulkan0` until Index was opened and
+  another chosen. The window asks `work::unavailable` before a
+  search of a directory, before a run and when Index is shown; it
+  has the rule of the engine (a name in either case, `cpu`, a kind),
+  so what the engine takes stays, also a name written by hand. A
+  device that is let go is written out of the file, and a line says
+  so under the question and in Index until one is chosen. An engine
+  that does not list its devices lets nothing go. Rejected: the
+  installer taking `device` out of the file, since it knows the
+  variant and not what the engine lists on the machine, and a
+  window of an older installer would still meet the name; and a
+  fall to the processor, since the choice of the engine is what a
+  window without a choice has. That the choice is written out, and
+  not kept for a card that comes back, waits for review.
 - **One test that draws the window in a file** (2026-12-15). A second
   test with a simulator in `tests/window.rs` ran beside the first,
   and the process ended with signal 11 in runs of two threads on
   one machine (Ubuntu 26.04, Rust 1.99, tests built without debug
   information); seven such runs on another did not. The cause was
   not found. Each such test is a file, which cargo runs as a process.
+- **The projector is an input of the Index view** (2026-12-16). A
+  run of the window named the projector of the index again for the
+  model it was of, and had no input for one, so an index that was
+  made in the window had no picture. The input is under the model
+  and a run names what it has, as the command does with
+  `--projector`: an empty one is a model without a projector. It is
+  not emptied when another model is named, since the window cannot
+  tell whether the file fits the model, and the engine says so when
+  it does not. Rejected: to keep naming the projector only for the
+  model the index has, which leaves a person no way to take the
+  pictures out or to put them in. `gui.json` keeps the projector with
+  the model of the directory that was indexed last; the model that
+  the installer wrote has none. Waits for review.
+- **A cell that is cut has a tip** (2026-12-16). A grid cuts the
+  text of a cell at its 150 points. A cell of more than 10
+  characters, about what fits of the widest letters, or of more
+  than one line says the whole of it under the pointer, wrapped at
+  420 points and up to 1200 characters, so that the tip of a cell of
+  a whole page stays within the window. Rejected: columns as wide as
+  their longest cell, which push the other columns out of the pane
+  for one long cell. The numbers were chosen and not measured, and
+  the simulator of the tests moves no pointer, so the tip was drawn
+  by no test. Waits for review.
+- **A cell that is pressed has its whole text under the grid**
+  (2026-12-16). A tip is drawn within the window and is not
+  scrolled: of a cell of 75 lines it ended at the edge of the window
+  with no sign, well under its 1200 characters. A tip now says the
+  first 8 lines and 600 characters and then `…`, and a press of a
+  cell that has a tip shows its whole text under the grid, under the
+  name of the cell (`B2`, or the row and the column of a table), in
+  a pane of 180 points at the most that is scrolled. The window
+  keeps the cell by the number of its row and its column, and lets
+  it go with the preview of another record. Rejected: a tip that is
+  scrolled, which the pointer cannot reach since the tip follows it.
+  The numbers were chosen and not measured. Waits for review.

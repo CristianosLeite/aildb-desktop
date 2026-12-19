@@ -24,12 +24,15 @@ fn settings_read_back() {
         query_prefix: "search_query: ".to_string(),
         name: "nomic-embed-text v1.5".to_string(),
         card: Some(false),
+        ..Model::default()
     });
-    // the model of the directory that was indexed last has no name,
-    // and the device is kept by the name the engine gives it
+    // the model of the directory that was indexed last has no name
+    // and may have a projector, and the device is kept by the name
+    // the engine gives it
     s.last = Some(Model {
         file: PathBuf::from("/models/other.gguf"),
         query_prefix: "ask: ".to_string(),
+        projector: "/models/mmproj.gguf".to_string(),
         ..Model::default()
     });
     s.device = Some("CUDA0".to_string());
@@ -45,6 +48,7 @@ fn settings_read_back() {
     let old = Settings::load(&file);
     let model = old.model.unwrap();
     assert_eq!((model.name.as_str(), model.card), ("", None));
+    assert_eq!(model.projector, "");
     assert_eq!((old.last, old.device), (None, None));
     s.save(&file).unwrap();
     assert!(!file.with_extension("json.tmp").exists());
@@ -114,6 +118,7 @@ fn the_model_of_a_new_index() {
         query_prefix: "q: ".to_string(),
         name: "Some-Embedding".to_string(),
         card: Some(true),
+        ..Model::default()
     };
     let (none, origin) = Indexing::of(top.path(), None, None);
     assert_eq!(
