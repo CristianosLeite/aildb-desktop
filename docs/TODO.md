@@ -56,11 +56,11 @@ view without opening another program.
 Find and play the passage or scene that matched a search. The
 implementation suggestions below are open for review.
 
-- [ ] In Index, show which tracks the engine can process. Let the
-  reader select a local transcription model, visual indexing and
-  the segmentation settings the engine offers. Show progress during
-  decoding, transcription and frame processing, allow cancellation
-  and explain skipped files and tracks.
+- [ ] In Index, show which tracks of a file the engine can process
+  before a run, and let the reader turn visual indexing off for a
+  model that embeds pictures. Show progress while the frames of a
+  video are decoded: the line says the files, the chunks and what
+  was heard. The engine offers no setting of the segmentation yet.
 - [ ] Offer an optional multilingual speech model in the installer.
   Show its download size, hardware requirements and licence before
   fetching it. Allow an existing local model to be used offline.

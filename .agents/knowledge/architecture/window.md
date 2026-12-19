@@ -185,3 +185,19 @@ the executable of aildb, and holds here. It waits for review.
   what a person looks for. Rejected: the thousandths on every card,
   which a person does not seek by; they come back with a player,
   which seeks by them.
+- **The model of speech is an input beside the projector**
+  (2026-12-19). A run names what the input has, as for the
+  projector, so an emptied one is an index that hears nothing. It
+  is kept as `speech_model` of `last` in `gui.json` and offered to a
+  directory without an index whichever model its inputs begin with,
+  since it is of no model of texts; the installer writes none. An
+  executable without the engine of speech draws no input and asks
+  for none, so it does not take the model of an index away. The two
+  inputs share a row: one more row put the options of the view
+  below a window of 780 points. Rejected: the model of speech among
+  the options of chunking, where a person who has a recording does
+  not look for it.
+- **A track that was not read whole is listed apart** (2026-12-19),
+  after the files that could not be read and under its own sentence,
+  in the Index view and on a turn of a search: the file has records,
+  so it is none of those.

@@ -187,6 +187,9 @@ pub enum Message {
     Projector(String),
     PickProjector,
     PickedProjector(Option<PathBuf>),
+    SpeechModel(String),
+    PickSpeechModel,
+    PickedSpeechModel(Option<PathBuf>),
     DocumentPrefix(String),
     QueryPrefix(String),
     Lines(String),
@@ -1289,6 +1292,21 @@ impl App {
             Message::PickedProjector(path) => {
                 if let Some(path) = path {
                     self.indexing.projector = path.display().to_string();
+                }
+            }
+            Message::SpeechModel(text) => self.indexing.speech_model = text,
+            Message::PickSpeechModel => {
+                return Task::perform(
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("Model of whisper.cpp", &["bin"])
+                        .add_filter("Every file", &["*"])
+                        .pick_file(),
+                    |h| Message::PickedSpeechModel(h.map(|h| h.path().to_path_buf())),
+                );
+            }
+            Message::PickedSpeechModel(path) => {
+                if let Some(path) = path {
+                    self.indexing.speech_model = path.display().to_string();
                 }
             }
             Message::DocumentPrefix(text) => self.indexing.document_prefix = text,

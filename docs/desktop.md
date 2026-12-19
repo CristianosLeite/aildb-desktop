@@ -72,7 +72,9 @@ run. It is written by a file beside it that takes its name.
 and its `query_prefix`, and where the installer wrote them its `name`
 and whether it was chosen for a graphics card (`card`), or, for the
 model that embeds pictures, the file of its projector (`projector`)
-and no `card`. The window
+and no `card`. The model of the directory that was indexed last may
+have a model of speech too (`speech_model`), which the installer
+writes none of. The window
 has no input for it: the installer of aildb writes it for the model
 it fetched (`docs/install.md`). `last` is the same three of the
 directory that the window indexed last, as its index has them once
@@ -110,7 +112,22 @@ line above the inputs then says that the installer fetched the model
 with its projector because the model that embeds pictures as well as
 texts was chosen. A projector that is gone is not offered, and the
 model still is. The input is
-not emptied when another model is named, which waits for review. That the model of the installer comes before the one used
+not emptied when another model is named, which waits for review.
+The model of speech has an input beside the one of the projector, a
+file of whisper.cpp: with it what is said in the recordings and the
+videos of the directory is indexed, and the scenes of a video are
+with a model that embeds pictures. It is the one the index has, and
+for a directory without an index the one of the directory that was
+indexed last, while its file is there, whichever model the other
+inputs begin with, since it is of no model of texts. A run names
+what the input has, as it does for the projector: emptied, the
+index hears nothing and its sentences say how many recordings and
+videos were left out and where a model is named; another model
+hears the recordings again and embeds no other file. An executable
+that was built without the engine of speech has no such input, asks
+for no model and leaves an index the one it has, and a line under
+the inputs says what it does not index; the same line says that an
+executable without the decoders of video indexes no scene. That the model of the installer comes before the one used
 last waits for review.
 
 ## The views
@@ -283,10 +300,19 @@ a file with no run of this view: its turn says the same count and
 list, read from the index that was searched, where it found nothing
 too. The turn says as well how many pictures the refresh left out
 because the model of the index was given no projector, and that one
-is named in this view; a search that was told not to refresh says
+is named in this view, how many recordings and videos it left out
+because the index has no model of speech, and the tracks of
+recordings and videos that the index has a part of alone, each with
+its path, `sound` or `pictures` and why; a search that was told not to refresh says
 neither count. What the last run of this view said is put away when a search
 wrote the index since, or failed and may have, since the index is
 not as that run left it.
+While a recording is heard the line of the progress says how much
+was, as `1:02:05 heard`, which goes on where the files and the
+chunks stay. A run that heard says for how long, and the tracks of
+recordings and videos that have records and were not read whole,
+whichever run read them, follow the files that could not be read,
+under a sentence of their own and in a list as theirs.
 **Stop** ends a run before its next part: a
 run publishes after each 1024 chunks or so, and what it published is
 the index, whole; the chunks of the interrupted part are embedded again
@@ -416,7 +442,12 @@ in the browser; and the line of an index that keeps no file.
 of a recording and of a video, from a search and from the records
 of the file, with a recording and a video of `tests/media`, which
 `tools/media-fixtures.sh` of aildb wrote, and `tests/window_media.rs`
-draws a result of each. `make
+draws a result of each. `tests/media.rs` has also a run without a
+model of speech and with one, named in the window and kept for the
+next directory, and a video whose sound is of Opus, of which the run
+and a search say the track; `tests/window_index_media.rs` draws the
+Index view of such a directory, with the line of a run that hears.
+`make
 shots` writes each as a PNG file. A view is drawn twice there: the
 renderer gives a picture of 2 MiB of points or more to a thread of
 its own and draws it in the frame after, which a window is told to

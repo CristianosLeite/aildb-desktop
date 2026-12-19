@@ -258,6 +258,22 @@ struct Read<'a> {
 /// read, which is scrolled where they are more.
 const UNREAD: f32 = 168.0;
 
+/// What the Index view says under its inputs of what this
+/// executable does not read of a recording or a video, for the
+/// parts it was built without; nothing for one that has both.
+fn media_note() -> Option<String> {
+    let speech = "This aildb-desktop was built without the engine of speech: what is said in a \
+                  recording or a video is not indexed.";
+    let scenes = "This aildb-desktop was built without the decoders of video: it indexes no \
+                  scene of one.";
+    match (work::hears(), work::sees()) {
+        (true, true) => None,
+        (false, true) => Some(speech.to_string()),
+        (true, false) => Some(scenes.to_string()),
+        (false, false) => Some(format!("{speech} {scenes}")),
+    }
+}
+
 /// The files that could not be read, each a line of its path and
 /// why, in a list of `UNREAD` points at the most.
 fn unread_list<'a>(unread: Vec<String>, id: &'static str) -> El<'a> {
@@ -1761,6 +1777,58 @@ impl App {
             );
         }
 
+        // the recordings and the videos of which the index has not
+        // what is said, for the lack of a model of speech
+        if found.speech_skipped > 0 {
+            block = block.push(
+                container(
+                    row![
+                        icon(Icon::Alert, 13.0, Tone::Danger),
+                        text(format!(
+                            "{} {}",
+                            work::recordings_left_out(found.speech_skipped),
+                            match work::hears() {
+                                true =>
+                                    "Name one in the field of the model of speech of the Index \
+                                     view, and index the directory again.",
+                                false =>
+                                    "This aildb-desktop was built without the engine of speech.",
+                            }
+                        ))
+                        .size(12),
+                    ]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
+        // the tracks of recordings and videos that the index has a
+        // part of alone: a search finds nothing of the rest
+        let tracks = found.incomplete_lines();
+        if !tracks.is_empty() {
+            block = block.push(
+                container(
+                    column![
+                        row![
+                            icon(Icon::Alert, 13.0, Tone::Danger),
+                            text(work::not_read_whole(tracks.len())).size(12),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center),
+                        unread_list(tracks, "search-incomplete"),
+                    ]
+                    .spacing(6),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
         // how a score is read, once: under the turn that is last
         if shown > 0 && turn_idx + 1 == self.turns.len() {
             let model = match found.model.as_str() {
@@ -1987,8 +2055,37 @@ impl App {
                         .style(theme::secondary_button)
                         .on_press(Message::PickProjector),
                     ]
+                    // the model of speech beside it, in an executable
+                    // that hears: neither is of the model of texts
+                    .extend(work::hears().then(|| {
+                        field(
+                            "Model of speech of whisper.cpp (optional)",
+                            "/path/to/ggml-model.bin",
+                            &i.speech_model,
+                            Message::SpeechModel,
+                        )
+                        .width(Length::Fill)
+                        .into()
+                    }))
+                    .extend(work::hears().then(|| {
+                        button(
+                            row![
+                                icon(Icon::Folder, 14.0, Tone::Secondary),
+                                text("Browse").size(13),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([9, 14])
+                        .style(theme::secondary_button)
+                        .on_press(Message::PickSpeechModel)
+                        .into()
+                    }))
                     .spacing(10)
                     .align_y(Alignment::End),
+                )
+                .extend(
+                    media_note().map(|note| text(note).size(12).style(theme::muted_text).into()),
                 )
                 .push(
                     row![
@@ -2120,10 +2217,21 @@ impl App {
                         row![
                             text("Indexing in progress").size(13),
                             space().width(Length::Fill),
-                            text(format!(
-                                "{} / {} files  ·  {} chunks",
-                                p.files_done, p.files, p.embedded
-                            ))
+                            text(match p.transcribed_ms {
+                                0 => format!(
+                                    "{} / {} files  ·  {} chunks",
+                                    p.files_done, p.files, p.embedded
+                                ),
+                                // it goes on while a long recording
+                                // is heard, where the others stay
+                                heard => format!(
+                                    "{} / {} files  ·  {} chunks  ·  {} heard",
+                                    p.files_done,
+                                    p.files,
+                                    p.embedded,
+                                    work::clock(heard)
+                                ),
+                            })
                             .size(12)
                             .style(theme::secondary_text),
                         ],
@@ -2148,6 +2256,18 @@ impl App {
             let unread = ran.unread();
             if !unread.is_empty() {
                 said = said.push(unread_list(unread, "index-unread"));
+            }
+            // and the tracks of recordings and videos that were not
+            // read whole, under a sentence of their own
+            let tracks = ran.incomplete();
+            if !tracks.is_empty() {
+                said = said
+                    .push(
+                        text(work::not_read_whole(tracks.len()))
+                            .size(13)
+                            .line_height(1.4),
+                    )
+                    .push(unread_list(tracks, "index-incomplete"));
             }
             content = content.push(
                 container(said)

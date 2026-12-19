@@ -62,6 +62,10 @@ pub struct Model {
     pub query_prefix: String,
     /// The projector by which the model embeds pictures, or nothing.
     pub projector: String,
+    /// The model of speech by which what is said in a recording is
+    /// heard, or nothing: it is no part of the model, and is kept
+    /// with it as what the directory that was indexed last had.
+    pub speech_model: String,
     /// What the model is called, or nothing.
     pub name: String,
     /// Whether it was chosen for an installation that computes on a
@@ -78,6 +82,7 @@ impl Model {
             document_prefix: text("document_prefix"),
             query_prefix: text("query_prefix"),
             projector: text("projector"),
+            speech_model: text("speech_model"),
             name: text("name"),
             card: v["card"].as_bool(),
         })
@@ -91,6 +96,9 @@ impl Model {
         });
         if !self.projector.is_empty() {
             v["projector"] = json!(self.projector);
+        }
+        if !self.speech_model.is_empty() {
+            v["speech_model"] = json!(self.speech_model);
         }
         if !self.name.is_empty() {
             v["name"] = json!(self.name);

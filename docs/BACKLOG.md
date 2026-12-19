@@ -494,3 +494,12 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   which, and the time of the frame of a scene, as the library says
   them; what was heard is the text of the record
   (`docs/desktop.md`).
+- [x] The Index view names a model of speech (2026-12-19): an input
+  beside the one of the projector, kept in `gui.json` for the next
+  directory, by which what is said in recordings and videos is
+  indexed. The line of a run says how much was heard, a run and a
+  search say the recordings that were left out for the lack of a
+  model and the tracks that were not read whole, and an executable
+  without the engine of speech or the decoders of video says what
+  it does not index. **Stop** ends such a run as any other
+  (`docs/desktop.md`).

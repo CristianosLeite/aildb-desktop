@@ -773,6 +773,14 @@ pub struct Found {
     /// before the search counted them; none where no refresh was
     /// done.
     pub images_skipped: u64,
+    /// The recordings and the videos of the directory of which the
+    /// index has not what is said, because it has no model of
+    /// speech, counted as the pictures are.
+    pub speech_skipped: u64,
+    /// The tracks of recordings and videos that the index has
+    /// records of and that were not read whole: the path, the track
+    /// and why, as the index that was searched says them.
+    pub incomplete: Vec<(String, String, String)>,
 }
 
 /// How many pictures were left out for the lack of a projector, as
@@ -797,6 +805,14 @@ pub fn could_not_be_read(files: usize) -> String {
 }
 
 impl Found {
+    /// The tracks that were not read whole, each as a line.
+    pub fn incomplete_lines(&self) -> Vec<String> {
+        self.incomplete
+            .iter()
+            .map(|(path, track, reason)| track_line(path, track, reason))
+            .collect()
+    }
+
     /// The files that could not be read, each as a line: its path
     /// and why.
     pub fn skipped_lines(&self) -> Vec<String> {
@@ -1045,6 +1061,7 @@ pub fn search_directory(
         };
         let mut wrote = false;
         let mut images_skipped = 0;
+        let mut speech_skipped = 0;
         let refresh = if asked.stale {
             texts.reload(dir, &options)?;
             Refresh::LeftOut
@@ -1053,6 +1070,7 @@ pub fn search_directory(
                 Ok(s) => {
                     wrote = s.rebuilt || s.added + s.changed + s.removed > 0;
                     images_skipped = s.images_skipped;
+                    speech_skipped = s.speech_skipped;
                     Refresh::Done
                 }
                 Err(Error::Busy(_)) => {
@@ -1077,6 +1095,10 @@ pub fn search_directory(
             .into_iter()
             .map(|s| (s.path, s.reason))
             .collect();
+        let incomplete = index::incomplete(&index.root().sections)?
+            .into_iter()
+            .map(|i| (i.path, i.track, i.reason))
+            .collect();
         Ok(Found {
             refresh,
             model,
@@ -1084,6 +1106,8 @@ pub fn search_directory(
             skipped,
             wrote,
             images_skipped,
+            speech_skipped,
+            incomplete,
             ..rows(&index, &vector, asked)?
         })
     };
@@ -1154,6 +1178,57 @@ pub fn prefix(text: &str) -> String {
     prefix
 }
 
+/// Whether this executable hears what is said in a recording: it has
+/// the engine of speech of aildb, or the one of the tests.
+pub fn hears() -> bool {
+    aildb::transcribe::built() || cfg!(feature = "fake-embedder")
+}
+
+/// Whether this executable reads the frames of a video for its
+/// scenes: the readers of the library have the one of its pictures.
+pub fn sees() -> bool {
+    index::extract::versions().contains_key("visual")
+}
+
+/// Whether a name is the engine of speech of the tests, which has
+/// no file.
+fn fake_speech(name: &str) -> bool {
+    cfg!(feature = "fake-embedder") && name.starts_with("fake-speech:")
+}
+
+/// How many recordings and videos were left out for the lack of a
+/// model of speech, as a sentence begins that says where one is
+/// named.
+pub fn recordings_left_out(recordings: u64) -> String {
+    format!(
+        "What is said in {} left out: the index has no model of speech.",
+        match recordings {
+            1 => "1 recording or video was".to_string(),
+            n => format!("{n} recordings and videos were"),
+        }
+    )
+}
+
+/// How many tracks of recordings and videos were not read whole, as
+/// the sentence over their list.
+pub fn not_read_whole(tracks: usize) -> String {
+    match tracks {
+        1 => "1 track of a recording or a video was not read whole, and the index has what \
+              was read of it:"
+            .to_string(),
+        n => format!(
+            "{n} tracks of recordings and videos were not read whole, and the index has what \
+             was read of them:"
+        ),
+    }
+}
+
+/// A track that was not read whole as a line: its path, the track
+/// and why.
+fn track_line(path: &str, track: &str, reason: &str) -> String {
+    format!("{path}, {track}: {reason}")
+}
+
 /// What the window asks of `aildb index`, as it has it in its inputs:
 /// an input that is empty leaves what the index has. A prefix is the
 /// text of its input, as `one_line` writes it.
@@ -1173,6 +1248,12 @@ pub struct Indexing {
     /// offered. A run names what this input has, so one that is
     /// emptied asks for an index without pictures.
     pub projector: String,
+    /// The model of speech, by which what is said in a recording or
+    /// a video is heard, or nothing: the one the index of the
+    /// directory has, and for a new index the one of the directory
+    /// that was indexed last. A run names what this input has, so
+    /// one that is emptied asks for an index that hears nothing.
+    pub speech_model: String,
 }
 
 /// Where the model and the prefixes of the inputs of a directory are
@@ -1264,6 +1345,7 @@ impl Indexing {
         if let Some(c) = config {
             let inputs = Indexing {
                 projector: c.projector,
+                speech_model: c.speech_model,
                 model: c.model,
                 document_prefix: one_line(&c.document_prefix),
                 query_prefix: one_line(&c.query_prefix),
@@ -1303,6 +1385,17 @@ impl Indexing {
             projector: Some(of(|m| m.projector.clone()))
                 .filter(|p| Path::new(p).is_file())
                 .unwrap_or_default(),
+            // nor is a model of speech whose file is gone, and none
+            // is offered by an executable that hears nothing
+            // it is of no model of texts: the one of the directory
+            // that was indexed last is offered beside the model of
+            // the installer too
+            speech_model: model
+                .into_iter()
+                .chain(last)
+                .map(|m| m.speech_model.clone())
+                .find(|s| hears() && (Path::new(s).is_file() || fake_speech(s)))
+                .unwrap_or_default(),
             store: true,
             groups: true,
             ..Default::default()
@@ -1318,7 +1411,17 @@ impl Indexing {
             document_prefix: prefix(&self.document_prefix),
             query_prefix: prefix(&self.query_prefix),
             projector: self.projector(),
+            speech_model: self.speech_model(),
             ..Model::default()
+        }
+    }
+
+    /// The model of speech that the input names, as it is written,
+    /// for the reason `projector` has. Blanks alone are none.
+    pub fn speech_model(&self) -> String {
+        match self.speech_model.trim().is_empty() {
+            true => String::new(),
+            false => self.speech_model.clone(),
         }
     }
 
@@ -1347,8 +1450,11 @@ impl Indexing {
             // the input is all that is asked: an empty one is a model
             // without a projector, whatever the index had
             projector: Some(self.projector()),
-            // none is asked for: the index keeps the one it has
-            speech_model: None,
+            // the input is all that is asked here too: an empty one
+            // is an index that hears nothing, whatever it had. An
+            // executable without the engine of speech has no input,
+            // and leaves an index the model it has
+            speech_model: hears().then(|| self.speech_model()),
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,
@@ -1473,6 +1579,23 @@ impl Ran {
                 pictures_left_out(s.images_skipped)
             ));
         }
+        if s.transcribed_ms > 0 {
+            said.push(format!(
+                "The model of speech heard {} of recordings and videos.",
+                clock(s.transcribed_ms)
+            ));
+        }
+        if s.speech_skipped > 0 {
+            said.push(format!(
+                "{} {}",
+                recordings_left_out(s.speech_skipped),
+                match hears() {
+                    true =>
+                        "Name one in the field of the model of speech over this, and run again.",
+                    false => "This aildb-desktop was built without the engine of speech.",
+                }
+            ));
+        }
         if s.passed_over > 0 {
             said.push(format!(
                 "{} gave no passage: a link, a file that is no text, or one with nothing but \
@@ -1504,6 +1627,20 @@ impl Ran {
             .skipped
             .iter()
             .map(|s| format!("{}: {}", s.path, s.reason))
+            .collect()
+    }
+}
+
+impl Ran {
+    /// The tracks of recordings and videos that have records and
+    /// were not read whole, whichever run read them, each as a line:
+    /// its path, the track and why. They follow the files that could
+    /// not be read, under a sentence of their own (`not_read_whole`).
+    pub fn incomplete(&self) -> Vec<String> {
+        self.summary
+            .incomplete
+            .iter()
+            .map(|i| track_line(&i.path, &i.track, &i.reason))
             .collect()
     }
 }

@@ -33,6 +33,7 @@ fn settings_read_back() {
         file: PathBuf::from("/models/other.gguf"),
         query_prefix: "ask: ".to_string(),
         projector: "/models/mmproj.gguf".to_string(),
+        speech_model: "/models/ggml-base.bin".to_string(),
         ..Model::default()
     });
     s.device = Some("CUDA0".to_string());
@@ -49,6 +50,7 @@ fn settings_read_back() {
     let model = old.model.unwrap();
     assert_eq!((model.name.as_str(), model.card), ("", None));
     assert_eq!(model.projector, "");
+    assert_eq!(model.speech_model, "");
     assert_eq!((old.last, old.device), (None, None));
     s.save(&file).unwrap();
     assert!(!file.with_extension("json.tmp").exists());

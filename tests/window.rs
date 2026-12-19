@@ -97,6 +97,13 @@ fn the_views_clicked_through() {
     });
     assert_eq!(app.indexing.projector, "mmproj");
     drop(app.update(Message::Projector(String::new())));
+    // and so has the model of speech, by which a recording is heard
+    act(&mut app, |ui| {
+        ui.click("/path/to/ggml-model.bin").unwrap();
+        ui.typewrite("ggml");
+    });
+    assert_eq!(app.indexing.speech_model, "ggml");
+    drop(app.update(Message::SpeechModel(String::new())));
     let sent = act(&mut app, |ui| {
         ui.click("Index directory").unwrap();
     });
