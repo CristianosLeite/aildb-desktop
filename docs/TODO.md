@@ -64,9 +64,11 @@ implementation suggestions below are open for review.
 - [ ] Offer an optional multilingual speech model in the installer.
   Show its download size, hardware requirements and licence before
   fetching it. Allow an existing local model to be used offline.
-- [ ] Show the interval and kind of match on each result card, with
-  the transcript or a thumbnail of the matching frame when available.
-  Load thumbnails off the UI thread and discard stale results.
+- [ ] Show a thumbnail of the matching frame on the card of a
+  scene: the preview draws the frame since 2026-12-19, from the
+  video in the directory, decoded from its beginning, which is too
+  much for every card of a turn. It waits for the engine to seek in
+  a video and to read one from the bytes that an index keeps.
 - [ ] Read the stored original through the engine with bounded
   buffers, even after the index moves. With `--store off`, use the
   local file under the source directory only after checking its

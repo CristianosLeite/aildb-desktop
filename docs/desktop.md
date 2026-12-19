@@ -234,7 +234,18 @@ with `frame at 0:02:01` for what a video shows, which has no text. A
 time is hours, minutes and seconds, the thousandths left out: the
 second an interval begins in and the one by which it has ended. The
 tags of the preview go on in a second line where the pane is
-narrow, beside its buttons. Its points are made on the thread that reads it, by the crate
+narrow, beside its buttons. The preview of a scene draws its frame,
+as the model was given it, which `Zoom` zooms as a picture. It is
+read from the video in the directory of the index, since the
+library decodes a video from a file and not from the bytes that an
+index keeps, and only if the file there has the sum that the index
+says of it: an index that is not in its directory, a video that is
+gone and one of other bytes each have a line that says so, over the
+interval, which the record has in any case. Every frame before it
+is decoded, so the frame of a late scene of a long video takes as
+long as the video up to it; a card has no small picture of a scene
+for that reason. An executable without the decoders of video draws
+no frame and says so. Its points are made on the thread that reads it, by the crate
 `image` with the readers of PNG and of JPEG alone, a side of more
 than 2048 points made smaller, and a picture that would take more
 than 512 MiB to make is not drawn, with a line that says so. The
@@ -447,6 +458,10 @@ model of speech and with one, named in the window and kept for the
 next directory, and a video whose sound is of Opus, of which the run
 and a search say the track; `tests/window_index_media.rs` draws the
 Index view of such a directory, with the line of a run that hears.
+`tests/media.rs` has the frame of each scene too, of its colour,
+from an index that keeps the bytes of its files and from one that
+does not, and what is said of an index that was moved, of a video
+that is gone and of one of other bytes.
 `make
 shots` writes each as a PNG file. A view is drawn twice there: the
 renderer gives a picture of 2 MiB of points or more to a thread of

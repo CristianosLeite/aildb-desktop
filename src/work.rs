@@ -570,25 +570,84 @@ fn grid(
 pub const WRITTEN_SINCE: &str = "The file was written again since this record was found, and the \
      index keeps its copy of now alone: what is here is the record as it was found.";
 
+/// The frame of a scene, the one shown at `frame_ms`, from the video
+/// in the directory of the index `file`, if it is there and is the
+/// file the record was made of: its bytes have the sum `version`,
+/// which the manifest says. Every frame before it is decoded, since
+/// the library seeks none, so the frame of a late scene of a long
+/// video takes as long as the video up to it.
+#[cfg(feature = "video")]
+fn frame(file: &Path, source: &Source, version: &str, frame_ms: u64) -> Shown {
+    let missing = |why: &str| {
+        Shown::Missing(format!(
+            "The frame is read from the video in the directory of the index, {why}."
+        ))
+    };
+    let dir = match file.parent() {
+        Some(dir) if index::index_path(dir) == file => dir,
+        _ => return missing("and this index is not in its directory"),
+    };
+    let video = dir.join(&source.path);
+    if !video.is_file() {
+        return missing("and the file is not there");
+    }
+    match embed::file_sha256(&video) {
+        Ok(sum) if sum == version => {}
+        Ok(_) => return missing("and the file there is another than the one that was indexed"),
+        Err(e) => return missing(&format!("which cannot be read: {e}")),
+    }
+    let mut film = match index::video::Video::open(&video, source.format) {
+        Ok(film) => film,
+        Err(why) => return missing(&format!("which cannot be read: {why}")),
+    };
+    let Some(picture) = film.next(frame_ms) else {
+        return missing("which has no frame at that time");
+    };
+    // as the model was given it: a file of PNG of no more points a
+    // side than the library gives a model
+    match pixels(&index::scene::png(&picture), SIDE) {
+        Ok(pixels) => Shown::Picture(pixels),
+        Err(e) => Shown::Missing(format!("The frame cannot be drawn: {e}.")),
+    }
+}
+
+/// In an executable without the decoders of video, why no frame is
+/// drawn.
+#[cfg(not(feature = "video"))]
+fn frame(_: &Path, _: &Source, _: &str, _: u64) -> Shown {
+    Shown::Missing(
+        "This aildb-desktop was built without the decoders of video, and draws no frame of one."
+            .to_string(),
+    )
+}
+
 /// What the preview of `row` shows beside its text, from the index
 /// of the file `file`: the picture, the cells of its sheet or the
 /// rows of its table, as the bytes that the index keeps of its file
 /// have them, so that an index that was moved from its directory
-/// shows them still.
+/// shows them still; and the frame of a scene of a video, from the
+/// video in the directory of the index.
 pub fn shown(file: &Path, row: &Row) -> Shown {
     let Some(source) = &row.source else {
         return Shown::Text;
     };
-    if matches!(
-        row.kind(),
-        Kind::Text | Kind::Passage | Kind::Speech | Kind::Scene
-    ) {
+    if matches!(row.kind(), Kind::Text | Kind::Passage | Kind::Speech) {
         return Shown::Text;
     }
     let read = || -> Result<Shown, Error> {
         let index = Index::open(file)?;
         if Files::of(&index).version(&source.path) != row.version {
             return Ok(Shown::Missing(WRITTEN_SINCE.to_string()));
+        }
+        // the frame of a scene is read from the video itself, which
+        // the library decodes from a file and not from the bytes
+        // that an index keeps
+        if let Place::Interval {
+            frame_ms: Some(frame_ms),
+            ..
+        } = &source.place
+        {
+            return Ok(frame(file, source, &row.version, *frame_ms));
         }
         let bytes = match index::original(&index, &source.path)? {
             index::Original::Kept(bytes) => bytes,

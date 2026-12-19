@@ -503,3 +503,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   without the engine of speech or the decoders of video says what
   it does not index. **Stop** ends such a run as any other
   (`docs/desktop.md`).
+- [x] The preview of a scene draws its frame (2026-12-19): read
+  from the video in the directory of the index, off the thread of
+  the window and let go of when another record is in view, as every
+  preview is, if the file there is the one that was indexed; where
+  it is not, a line says why and the interval stays
+  (`docs/desktop.md`).

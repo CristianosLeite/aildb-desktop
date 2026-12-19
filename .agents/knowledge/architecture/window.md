@@ -201,3 +201,17 @@ the executable of aildb, and holds here. It waits for review.
   after the files that could not be read and under its own sentence,
   in the Index view and on a turn of a search: the file has records,
   so it is none of those.
+- **The frame of a scene is read from the directory** (2026-12-19),
+  where every other preview is read from the copy that the index
+  keeps. The library opens a video by its path alone, and a copy of
+  the kept bytes written to a file for it would be the whole video
+  on the disk once more. So the file in the directory is read, and
+  only if its SHA-256 is the one of the manifest, which is the sum
+  of a whole video at each preview; an index that was moved shows
+  the interval and says why it has no frame. The frame is the one
+  of `frame_ms`, made a file of PNG by `index::scene::png` as the
+  model was given it. It is decoded from the beginning of the video,
+  for the library seeks none: no card has a small picture of a
+  scene. Rejected: a decoder in the window, which is of the engine.
+  All of it ends when the library gives seekable access to the
+  original of a file, which `docs/TODO.md` of aildb has.

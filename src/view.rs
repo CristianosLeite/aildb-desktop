@@ -712,6 +712,11 @@ fn document_preview<'a>(
             // that it is on its way, or why there is none, over the
             // text and the place the record has in any case
             let said = match (read.reading, read.shown) {
+                // the frame of a scene is of the video in the
+                // directory, and not of the index
+                (true, None) if r.kind() == work::Kind::Scene => {
+                    Some("Reading the frame from the video\u{2026}".to_string())
+                }
                 (true, None) => Some("Reading the preview from the index\u{2026}".to_string()),
                 (_, Some(Shown::Missing(why))) => Some(why.clone()),
                 _ => None,

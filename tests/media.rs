@@ -4,7 +4,8 @@
 //! and in the records of the file; the model of speech of the Index
 //! view, what a run and a search say of recordings that were left
 //! out for the lack of one, and of a track that was not read whole.
-//! With the engines of the tests and
+//! And the frame of a scene, which the preview reads from the video
+//! in the directory of the index. With the engines of the tests and
 //! the files of `tests/media`, so the file is compiled with the
 //! decoders of video too.
 #![cfg(all(feature = "fake-embedder", feature = "video"))]
@@ -285,4 +286,82 @@ fn a_track_that_is_not_read_whole_is_said_with_its_reason() {
     assert_eq!(found.rows[0].kind(), Kind::Scene);
     assert_eq!(found.incomplete_lines(), [line]);
     assert_eq!(found.speech_skipped, 0);
+}
+
+/// The points of the middle of a picture: red, green and blue.
+fn middle(pixels: &work::Pixels) -> (u8, u8, u8) {
+    let at = ((pixels.height / 2 * pixels.width + pixels.width / 2) * 4) as usize;
+    (pixels.rgba[at], pixels.rgba[at + 1], pixels.rgba[at + 2])
+}
+
+#[test]
+fn the_frame_of_a_scene_is_read_from_the_video_of_the_directory() {
+    let _alone = alone();
+    // whether the index keeps the bytes of its files or not: the
+    // frame is of the file in the directory
+    for store in [true, false] {
+        let top = tempfile::tempdir().unwrap();
+        let dir = common::filmed(top.path(), store);
+        let file = work::file_of(&dir);
+        let video = dir.join("films/scenes.mp4");
+
+        // each scene has the frame of its own colour
+        let mut sizes = Vec::new();
+        for colour in ["red", "green", "blue"] {
+            let scene = found(&dir, colour).remove(0);
+            assert_eq!(scene.kind(), Kind::Scene);
+            let Shown::Picture(pixels) = work::shown(&file, &scene) else {
+                panic!("the frame of a scene is a picture");
+            };
+            let (r, g, b) = middle(&pixels);
+            let most = match colour {
+                "red" => r > g && r > b,
+                "green" => g > r && g > b,
+                _ => b > r && b > g,
+            };
+            assert!(most, "{colour}: {r} {g} {b}");
+            sizes.push((pixels.width, pixels.height));
+        }
+        assert!(sizes[0].0 > 0 && sizes.iter().all(|s| *s == sizes[0]));
+        let scene = found(&dir, "green").remove(0);
+
+        // an index that is not in its directory has no video beside
+        // it, by its name or by what is there
+        let moved = top.path().join("moved.aildb");
+        std::fs::copy(&file, &moved).unwrap();
+        assert_eq!(
+            work::shown(&moved, &scene),
+            Shown::Missing(
+                "The frame is read from the video in the directory of the index, and this \
+                 index is not in its directory."
+                    .into()
+            )
+        );
+        let other = top.path().join("elsewhere");
+        std::fs::create_dir_all(&other).unwrap();
+        let there = work::file_of(&other);
+        std::fs::copy(&file, &there).unwrap();
+        let gone = "The frame is read from the video in the directory of the index, and the \
+                    file is not there.";
+        assert_eq!(work::shown(&there, &scene), Shown::Missing(gone.into()));
+
+        // a video of other bytes under the name is not the one the
+        // record was made of, and no frame of it is drawn
+        let bytes = std::fs::read(&video).unwrap();
+        let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media");
+        std::fs::copy(kept.join("unheard.webm"), &video).unwrap();
+        assert_eq!(
+            work::shown(&file, &scene),
+            Shown::Missing(
+                "The frame is read from the video in the directory of the index, and the \
+                 file there is another than the one that was indexed."
+                    .into()
+            )
+        );
+        // gone, it is said so; back, the frame is drawn again
+        std::fs::remove_file(&video).unwrap();
+        assert_eq!(work::shown(&file, &scene), Shown::Missing(gone.into()));
+        std::fs::write(&video, bytes).unwrap();
+        assert!(matches!(work::shown(&file, &scene), Shown::Picture(_)));
+    }
 }

@@ -931,7 +931,12 @@ impl App {
     fn preview(&mut self) -> Option<Task<Message>> {
         let wanted = self
             .previewed_row()
-            .filter(|r| matches!(r.kind(), Kind::Picture | Kind::Cells | Kind::Table))
+            .filter(|r| {
+                matches!(
+                    r.kind(),
+                    Kind::Picture | Kind::Cells | Kind::Table | Kind::Scene
+                )
+            })
             .map(|r| {
                 (
                     self.index_seen,

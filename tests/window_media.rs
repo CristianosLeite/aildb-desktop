@@ -1,6 +1,7 @@
 //! A recording and a video drawn by the simulator of iced: a result
 //! of what is said, with its interval and its words, and a result
-//! of a scene, with its interval and the time of its frame. With the
+//! of a scene, with its interval, the time of its frame and the
+//! frame. With the
 //! engines of the tests and the files of `tests/media`.
 //!
 //! With `AILDB_GUI_SHOTS=DIRECTORY` in the environment each of them
@@ -14,7 +15,7 @@ mod common;
 
 use std::path::Path;
 
-use aildb_desktop::work::{self, Kind};
+use aildb_desktop::work::{self, Kind, Shown};
 use aildb_desktop::{App, Message};
 use iced_test::Simulator;
 use iced_test::core::{Settings as CoreSettings, Size};
@@ -84,6 +85,14 @@ fn a_recording_and_a_video_drawn() {
     let mut ui = sim(&app);
     assert!(ui.find("scene, 0:00:02\u{2013}0:00:04").is_ok());
     assert!(ui.find("frame at 0:00:03").is_ok());
+    assert!(ui.find("Reading the frame from the video\u{2026}").is_ok());
     drop(ui);
+    // its frame, read as the thread of the window reads it, from
+    // the video in the directory
+    let of = app.previewing().unwrap().clone();
+    let shown = work::shown(&work::file_of(&dir), app.previewed_row().unwrap());
+    assert!(matches!(shown, Shown::Picture(_)));
+    send(&mut app, [Message::Previewed(of, shown)]);
+    assert!(sim(&app).find("Zoom").is_ok());
     shot(&app, "search-scene");
 }
