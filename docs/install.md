@@ -1537,3 +1537,14 @@ or by hand: the tests fetch from servers of their own, and what was
 asked of the address is its headers. The window was not opened on a
 display, and no index was made with the pair by a window that an
 installer installed.
+
+On 2026-12-19, on Linux x86-64 with docker 29.10.2, `make dist
+VARIANTS=cpu` built the installer at `5b4219b`, 27585767 bytes, with
+the engine at `64a8764`: `BUILD` of its payload says `features
+llama,whisper,video`, and `make dist-check` installed and removed it
+in `almalinux:8`. The command `aildb` of that payload, run on the
+machine, indexed a directory of a recording of English and a video
+of `tests/media` with nomic-embed-text and `ggml-tiny.bin`, and its
+line says `"transcribed_ms":17083`. The variants for a card and the
+payloads of Windows and macOS were not built with these features,
+and the window of that payload was not opened.
