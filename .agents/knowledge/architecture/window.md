@@ -215,3 +215,7 @@ the executable of aildb, and holds here. It waits for review.
   scene. Rejected: a decoder in the window, which is of the engine.
   All of it ends when the library gives seekable access to the
   original of a file, which `docs/TODO.md` of aildb has.
+- **What an index says of itself is read where its records are**
+  (2026-12-19): the tracks that were not read whole were read by
+  the search of a directory alone, and an index opened as a file
+  said none. `rows` reads them for both, of the root it searched.

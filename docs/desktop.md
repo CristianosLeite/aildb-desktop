@@ -323,7 +323,9 @@ was, as `1:02:05 heard`, which goes on where the files and the
 chunks stay. A run that heard says for how long, and the tracks of
 recordings and videos that have records and were not read whole,
 whichever run read them, follow the files that could not be read,
-under a sentence of their own and in a list as theirs.
+under a sentence of their own and in a list as theirs. A search
+says them of the index it searched, of a directory or opened as a
+file.
 **Stop** ends a run before its next part: a
 run publishes after each 1024 chunks or so, and what it published is
 the index, whole; the chunks of the interrupted part are embedded again

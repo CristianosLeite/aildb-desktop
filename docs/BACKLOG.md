@@ -509,3 +509,6 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   preview is, if the file there is the one that was indexed; where
   it is not, a line says why and the interval stays
   (`docs/desktop.md`).
+- [x] A search of an index opened as a file says the tracks that
+  were not read whole, as a search of its directory does
+  (2026-12-19).

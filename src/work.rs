@@ -1060,10 +1060,18 @@ fn rows(index: &Index, vector: &[f32], asked: &Asked) -> Result<Found, Error> {
         out.push(row(&record, data, rank + 1, hit.score, &files));
     }
     let below = out.split_off(kept);
+    // what the index says of itself, however it was opened: the
+    // tracks that were not read whole, of the same root as the
+    // records; an index that is of no directory has none
+    let incomplete = index::incomplete(&index.root().sections)?
+        .into_iter()
+        .map(|i| (i.path, i.track, i.reason))
+        .collect();
     Ok(Found {
         rows: out,
         below,
         least,
+        incomplete,
         measure: index.header().measure.name().to_string(),
         ..Found::default()
     })
@@ -1154,10 +1162,6 @@ pub fn search_directory(
             .into_iter()
             .map(|s| (s.path, s.reason))
             .collect();
-        let incomplete = index::incomplete(&index.root().sections)?
-            .into_iter()
-            .map(|i| (i.path, i.track, i.reason))
-            .collect();
         Ok(Found {
             refresh,
             model,
@@ -1166,7 +1170,6 @@ pub fn search_directory(
             wrote,
             images_skipped,
             speech_skipped,
-            incomplete,
             ..rows(&index, &vector, asked)?
         })
     };

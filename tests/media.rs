@@ -286,6 +286,37 @@ fn a_track_that_is_not_read_whole_is_said_with_its_reason() {
     assert_eq!(found.rows[0].kind(), Kind::Scene);
     assert_eq!(found.incomplete_lines(), [line]);
     assert_eq!(found.speech_skipped, 0);
+
+    // and a search of the same index opened as a file, for a vector
+    let asked = Asked {
+        query: vec!["1"; 256].join(","),
+        ..Asked::default()
+    };
+    let direct = work::search_file(&work::file_of(&dir), &asked).unwrap();
+    assert_eq!(direct.rows.len(), 3);
+    assert_eq!(direct.incomplete_lines(), [line]);
+
+    // an index that is of no directory has no track to say
+    let records = top.path().join("two.jsonl");
+    std::fs::write(
+        &records,
+        b"{\"name\":\"east\",\"vector\":[1,0]}\n{\"name\":\"north\",\"vector\":[0,1]}\n",
+    )
+    .unwrap();
+    let out = top.path().join("two.aildb");
+    work::build(&work::Building {
+        records: records.display().to_string(),
+        out: out.display().to_string(),
+        ..work::Building::default()
+    })
+    .unwrap();
+    let asked = Asked {
+        query: "1,0".into(),
+        ..Asked::default()
+    };
+    let plain = work::search_file(&out, &asked).unwrap();
+    assert_eq!(plain.rows.len(), 2);
+    assert!(plain.incomplete_lines().is_empty());
 }
 
 /// The points of the middle of a picture: red, green and blue.
