@@ -230,6 +230,25 @@ pub fn pill(theme: &Theme) -> container::Style {
     }
 }
 
+/// A cell of the headings of a grid, which stay over its rows.
+pub fn grid_head(theme: &Theme) -> container::Style {
+    let t = tokens_of(theme);
+    container::Style {
+        background: Some(Background::Color(t.surface_alt)),
+        text_color: Some(t.text_secondary),
+        ..container::Style::default()
+    }
+}
+
+/// A cell of a row of a grid that the record is of.
+pub fn grid_marked(theme: &Theme) -> container::Style {
+    let t = tokens_of(theme);
+    container::Style {
+        background: Some(Background::Color(t.accent_soft)),
+        ..container::Style::default()
+    }
+}
+
 pub fn accent_pill(theme: &Theme) -> container::Style {
     let t = tokens_of(theme);
     container::Style {

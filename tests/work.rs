@@ -17,13 +17,39 @@ fn row(name: &str, fields: &[(&str, &str)], text: Option<&str>) -> Row {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
         text: text.map(str::to_string),
+        source: None,
+        version: String::new(),
+    }
+}
+
+/// A record of the index of a directory of these fields, which are
+/// in the order of their names: a field that says a number is an
+/// integer, as the library writes it, and the source is what the
+/// library makes of them.
+fn filed(name: &str, fields: &[(&str, &str)], text: Option<&str>) -> Row {
+    use aildb::format::record::{RecordRef, ValueRef};
+    let record = RecordRef {
+        name,
+        fields: fields
+            .iter()
+            .map(|(k, v)| match v.parse::<i64>() {
+                Ok(n) => (*k, ValueRef::Integer(n)),
+                Err(_) => (*k, ValueRef::Text(v)),
+            })
+            .collect(),
+    };
+    let source = aildb::index::source::of(&record);
+    assert!(source.is_some(), "{name} is no record of a file");
+    Row {
+        source,
+        ..row(name, fields, text)
     }
 }
 
 /// A record of the index of a directory, with its fields in the
 /// order the file of an index has them, which is that of their names.
 fn passage(path: &str, start: &str, end: &str, language: &str, text: &str) -> Row {
-    row(
+    filed(
         &format!("{path}:{start}-{end}"),
         &[
             ("end", end),
@@ -372,4 +398,142 @@ fn a_prefix_is_one_line_in_its_input() {
     assert_eq!(work::prefix("a\\"), "a\\");
     assert_eq!(work::prefix("a\\q"), "a\\q");
     assert_eq!(work::prefix("a\\nb\\tc\\rd\\\\e"), "a\nb\tc\rd\\e");
+}
+
+#[test]
+fn a_device_that_the_engine_has_not() {
+    let listed = |name: &str, kind: &'static str| aildb::embed::Device {
+        name: name.to_string(),
+        kind,
+        backend: String::new(),
+        description: String::new(),
+        memory: 0,
+        memory_free: 0,
+    };
+    // the build for the processor, which an installation left where
+    // the one of Vulkan was
+    let processor = [listed("CPU", "cpu")];
+    let why = work::absent("Vulkan0", &processor).unwrap();
+    assert!(
+        why.starts_with("Vulkan0, the device that was chosen, is not one")
+            && why.contains("it has CPU."),
+        "{why}"
+    );
+    let why = work::absent("Vulkan0", &[]).unwrap();
+    assert!(why.contains("it has the processor alone."), "{why}");
+    // what the engine takes stays: a name in either case, the
+    // processor also where it is not listed, a kind
+    let card = [listed("CPU", "cpu"), listed("Vulkan0", "gpu")];
+    for taken in ["Vulkan0", "vulkan0", "cpu", "CPU", "gpu"] {
+        assert_eq!(work::absent(taken, &card), None, "{taken}");
+    }
+    assert_eq!(work::absent("cpu", &[]), None);
+    assert!(work::absent("igpu", &card).is_some());
+    assert!(work::absent("unknown", &[listed("X", "unknown")]).is_some());
+    // and of the engine of this executable, whatever it computes on
+    assert_eq!(work::unavailable("cpu"), None);
+    for d in work::devices().iter().filter_map(|d| d.name.as_deref()) {
+        assert_eq!(work::unavailable(d), None, "{d}");
+    }
+}
+
+#[test]
+fn the_preview_of_a_record_is_chosen_by_its_source() {
+    use work::Kind;
+    let text = passage("src/tools.rs", "12", "40", "rust", "fn hammer() {}\n");
+    assert_eq!(text.kind(), Kind::Text);
+    let page = passage("manual.pdf", "3", "3", "pdf", "the pump\n");
+    assert_eq!(
+        (page.kind(), page.place().unwrap()),
+        (Kind::Text, "page 3".into())
+    );
+
+    let cells = filed(
+        "prices.xlsx:Prices!A2:F40",
+        &[
+            ("cells", "A2:F40"),
+            ("end", "40"),
+            ("language", "xlsx"),
+            ("path", "prices.xlsx"),
+            ("sheet", "Prices"),
+            ("start", "2"),
+        ],
+        Some("Fruit | Price\nApple | 1.5\n"),
+    );
+    assert_eq!(cells.kind(), Kind::Cells);
+    assert_eq!(cells.title(), "prices.xlsx");
+    assert_eq!(cells.place().unwrap(), "Prices, A2:F40");
+    // the place says the sheet and the cells, and the tags say them
+    // once
+    assert_eq!(cells.tags(), ["Prices, A2:F40", "xlsx"]);
+
+    let passage = filed(
+        "tools.docx:3-7",
+        &[
+            ("end", "7"),
+            ("heading", "The tools"),
+            ("language", "docx"),
+            ("path", "tools.docx"),
+            ("start", "3"),
+        ],
+        Some(
+            "The tools\nEach tool hangs on the wall, where the next shift finds it at once.\nNo tool leaves the hall.\n",
+        ),
+    );
+    assert_eq!(passage.kind(), Kind::Passage);
+    assert_eq!(passage.place().unwrap(), "The tools, blocks 3\u{2013}7");
+    // a paragraph is a line: it is wrapped by the preview and joined
+    // to no other
+    let (shown, wrapped) = passage.shown().unwrap();
+    assert!(wrapped);
+    assert_eq!(shown.lines().count(), 3);
+
+    let table = filed(
+        "tools.docx:8-8:2-5",
+        &[
+            ("end", "8"),
+            ("first_row", "2"),
+            ("language", "docx"),
+            ("last_row", "5"),
+            ("path", "tools.docx"),
+            ("start", "8"),
+            ("table", "1"),
+        ],
+        Some("Tool | Use\nHammer | Drives a nail\n"),
+    );
+    assert_eq!(table.kind(), Kind::Table);
+    assert_eq!(table.place().unwrap(), "rows 2\u{2013}5 of table 1");
+    assert_eq!(table.tags(), ["rows 2\u{2013}5 of table 1", "docx"]);
+
+    let picture = filed(
+        "photos/sunset.png",
+        &[
+            ("height", "480"),
+            ("language", "png"),
+            ("path", "photos/sunset.png"),
+            ("width", "640"),
+        ],
+        Some(""),
+    );
+    assert_eq!(picture.kind(), Kind::Picture);
+    assert_eq!(picture.title(), "photos/sunset.png");
+    assert_eq!(picture.place().unwrap(), "640 \u{d7} 480");
+
+    // a record of an index that is of no directory is of no file,
+    // whatever its fields are
+    let other = row(
+        "east",
+        &[
+            ("end", "2"),
+            ("language", "text"),
+            ("path", "a.txt"),
+            ("start", "1"),
+        ],
+        Some("the east"),
+    );
+    assert_eq!(
+        (other.kind(), other.path(), other.place()),
+        (Kind::Text, None, None)
+    );
+    assert_eq!(other.title(), "east");
 }

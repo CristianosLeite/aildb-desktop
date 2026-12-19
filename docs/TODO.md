@@ -11,45 +11,92 @@ What is left to do. What is done is in [BACKLOG.md](BACKLOG.md).
   to the fetch of Qwen3-Embedding from its address and a first
   index with it: `tests/` fetch from a server of their own.
 
+- [ ] The model that embeds pictures fetched by the installer from
+  its address, 1107410656 and 819395200 bytes, and a first index of
+  a directory with pictures in the window it installed: `tests/`
+  fetch from servers of their own ([install.md](install.md)).
+- [ ] Whether the model that embeds pictures is refused, or a person
+  warned, with the variant of the processor or a card of little
+  memory, and whether the room on the disk is looked at before
+  1.9 GB are fetched: neither is decided.
+- [ ] The prefixes of the model that embeds pictures: it is
+  installed with none, as aildb measured it, and no other was
+  compared.
+- [ ] The licence of a model agreed to only by whoever will use
+  that model, after 0.2.0: it is asked for in one place, where the
+  model is chosen, and no more in a step before the choice, and it
+  is not asked for again where the model is installed already and
+  nothing of it is fetched. In 0.2.0 the step of the options still
+  shows the box and the note of the origin of the files beside the
+  line that says that nothing is fetched.
+
+- [ ] The variant of Vulkan on a card of less than 4 GiB, as the
+  GeForce MX110 of the report of 2026-12-15, with what
+  `aildb devices` and the run of a model print kept: the limit of
+  the installer stands on that report and has no figure of it
+  ([install.md](install.md)). And whether nomic-embed-text, a file
+  of 84106624 bytes, runs on such a card.
+
 ## File previews for v0.2.0
 
 Show what matched a search in the format of the source. Use the same
 preview in Search and Browser so a record can be inspected in either
 view without opening another program.
 
-- [ ] Choose the preview by the kind of content and its location in
-  the record. Ask the aildb library for the attachment or structured
-  cells of the selected result. This depends on the image and document
-  support planned for aildb v0.4.0. Keep the existing previews for
-  prose, code and PDF passages.
-- [ ] Show a thumbnail for a PNG or JPEG result and the image in the
-  preview panel. Try the image widget of iced, fitting the picture
-  to the panel without changing its proportions. Allow zooming,
-  panning and a return to the fitted view.
-- [ ] Draw the matching rows of an Excel workbook (`.xlsx`) as a
-  scrollable grid. Show the sheet name and cell range, keep column
-  headings visible and highlight the range that produced the result.
-- [ ] Show a Word passage (`.docx`) under its section heading. Reuse
-  the grid for a table, keeping the rows and columns in document
-  order and marking the matching rows.
-- [ ] Load previews off the UI thread and discard late results when
-  the selection changes. If the original was not stored or cannot
-  be read, show the available text and location and explain why
-  the preview is unavailable.
-- [ ] Exercise both views with `iced_test` and include them in
-  `make shots`. Check a wide table, a large image, a missing attachment
-  and a switch between results. Verify that stored previews still
-  work after moving the index away from the source files.
+- [ ] Name the engine by the tag `v0.4.0` once it is given: it is
+  named by the revision `84c50e6` of the branch `audio-and-video`,
+  which the pull request 69 of aildb has.
+- [ ] Look at the previews in a window on a screen: the wheel and
+  the pointer on a zoomed picture, the two scroll bars of a grid, the
+  tip of a cell that is cut and the scroll bar of the pane of a cell
+  that was pressed, a picture of a camera of JPEG.
 
-## File previews after v0.2.0
+### Audio and video for v0.2.0
 
-- [ ] Add a local player for video and audio when aildb returns the
-  start and end times of a match. Open at the start of the matching
-  scene or passage, mark the interval on the timeline and let the
-  reader play, pause, seek and replay that interval.
-- [ ] Show the matching video frame or audio transcript on the result
-  card when available. Let the reader jump between matches in the
-  same file and stop playback when another file is selected.
+Find and play the passage or scene that matched a search. The
+implementation suggestions below are open for review.
+
+- [ ] In Index, show which tracks of a file the engine can process
+  before a run, and let the reader turn visual indexing off for a
+  model that embeds pictures. Show progress while the frames of a
+  video are decoded: the line says the files, the chunks and what
+  was heard. The engine offers no setting of the segmentation yet.
+- [ ] Offer an optional multilingual speech model in the installer.
+  Show its download size, hardware requirements and licence before
+  fetching it. Allow an existing local model to be used offline.
+- [ ] Show a thumbnail of the matching frame on the card of a
+  scene: the preview draws the frame since 2026-12-19, from the
+  copy of the video in the index or from the video in the
+  directory, decoded from its beginning, which is too much for
+  every card of a turn. It waits for the engine to seek in a video.
+- [ ] Read the stored original through the engine with bounded
+  buffers, even after the index moves. With `--store off`, use the
+  local file under the source directory only after checking its
+  identity against the indexed version. Explain missing or changed
+  files and keep the interval visible when playback is unavailable.
+- [ ] Share a local audio player between Search and Browser. Open
+  paused at the start of the match, mark the interval on the timeline
+  and stop at its end. Provide play, pause, volume, seek, replay,
+  playback beyond the match and jumps between matches in one file.
+- [ ] Add video to the same player. Decode on a worker, synchronize
+  frames to audio and use a playback clock for silent scenes. Seek
+  from a preceding keyframe to the requested time before showing
+  the scene. Start no external player or service.
+- [ ] Stop playback and release buffers when the selection, preview
+  or index changes. Ignore late frames from a previous selection
+  using the preview's existing version checks.
+- [ ] Test both views with a simulated clock and media source without
+  a display. Check start and end times, replay, navigation, stale
+  frames and unavailable files. Try the packaged player on Linux,
+  Windows and macOS with speech, silent scenes, long videos and a
+  portable index without its source directory. Check synchronization,
+  seeking, codec licences and notices before release.
+
+### Release
+
+- [ ] Release 0.2.0, which is the owner's: the engine named by the
+  tag `v0.4.0`, the merge, the tag `v0.2.0` and the installers of
+  the workflow, tried by hand as `docs/desktop.md` says.
 
 ## The window
 

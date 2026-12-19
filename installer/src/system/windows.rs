@@ -103,6 +103,29 @@ fn changed() {
     }
 }
 
+/// The bytes that the user can still write on the disk of a
+/// directory that is there, or nothing where the system does not
+/// say.
+pub fn room(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let name: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    // SAFETY: `name` is a string of 16 bits that ends with 0 and
+    // lives through the call, which reads it and keeps no pointer to
+    // it; `free` is a number of 64 bits that the call writes while
+    // it runs; the two other pointers may be null.
+    let said = unsafe {
+        GetDiskFreeSpaceExW(
+            name.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (said != 0).then_some(free)
+}
+
 /// `dir` taken out of the value `Path` of the user, which an entry
 /// of the manifest asks for.
 pub fn undo_path(dir: &Path) -> std::result::Result<(), String> {

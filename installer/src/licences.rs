@@ -7,13 +7,15 @@
 
 use std::sync::OnceLock;
 
+use crate::model::Offered;
 use crate::payload::CUDA_LICENCE;
 
 /// The Apache License 2.0, which aildb, aildb-desktop and the model
 /// are distributed under.
 pub const APACHE: &str = include_str!("../../LICENSE");
 
-/// The notice of aildb-desktop, with the licence of llama.cpp.
+/// The notice of aildb-desktop, with the licences of llama.cpp and
+/// whisper.cpp, of Symphonia, of OpenH264 and of libvpx.
 pub const NOTICE: &str = include_str!("../../NOTICE");
 
 /// The file THIRD-PARTY as the build wrote it (`build.rs`): an
@@ -46,7 +48,9 @@ pub struct Licence {
     pub texts: Vec<(&'static str, &'static str)>,
 }
 
-/// aildb and its window, and llama.cpp.
+/// aildb and its window, llama.cpp, and what hears a recording and
+/// reads a video: the notice has the text of each, and what it says
+/// of the patents of H.264.
 pub fn own() -> Vec<Licence> {
     vec![
         Licence {
@@ -59,6 +63,14 @@ pub fn own() -> Vec<Licence> {
             of: "llama.cpp, the embedding engine".to_string(),
             licence: "MIT".to_string(),
             source: "https://github.com/ggml-org/llama.cpp".to_string(),
+            texts: vec![("NOTICE", NOTICE)],
+        },
+        Licence {
+            of: "whisper.cpp, Symphonia, OpenH264 and libvpx, which hear a recording and \
+                 read a video"
+                .to_string(),
+            licence: "MIT AND MPL-2.0 AND BSD-2-Clause AND BSD-3-Clause".to_string(),
+            source: "https://github.com/nighttware/aildb/blob/main/NOTICE".to_string(),
             texts: vec![("NOTICE", NOTICE)],
         },
     ]
@@ -155,9 +167,29 @@ pub fn card_model() -> Licence {
     }
 }
 
-/// The licence of a model that is offered.
-pub fn of_model(card: bool) -> Licence {
-    if card { card_model() } else { model() }
+/// The model that the installer fetches for whoever chose the one
+/// that embeds pictures: the two files are a conversion to GGUF,
+/// which is published under the licence of the model.
+pub fn picture_model() -> Licence {
+    Licence {
+        of: "The model Qwen3-VL-Embedding-2B, by Alibaba Cloud, and its projector, \
+             as the files of GGUF that gorse-io publishes of them"
+            .to_string(),
+        licence: "Apache-2.0".to_string(),
+        source: "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF".to_string(),
+        texts: vec![("LICENSE", APACHE)],
+    }
+}
+
+/// The licence of a model that is offered: the one of the model
+/// that embeds pictures for one that has a projector, and otherwise
+/// the one for a card or the one for the processor.
+pub fn of_model(offered: &Offered) -> Licence {
+    match (&offered.projector, offered.card) {
+        (Some(_), _) => picture_model(),
+        (None, true) => card_model(),
+        (None, false) => model(),
+    }
 }
 
 /// What a person agreed to.
@@ -208,7 +240,10 @@ impl Agreed {
 /// its file THIRD-PARTY.
 pub fn all() -> String {
     let mut all = String::new();
-    for licence in own().into_iter().chain([cuda(), model(), card_model()]) {
+    for licence in own()
+        .into_iter()
+        .chain([cuda(), model(), card_model(), picture_model()])
+    {
         all.push_str(&format!(
             "{}\n{}\n{}\n\n",
             licence.of, licence.licence, licence.source

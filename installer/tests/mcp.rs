@@ -73,6 +73,7 @@ impl Machine {
             model: None,
             processor_model: None,
             settings: None,
+            drop_old_models: false,
             stop: Default::default(),
             agreed: Agreed::ALL,
             mcp: directory.map(|d| (d.to_path_buf(), mcp::clients(&env))),

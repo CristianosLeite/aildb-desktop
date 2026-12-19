@@ -1,6 +1,6 @@
 ---
 title: The window
-last-verified: 2026-12-15
+last-verified: 2026-12-18
 sources: docs/desktop.md, src/, tests/flow.rs, tests/window.rs, tests/evidence.rs, tests/work.rs
 status: current
 ---
@@ -109,9 +109,123 @@ the executable of aildb, and holds here. It waits for review.
   loads, refreshes and embeds, so the window stood still for a long
   refresh. It is let go only if no search has it; a search compares
   the device of the model it finds with its own and loads another.
+- **A device that the engine has not is let go** (2026-12-15). The
+  installer keeps `device` of `gui.json` when it installs another
+  variant, and since that day it takes the processor for a card of
+  less than 4 GiB: a `Vulkan0` that was chosen then met an engine
+  that has the processor alone, and every search and run failed
+  with `this aildb has no device Vulkan0` until Index was opened and
+  another chosen. The window asks `work::unavailable` before a
+  search of a directory, before a run and when Index is shown; it
+  has the rule of the engine (a name in either case, `cpu`, a kind),
+  so what the engine takes stays, also a name written by hand. A
+  device that is let go is written out of the file, and a line says
+  so under the question and in Index until one is chosen. An engine
+  that does not list its devices lets nothing go. Rejected: the
+  installer taking `device` out of the file, since it knows the
+  variant and not what the engine lists on the machine, and a
+  window of an older installer would still meet the name; and a
+  fall to the processor, since the choice of the engine is what a
+  window without a choice has. That the choice is written out, and
+  not kept for a card that comes back, waits for review.
 - **One test that draws the window in a file** (2026-12-15). A second
   test with a simulator in `tests/window.rs` ran beside the first,
   and the process ended with signal 11 in runs of two threads on
   one machine (Ubuntu 26.04, Rust 1.99, tests built without debug
   information); seven such runs on another did not. The cause was
   not found. Each such test is a file, which cargo runs as a process.
+- **The projector is an input of the Index view** (2026-12-16). A
+  run of the window named the projector of the index again for the
+  model it was of, and had no input for one, so an index that was
+  made in the window had no picture. The input is under the model
+  and a run names what it has, as the command does with
+  `--projector`: an empty one is a model without a projector. It is
+  not emptied when another model is named, since the window cannot
+  tell whether the file fits the model, and the engine says so when
+  it does not. Rejected: to keep naming the projector only for the
+  model the index has, which leaves a person no way to take the
+  pictures out or to put them in. `gui.json` keeps the projector with
+  the model of the directory that was indexed last, and since
+  2026-12-16 with the model that the installer wrote, where that is
+  the one that embeds pictures: a directory that has no index is
+  offered the projector of the model its inputs begin with, while
+  the file is there, and the line over the inputs says that the
+  installer fetched the pair (`tests/settings.rs`). Waits for
+  review.
+- **A cell that is cut has a tip** (2026-12-16). A grid cuts the
+  text of a cell at its 150 points. A cell of more than 10
+  characters, about what fits of the widest letters, or of more
+  than one line says the whole of it under the pointer, wrapped at
+  420 points and up to 1200 characters, so that the tip of a cell of
+  a whole page stays within the window. Rejected: columns as wide as
+  their longest cell, which push the other columns out of the pane
+  for one long cell. The numbers were chosen and not measured, and
+  the simulator of the tests moves no pointer, so the tip was drawn
+  by no test. Waits for review.
+- **A cell that is pressed has its whole text under the grid**
+  (2026-12-16). A tip is drawn within the window and is not
+  scrolled: of a cell of 75 lines it ended at the edge of the window
+  with no sign, well under its 1200 characters. A tip now says the
+  first 8 lines and 600 characters and then `…`, and a press of a
+  cell that has a tip shows its whole text under the grid, under the
+  name of the cell (`B2`, or the row and the column of a table), in
+  a pane of 180 points at the most that is scrolled. The window
+  keeps the cell by the number of its row and its column, and lets
+  it go with the preview of another record. Rejected: a tip that is
+  scrolled, which the pointer cannot reach since the tip follows it.
+  The numbers were chosen and not measured. Waits for review.
+- **An interval is said in seconds** (2026-12-18). A record of a
+  recording or a video has `speech` or `scene` and two times of
+  hours, minutes and seconds where another has its lines, and a
+  scene the time of its frame as a tag of its own. The thousandths
+  that the library gives are left out: the beginning is the second
+  it is in and the end the one by which the interval has ended, so
+  an interval within one second still has two times. A scene is
+  called so, and not `visual` as the record has it, since that is
+  what a person looks for. Rejected: the thousandths on every card,
+  which a person does not seek by; they come back with a player,
+  which seeks by them.
+- **The model of speech is an input beside the projector**
+  (2026-12-19). A run names what the input has, as for the
+  projector, so an emptied one is an index that hears nothing. It
+  is kept as `speech_model` of `last` in `gui.json` and offered to a
+  directory without an index whichever model its inputs begin with,
+  since it is of no model of texts; the installer writes none. An
+  executable without the engine of speech draws no input and asks
+  for none, so it does not take the model of an index away. The two
+  inputs share a row: one more row put the options of the view
+  below a window of 780 points. Rejected: the model of speech among
+  the options of chunking, where a person who has a recording does
+  not look for it.
+- **A track that was not read whole is listed apart** (2026-12-19),
+  after the files that could not be read and under its own sentence,
+  in the Index view and on a turn of a search: the file has records,
+  so it is none of those.
+- **The frame of a scene is read from the index, and from the
+  directory where the index keeps no copy** (2026-12-19). At first
+  it was read from the directory alone, by the path of the video,
+  after the file of that path was summed: an index that was moved
+  had no frame, the file that was summed and the one that was
+  decoded could be two, and nothing ended the reading of a record
+  that was not in view. Since the revision `84c50e6` of the engine
+  the library reads a video from the bytes that an index keeps
+  (`Video::kept`), so that is tried first, as every other preview
+  is read. Where the index keeps none, the file of the directory is
+  opened once, summed by `index::sum_until` against the SHA-256 of
+  the manifest, and decoded from the same open file (`Video::of`);
+  its length and its time before the sum and after the frame are
+  compared, and a file that was written between the two is refused.
+  The window sets a flag of the preview when the record in view is
+  another or the pane is closed, which the sum and
+  `Video::next_until` look at; the thread ends with nothing and the
+  record in view is read, one at a time as before. The frame is the
+  one of `frame_ms`, made a file of PNG by `index::scene::png` as
+  the model was given it. It is decoded from the beginning of the
+  video, for the library seeks none: no card has a small picture of
+  a scene. Rejected: a decoder in the window, which is of the
+  engine; a thread for each preview, which would decode as many
+  videos at once as records were selected.
+- **What an index says of itself is read where its records are**
+  (2026-12-19): the tracks that were not read whole were read by
+  the search of a directory alone, and an index opened as a file
+  said none. `rows` reads them for both, of the root it searched.

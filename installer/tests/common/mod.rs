@@ -62,7 +62,10 @@ pub fn archive(parts: &[Part]) -> Vec<u8> {
 /// The line of `aildb devices` for a processor.
 pub const PROCESSOR: &str = r#"{"name":"CPU","kind":"cpu","backend":"CPU","description":"A processor","memory":1024,"memory_free":512}"#;
 /// And for a card of its own.
-pub const CARD: &str = r#"{"name":"Vulkan0","kind":"gpu","backend":"Vulkan","description":"A card","memory":4096,"memory_free":2048}"#;
+pub const CARD: &str = r#"{"name":"Vulkan0","kind":"gpu","backend":"Vulkan","description":"A card","memory":4294967296,"memory_free":2048}"#;
+/// And for a card of its own of less memory than a variant is taken
+/// for: 2 GiB.
+pub const SMALL: &str = r#"{"name":"Vulkan0","kind":"gpu","backend":"Vulkan","description":"A small card","memory":2147483648,"memory_free":2048}"#;
 /// And for one that is a part of the processor.
 pub const PART: &str = r#"{"name":"Vulkan1","kind":"igpu","backend":"Vulkan","description":"A part of the processor","memory":0,"memory_free":0}"#;
 

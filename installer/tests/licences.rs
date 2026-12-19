@@ -110,20 +110,63 @@ fn every_crate_of_the_executables_is_named() {
 #[test]
 fn the_licences_of_aildb_and_of_what_is_chosen() {
     let own = licences::own();
-    assert_eq!(own.len(), 2);
+    assert_eq!(own.len(), 3);
     assert!(
         own[0].texts[0].1.contains("Apache License") && own[0].texts[0].1.contains("Version 2.0")
     );
     assert!(own[1].texts[0].1.contains("llama.cpp") && own[1].texts[0].1.contains("MIT License"));
+    // what hears a recording and reads a video, each with its text,
+    // and what the notice says of the patents of H.264
+    let media = own[2].texts[0].1;
+    for part in [
+        "whisper.cpp",
+        "Mozilla Public",
+        "Copyright (c) 2013, Cisco Systems",
+        "does not come with it",
+        "libvpx",
+    ] {
+        assert!(media.contains(part), "{part}");
+    }
     let cuda = licences::cuda();
     // built without the text of NVIDIA, it says where the text is
     assert!(cuda.texts[0].1.contains(licences::CUDA_ADDRESS));
     assert!(licences::model().texts[0].1.contains("Apache License"));
+    // each model that is offered has its licence, by what it is
+    use aildb_installer::model;
+    assert_eq!(licences::of_model(&model::nomic()), licences::model());
+    assert_eq!(licences::of_model(&model::qwen3()), licences::card_model());
+    let pictures = licences::of_model(&model::pictures());
+    assert_eq!(pictures, licences::picture_model());
+    assert_eq!(
+        (
+            pictures.of.as_str(),
+            pictures.licence.as_str(),
+            pictures.source.as_str()
+        ),
+        (
+            "The model Qwen3-VL-Embedding-2B, by Alibaba Cloud, and its projector, as the \
+             files of GGUF that gorse-io publishes of them",
+            "Apache-2.0",
+            "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF"
+        )
+    );
+    assert!(pictures.texts[0].1.contains("Apache License"));
+    // the files are fetched from the repository that is named
+    for (_, remote) in model::pictures().files() {
+        assert!(
+            remote
+                .url
+                .starts_with(&format!("{}/resolve/", pictures.source))
+        );
+    }
     let all = licences::all();
     for part in [
         "llama.cpp, the embedding engine",
         "The libraries of NVIDIA CUDA",
         "The model nomic-embed-text v1.5, by Nomic AI",
+        "The model Qwen3-Embedding-0.6B, by Alibaba Cloud",
+        "The model Qwen3-VL-Embedding-2B, by Alibaba Cloud, and its projector",
+        "https://huggingface.co/gorse-io/Qwen3-VL-Embedding-2B-GGUF",
         "==== crate iced ",
         "==== text 1 ",
     ] {
@@ -182,6 +225,7 @@ fn asked(top: &Path, variant: &str, model: bool, agreed: Agreed) -> (Env, Asked)
         }),
         processor_model: None,
         settings: Some(home.join("gui.json")),
+        drop_old_models: false,
         stop: Default::default(),
         agreed,
         mcp: None,

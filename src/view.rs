@@ -3,15 +3,15 @@
 //! clean icon-driven tool views for Index, Browser, Build and MCP.
 
 use iced::widget::{
-    Column, Id, button, checkbox, column, container, pick_list, progress_bar, row, scrollable,
-    space, text, text_input, tooltip,
+    Column, Id, button, checkbox, column, container, image, mouse_area, pick_list, progress_bar,
+    row, scrollable, space, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Font, Length, Padding};
 
 use crate::icons::{Icon, Tone, icon};
 use crate::settings::Tab;
 use crate::theme::{self, BannerKind};
-use crate::work::{self, Found, MEASURES, Refresh, Row};
+use crate::work::{self, Found, MEASURES, Refresh, Row, Shown};
 use crate::{App, COMPOSER, FEED, FEED_END, FEED_GAP, Message, Place, Status, Turn, TurnOutcome};
 
 type El<'a> = Element<'a, Message>;
@@ -239,12 +239,233 @@ struct Evidence<'a> {
     least: Option<f32>,
 }
 
+/// What the preview of a record has that is read from the index.
+#[derive(Clone, Copy, Default)]
+struct Read<'a> {
+    /// Whether it is being read.
+    reading: bool,
+    /// What was read.
+    shown: Option<&'a Shown>,
+    /// The picture that was read, as the renderer takes it, and
+    /// whether it is zoomed and panned.
+    picture: Option<&'a image::Handle>,
+    zoomed: bool,
+    /// The cell of a grid whose whole text is shown under it.
+    cell: Option<(u64, usize)>,
+}
+
+/// The most height of the list of the files that a run could not
+/// read, which is scrolled where they are more.
+const UNREAD: f32 = 168.0;
+
+/// What the Index view says under its inputs of what this
+/// executable does not read of a recording or a video, for the
+/// parts it was built without; nothing for one that has both.
+fn media_note() -> Option<String> {
+    let speech = "This aildb-desktop was built without the engine of speech: what is said in a \
+                  recording or a video is not indexed.";
+    let scenes = "This aildb-desktop was built without the decoders of video: it indexes no \
+                  scene of one.";
+    match (work::hears(), work::sees()) {
+        (true, true) => None,
+        (false, true) => Some(speech.to_string()),
+        (true, false) => Some(scenes.to_string()),
+        (false, false) => Some(format!("{speech} {scenes}")),
+    }
+}
+
+/// The files that could not be read, each a line of its path and
+/// why, in a list of `UNREAD` points at the most.
+fn unread_list<'a>(unread: Vec<String>, id: &'static str) -> El<'a> {
+    let mut lines = column![].spacing(4).padding(Padding::ZERO.right(14));
+    for line in unread {
+        lines = lines.push(
+            text(line)
+                .size(12)
+                .line_height(1.4)
+                .style(theme::secondary_text),
+        );
+    }
+    container(
+        scrollable(lines)
+            .width(Length::Fill)
+            .style(theme::subtle_scrollable)
+            .id(Id::new(id)),
+    )
+    .max_height(UNREAD)
+    .into()
+}
+
+/// The width of a cell of a grid and of the number of its row.
+const CELL: f32 = 150.0;
+const GUTTER: f32 = 46.0;
+/// The most width of the tip of a cell, in which its text is wrapped.
+const TIP_WIDTH: f32 = 420.0;
+/// The most height of the text of a cell that was pressed, under its
+/// grid, which is scrolled where the cell says more.
+const WHOLE: f32 = 180.0;
+/// The height of a line of a grid, whatever its cells say.
+const LINE: f32 = 26.0;
+
+/// The cells of a sheet or of a table: the letters of the columns
+/// and the headings, which stay in view, over the rows, which are
+/// scrolled, those of the record marked. The whole is scrolled
+/// sideways, so the headings stay over their columns. A cell that may
+/// be cut says its beginning under the pointer, and a press of it has
+/// its whole text under the grid, in a pane that is scrolled.
+fn grid_view<'a>(grid: &'a work::Grid, pressed: Option<(u64, usize)>) -> El<'a> {
+    let wide = grid
+        .head
+        .iter()
+        .map(|(_, cells)| cells.len())
+        .chain(grid.rows.iter().map(|(_, cells)| cells.len()))
+        .chain([grid.columns.len()])
+        .max()
+        .unwrap_or(0);
+    let total = GUTTER + CELL * wide as f32;
+    // a line of the grid: what is at its left, its cells, and how
+    // they are drawn
+    let line = |number: Option<u64>, cells: &'a [String], head: bool, marked: bool| -> El<'a> {
+        let left = number.map(|n| n.to_string()).unwrap_or_default();
+        let style = move |t: &iced::Theme| match (head, marked) {
+            (true, _) => theme::grid_head(t),
+            (false, true) => theme::grid_marked(t),
+            (false, false) => container::Style::default(),
+        };
+        let mut line = row![
+            container(
+                text(left)
+                    .font(Font::MONOSPACE)
+                    .size(11)
+                    .style(theme::muted_text)
+            )
+            .width(Length::Fixed(GUTTER))
+            .height(Length::Fixed(LINE))
+            .align_y(Alignment::Center)
+            .padding([0, 8])
+            .style(style)
+        ];
+        for i in 0..wide {
+            let said = cells.get(i).map(String::as_str).unwrap_or("");
+            let cell: El<'a> = container(text(said).size(12).wrapping(text::Wrapping::None))
+                .width(Length::Fixed(CELL))
+                .height(Length::Fixed(LINE))
+                .align_y(Alignment::Center)
+                .padding([0, 8])
+                .clip(true)
+                .style(style)
+                .into();
+            // a cell that may be cut says the whole of it under the
+            // pointer
+            line = line.push(match (work::tip(said), number) {
+                (Some(begins), Some(number)) => mouse_area(tooltip(
+                    cell,
+                    container(text(begins).size(12).wrapping(text::Wrapping::WordOrGlyph))
+                        .max_width(TIP_WIDTH)
+                        .padding([5, 9])
+                        .style(theme::tooltip_box),
+                    tooltip::Position::FollowCursor,
+                ))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .on_press(Message::Cell(number, i))
+                .into(),
+                _ => cell,
+            });
+        }
+        line.into()
+    };
+    let mut over = column![];
+    if !grid.columns.is_empty() {
+        over = over.push(line(None, &grid.columns, true, false));
+    }
+    if let Some((number, cells)) = &grid.head {
+        let marked = (grid.marked.0..=grid.marked.1).contains(number);
+        over = over.push(line(Some(*number), cells, !marked, marked));
+    }
+    let mut rows = column![];
+    for (number, cells) in &grid.rows {
+        let marked = (grid.marked.0..=grid.marked.1).contains(number);
+        rows = rows.push(line(Some(*number), cells, false, marked));
+    }
+    let table = column![
+        over,
+        container(space().height(1))
+            .width(Length::Fixed(total))
+            .style(theme::hairline),
+        scrollable(rows)
+            .width(Length::Fixed(total))
+            .height(Length::Fill)
+            .style(theme::subtle_scrollable)
+            .id(Id::new("grid-rows")),
+    ]
+    .width(Length::Fixed(total));
+    let mut all = column![
+        text(&grid.title).size(13).style(theme::secondary_text),
+        scrollable(table)
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::default()
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(theme::subtle_scrollable)
+            .id(Id::new("grid")),
+    ]
+    .spacing(8)
+    .height(Length::Fill);
+    // the whole text of the cell that was pressed, which a tip has
+    // no room for and does not scroll
+    let whole = pressed.and_then(|(row, column)| Some((row, column, grid.cell(row, column)?)));
+    if let Some((row, column, said)) = whole {
+        all = all.push(
+            container(
+                column![
+                    row![
+                        text(grid.named(row, column))
+                            .size(12)
+                            .style(theme::secondary_text),
+                        space().width(Length::Fill),
+                        button(text("Close cell").size(11))
+                            .padding([2, 8])
+                            .style(theme::ghost_button(false))
+                            .on_press(Message::CloseCell),
+                    ]
+                    .align_y(Alignment::Center),
+                    container(
+                        scrollable(
+                            container(text(said).size(12).wrapping(text::Wrapping::WordOrGlyph))
+                                .width(Length::Fill)
+                                .padding(Padding::ZERO.right(14)),
+                        )
+                        .width(Length::Fill)
+                        .style(theme::subtle_scrollable)
+                        .id(Id::new("grid-cell")),
+                    )
+                    .max_height(WHOLE),
+                ]
+                .spacing(6),
+            )
+            .padding([8, 12])
+            .width(Length::Fill)
+            .style(theme::card),
+        );
+    }
+    if grid.cut {
+        all = all.push(
+            text("The file has more rows or columns than are shown here.")
+                .size(11)
+                .style(theme::muted_text),
+        );
+    }
+    all.into()
+}
+
 /// Full document preview pane used in both Search and Browser views.
 fn document_preview<'a>(
     record: Option<&'a Row>,
     closable: bool,
     show_score: bool,
     evidence: Option<Evidence<'a>>,
+    read: Read<'a>,
 ) -> El<'a> {
     let body: El = match record {
         None => container(
@@ -301,18 +522,35 @@ fn document_preview<'a>(
             }
 
             let tags = r.tags();
-            let mut meta = row![].spacing(6).align_y(Alignment::Center);
+            // the tags go on in a second line where the pane is narrow,
+            // so that the buttons beside them keep their width
+            let mut pills = row![].spacing(6).align_y(Alignment::Center);
+            let mut acts = row![].spacing(6).align_y(Alignment::Center);
             for tag in tags.iter().take(6) {
-                meta = meta.push(
+                pills = pills.push(
                     container(text(tag.clone()).size(11).style(theme::secondary_text))
                         .padding([3, 8])
                         .style(theme::pill),
                 );
             }
-            if let Some(e) = evidence {
-                meta = meta.push(space().width(Length::Fill));
+            // a picture is zoomed in either view; the excerpt and the
+            // file are of a search
+            let zoom = read.picture.is_some().then(|| {
+                chip(
+                    Icon::Search,
+                    if read.zoomed { "Fit" } else { "Zoom" },
+                    read.zoomed,
+                    "zoom-picture",
+                    Message::Zoom(!read.zoomed),
+                )
+            });
+            if evidence.is_none()
+                && let Some(zoom) = zoom
+            {
+                acts = acts.push(zoom);
+            } else if let Some(e) = evidence {
                 if r.text.is_some() {
-                    meta = meta.push(chip(
+                    acts = acts.push(chip(
                         if e.copied { Icon::Check } else { Icon::Copy },
                         if e.copied { "Copied" } else { "Copy" },
                         e.copied,
@@ -320,8 +558,11 @@ fn document_preview<'a>(
                         Message::CopyExcerpt,
                     ));
                 }
+                if let Some(zoom) = zoom {
+                    acts = acts.push(zoom);
+                }
                 if e.opens {
-                    meta = meta.push(chip(
+                    acts = acts.push(chip(
                         Icon::Folder,
                         "Open file",
                         false,
@@ -330,12 +571,68 @@ fn document_preview<'a>(
                     ));
                 }
             }
+            let meta = row![container(pills.wrap()).width(Length::Fill), acts]
+                .spacing(6)
+                .align_y(Alignment::Start);
 
             // prose is wrapped at the width of the pane, and any
             // other text has its lines as its file has them, which
             // the pane scrolls sideways for
-            let content: El = match r.shown() {
-                Some((prose, true)) => scrollable(
+            let grid = match read.shown {
+                Some(Shown::Grid(grid)) => Some(grid),
+                _ => None,
+            };
+            let content: El = match (read.picture, r.shown()) {
+                // the cells of a sheet or of a table, once they
+                // were read: the text of the record until then
+                _ if grid.is_some() => {
+                    grid.map_or_else(|| space().into(), |g| grid_view(g, read.cell))
+                }
+                // a passage of a document under its heading, its
+                // paragraphs wrapped at the width of the pane
+                _ if r.passage().is_some() => {
+                    let (heading, body) = r.passage().unwrap_or_default();
+                    let mut passage = column![].spacing(10);
+                    if !heading.is_empty() {
+                        passage = passage.push(
+                            text(heading.to_string())
+                                .size(17)
+                                .wrapping(text::Wrapping::WordOrGlyph),
+                        );
+                    }
+                    for paragraph in body.lines().filter(|l| !l.trim().is_empty()) {
+                        passage =
+                            passage.push(text(paragraph.to_string()).size(14).line_height(1.5));
+                    }
+                    scrollable(container(passage).padding(Padding {
+                        top: 4.0,
+                        right: 14.0,
+                        bottom: 4.0,
+                        left: 2.0,
+                    }))
+                    .height(Length::Fill)
+                    .width(Length::Fill)
+                    .style(theme::subtle_scrollable)
+                    .id(Id::new("passage"))
+                    .into()
+                }
+                // a picture fitted to the pane with its proportions,
+                // or zoomed by the wheel and panned by the pointer
+                (Some(picture), _) if read.zoomed => image::viewer(picture.clone())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .max_scale(16.0)
+                    .into(),
+                (Some(picture), _) => container(
+                    image(picture.clone())
+                        .content_fit(iced::ContentFit::ScaleDown)
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                )
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into(),
+                (None, Some((prose, true))) => scrollable(
                     container(text(prose).size(14).line_height(1.5)).padding(Padding {
                         top: 4.0,
                         right: 14.0,
@@ -347,7 +644,16 @@ fn document_preview<'a>(
                 .width(Length::Fill)
                 .style(theme::subtle_scrollable)
                 .into(),
-                Some((code, false)) => scrollable(
+                // a picture has no text, nor has a scene of a
+                // video, and says so only if nothing is read or was
+                // said of it
+                (None, Some((none, _)))
+                    if none.is_empty()
+                        && matches!(r.kind(), work::Kind::Picture | work::Kind::Scene) =>
+                {
+                    space().height(Length::Fill).into()
+                }
+                (None, Some((code, false))) => scrollable(
                     container(
                         text(code)
                             .font(Font::MONOSPACE)
@@ -370,7 +676,7 @@ fn document_preview<'a>(
                 .width(Length::Fill)
                 .style(theme::subtle_scrollable)
                 .into(),
-                None => container(
+                (None, None) => container(
                     text("The index keeps no text for this record.")
                         .size(13)
                         .style(theme::muted_text),
@@ -400,6 +706,27 @@ fn document_preview<'a>(
                     .padding([6, 10])
                     .width(Length::Fill)
                     .style(|t| theme::status_banner(t, BannerKind::Danger)),
+                );
+            }
+            // what is said of a preview that is read from the index:
+            // that it is on its way, or why there is none, over the
+            // text and the place the record has in any case
+            let said = match (read.reading, read.shown) {
+                // the frame of a scene is of the video in the
+                // directory, and not of the index
+                (true, None) if r.kind() == work::Kind::Scene => {
+                    Some("Reading the frame from the video\u{2026}".to_string())
+                }
+                (true, None) => Some("Reading the preview from the index\u{2026}".to_string()),
+                (_, Some(Shown::Missing(why))) => Some(why.clone()),
+                _ => None,
+            };
+            if let Some(said) = said {
+                col = col.push(
+                    container(text(said).size(12))
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .style(|t| theme::status_banner(t, BannerKind::Neutral)),
                 );
             }
             col = col.push(h_rule()).push(content);
@@ -471,6 +798,18 @@ fn need_target_card<'a>(title: &'a str, description: &'a str, dir_only: bool) ->
 }
 
 impl App {
+    /// What the preview of the record in view has that is read from
+    /// the index.
+    fn read(&self) -> Read<'_> {
+        Read {
+            reading: self.previewing().is_some() && self.shown().is_none(),
+            shown: self.shown(),
+            picture: self.picture(),
+            zoomed: self.zoomed,
+            cell: self.cell,
+        }
+    }
+
     pub fn view(&self) -> El<'_> {
         // the sidebar and its rule have their two places whether
         // they are shown or not, so that what is beside them keeps
@@ -991,15 +1330,21 @@ impl App {
                 least: self.selected_found().and_then(|f| f.least),
             };
             all = all.push(
-                container(document_preview(selected, true, true, Some(evidence)))
-                    .padding(Padding {
-                        top: 14.0,
-                        right: 16.0,
-                        bottom: 16.0,
-                        left: 0.0,
-                    })
-                    .width(Length::FillPortion(5))
-                    .height(Length::Fill),
+                container(document_preview(
+                    selected,
+                    true,
+                    true,
+                    Some(evidence),
+                    self.read(),
+                ))
+                .padding(Padding {
+                    top: 14.0,
+                    right: 16.0,
+                    bottom: 16.0,
+                    left: 0.0,
+                })
+                .width(Length::FillPortion(5))
+                .height(Length::Fill),
             );
         }
         all.into()
@@ -1333,10 +1678,12 @@ impl App {
             TurnOutcome::Results(found) => self.view_found(turn_idx, turn, found),
         };
 
-        column![user_row, response]
-            .spacing(12)
-            .width(Length::Fill)
-            .into()
+        let mut all = column![user_row].spacing(12).width(Length::Fill);
+        // the device that this search was not on, whatever it found
+        if let Some(note) = &turn.note {
+            all = all.push(device_gone(note));
+        }
+        all.push(response).into()
     }
 
     /// What a search found: how many, of which model and how a score
@@ -1380,6 +1727,106 @@ impl App {
                     ]
                     .spacing(7)
                     .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
+        // the files that the index has no record of because they
+        // could not be read: said on the turn, which may have found
+        // nothing for that
+        let skipped = found.skipped_lines();
+        if !skipped.is_empty() {
+            block = block.push(
+                container(
+                    column![
+                        row![
+                            icon(Icon::Alert, 13.0, Tone::Danger),
+                            text(work::could_not_be_read(skipped.len())).size(12),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center),
+                        unread_list(skipped, "search-unread"),
+                    ]
+                    .spacing(6),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
+        // the pictures that the index has no record of for the lack
+        // of a projector: said on the turn, which may have found
+        // nothing for that
+        if found.images_skipped > 0 {
+            block = block.push(
+                container(
+                    row![
+                        icon(Icon::Alert, 13.0, Tone::Danger),
+                        text(format!(
+                            "{} Name one in the field of the projector of the Index view, \
+                             and index the directory again.",
+                            work::pictures_left_out(found.images_skipped)
+                        ))
+                        .size(12),
+                    ]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
+        // the recordings and the videos of which the index has not
+        // what is said, for the lack of a model of speech
+        if found.speech_skipped > 0 {
+            block = block.push(
+                container(
+                    row![
+                        icon(Icon::Alert, 13.0, Tone::Danger),
+                        text(format!(
+                            "{} {}",
+                            work::recordings_left_out(found.speech_skipped),
+                            match work::hears() {
+                                true =>
+                                    "Name one in the field of the model of speech of the Index \
+                                     view, and index the directory again.",
+                                false =>
+                                    "This aildb-desktop was built without the engine of speech.",
+                            }
+                        ))
+                        .size(12),
+                    ]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(|t| theme::status_banner(t, BannerKind::Neutral)),
+            );
+        }
+
+        // the tracks of recordings and videos that the index has a
+        // part of alone: a search finds nothing of the rest
+        let tracks = found.incomplete_lines();
+        if !tracks.is_empty() {
+            block = block.push(
+                container(
+                    column![
+                        row![
+                            icon(Icon::Alert, 13.0, Tone::Danger),
+                            text(work::not_read_whole(tracks.len())).size(12),
+                        ]
+                        .spacing(7)
+                        .align_y(Alignment::Center),
+                        unread_list(tracks, "search-incomplete"),
+                    ]
+                    .spacing(6),
                 )
                 .padding([6, 10])
                 .width(Length::Fill)
@@ -1487,6 +1934,8 @@ impl App {
             .align_y(Alignment::Center);
 
             let mut card_col = column![top].spacing(6);
+            // a picture drawn small, once it was made so
+            let thumb = self.thumb(r);
 
             let mut tags = r.tags();
             if let Some(unread) = found.unread(r) {
@@ -1518,8 +1967,21 @@ impl App {
                 }
             }
 
+            let card: El = match thumb {
+                Some(small) => row![
+                    image(small.clone())
+                        .content_fit(iced::ContentFit::Contain)
+                        .width(Length::Fixed(64.0))
+                        .height(Length::Fixed(64.0)),
+                    card_col.width(Length::Fill),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+                None => card_col.into(),
+            };
             block = block.push(
-                button(card_col)
+                button(card)
                     .padding([11, 14])
                     .width(Length::Fill)
                     .style(theme::result_card_button(selected))
@@ -1580,6 +2042,59 @@ impl App {
                 .push(
                     row![
                         field(
+                            "Projector of a model of images (optional)",
+                            "/path/to/mmproj.gguf",
+                            &i.projector,
+                            Message::Projector
+                        )
+                        .width(Length::Fill),
+                        button(
+                            row![
+                                icon(Icon::Folder, 14.0, Tone::Secondary),
+                                text("Browse").size(13),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([9, 14])
+                        .style(theme::secondary_button)
+                        .on_press(Message::PickProjector),
+                    ]
+                    // the model of speech beside it, in an executable
+                    // that hears: neither is of the model of texts
+                    .extend(work::hears().then(|| {
+                        field(
+                            "Model of speech of whisper.cpp (optional)",
+                            "/path/to/ggml-model.bin",
+                            &i.speech_model,
+                            Message::SpeechModel,
+                        )
+                        .width(Length::Fill)
+                        .into()
+                    }))
+                    .extend(work::hears().then(|| {
+                        button(
+                            row![
+                                icon(Icon::Folder, 14.0, Tone::Secondary),
+                                text("Browse").size(13),
+                            ]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([9, 14])
+                        .style(theme::secondary_button)
+                        .on_press(Message::PickSpeechModel)
+                        .into()
+                    }))
+                    .spacing(10)
+                    .align_y(Alignment::End),
+                )
+                .extend(
+                    media_note().map(|note| text(note).size(12).style(theme::muted_text).into()),
+                )
+                .push(
+                    row![
+                        field(
                             "Document prefix",
                             "search_document: ",
                             &i.document_prefix,
@@ -1596,6 +2111,7 @@ impl App {
                     ]
                     .spacing(12),
                 )
+                .push(self.device_gone.as_deref().map(device_gone))
                 .push(
                     column![
                         text("Computed on").size(12).style(theme::secondary_text),
@@ -1706,10 +2222,21 @@ impl App {
                         row![
                             text("Indexing in progress").size(13),
                             space().width(Length::Fill),
-                            text(format!(
-                                "{} / {} files  ·  {} chunks",
-                                p.files_done, p.files, p.embedded
-                            ))
+                            text(match p.transcribed_ms {
+                                0 => format!(
+                                    "{} / {} files  ·  {} chunks",
+                                    p.files_done, p.files, p.embedded
+                                ),
+                                // it goes on while a long recording
+                                // is heard, where the others stay
+                                heard => format!(
+                                    "{} / {} files  ·  {} chunks  ·  {} heard",
+                                    p.files_done,
+                                    p.files,
+                                    p.embedded,
+                                    work::clock(heard)
+                                ),
+                            })
                             .size(12)
                             .style(theme::secondary_text),
                         ],
@@ -1727,6 +2254,25 @@ impl App {
             let mut said = column![].spacing(6);
             for sentence in ran.sentences() {
                 said = said.push(text(sentence).size(13).line_height(1.4));
+            }
+            // the files that could not be read, each with why, in a
+            // list of its own height, so that many of them leave the
+            // sentences in view
+            let unread = ran.unread();
+            if !unread.is_empty() {
+                said = said.push(unread_list(unread, "index-unread"));
+            }
+            // and the tracks of recordings and videos that were not
+            // read whole, under a sentence of their own
+            let tracks = ran.incomplete();
+            if !tracks.is_empty() {
+                said = said
+                    .push(
+                        text(work::not_read_whole(tracks.len()))
+                            .size(13)
+                            .line_height(1.4),
+                    )
+                    .push(unread_list(tracks, "index-incomplete"));
             }
             content = content.push(
                 container(said)
@@ -1865,7 +2411,7 @@ impl App {
                 .width(Length::FillPortion(2))
                 .height(Length::Fill)
                 .style(theme::card),
-                container(document_preview(selected, false, false, None))
+                container(document_preview(selected, false, false, None, self.read()))
                     .width(Length::FillPortion(3))
                     .height(Length::Fill),
             ]
@@ -2114,4 +2660,20 @@ impl App {
         .style(theme::subtle_scrollable)
         .into()
     }
+}
+
+/// Why the device that was chosen is not the one that computes.
+fn device_gone(why: &str) -> El<'_> {
+    container(
+        row![
+            icon(Icon::Alert, 13.0, Tone::Danger),
+            text(why).size(12).width(Length::Fill),
+        ]
+        .spacing(7)
+        .align_y(Alignment::Center),
+    )
+    .padding([6, 10])
+    .width(Length::Fill)
+    .style(|t| theme::status_banner(t, BannerKind::Neutral))
+    .into()
 }

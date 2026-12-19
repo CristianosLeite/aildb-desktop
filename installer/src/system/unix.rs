@@ -15,6 +15,14 @@ use crate::manifest::{Entry, Manifest};
 /// commands, for a shell that reads the profile of the user.
 pub const PROFILE_LINE: &str = "export PATH=\"$HOME/.local/bin:$PATH\" # added by aildb-installer";
 
+/// The bytes that a user can still write on the file system of a
+/// directory that is there, or nothing where the system does not
+/// say.
+pub fn room(dir: &Path) -> Option<u64> {
+    let disk = rustix::fs::statvfs(dir).ok()?;
+    disk.f_bavail.checked_mul(disk.f_frsize)
+}
+
 pub fn home(env: &Env) -> Result<PathBuf> {
     env.path("HOME")
         .ok_or_else(|| Error::Usage("HOME is not set: name a directory with --dir".to_string()))
