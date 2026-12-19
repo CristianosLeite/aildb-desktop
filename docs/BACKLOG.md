@@ -526,3 +526,5 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   card, each with its size, what it asks of a machine and its
   licence, agreed to by itself; fetched beside the model and kept
   in the settings as its `speech_model` (`docs/install.md`).
+- [x] The note of a model that was not fetched names the parts of
+  its own files alone (2026-12-19, `docs/install.md`).

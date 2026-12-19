@@ -287,7 +287,12 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             // installation whose directory was named, which the
             // command that takes it away is to be given too
             let dir = asked.dir.as_ref().map(|_| done.places.files.clone());
-            for (part, bytes) in parts_kept(&done.manifest) {
+            // of this model, and not what the fetch of another left
+            let its = match model {
+                Model::Fetch(offered) => parts_of(&done, offered),
+                Model::File(_) => Vec::new(),
+            };
+            for (part, bytes) in its {
                 note.push_str(&format!(
                     "; {}",
                     fetch::kept_line(&part, bytes, dir.as_deref())
@@ -307,14 +312,11 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             // what its fetch left for the next time, and not what
             // the fetch of the model did, which its note has
             let dir = asked.dir.as_ref().map(|_| done.places.files.clone());
-            let its = format!("-{}.part", speech.file);
-            for (part, bytes) in parts_kept(&done.manifest) {
-                if part.to_string_lossy().ends_with(&its) {
-                    note.push_str(&format!(
-                        "; {}",
-                        fetch::kept_line(&part, bytes, dir.as_deref())
-                    ));
-                }
+            for (part, bytes) in parts_of(&done, speech) {
+                note.push_str(&format!(
+                    "; {}",
+                    fetch::kept_line(&part, bytes, dir.as_deref())
+                ));
             }
             done.notes.push(note);
         }
@@ -322,6 +324,23 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             .save(&done.places.files.join(Manifest::NAME))?;
     }
     Ok(done)
+}
+
+/// The parts that the fetch of the files of this model left, those
+/// of this revision of each file, with their bytes: what a note of
+/// the model names, and not the part of another model or of another
+/// revision, which may be fetched to its end later in the same
+/// installation.
+fn parts_of(done: &Done, offered: &model::Offered) -> Vec<(PathBuf, u64)> {
+    let its: Vec<PathBuf> = offered
+        .files()
+        .iter()
+        .map(|(name, remote)| model::part(&done.places.models, name, &remote.sha256))
+        .collect();
+    parts_kept(&done.manifest)
+        .into_iter()
+        .filter(|(part, _)| its.contains(part))
+        .collect()
 }
 
 /// What an installation says when it begins to fetch the model of

@@ -327,3 +327,74 @@ fn the_models_of_speech_that_are_offered() {
     assert!(all.contains("The models Whisper small and Whisper large-v3-turbo, by OpenAI"));
     assert!(all.contains("Copyright (c) 2022 OpenAI"));
 }
+
+/// The note of a model that was not fetched names the parts of that
+/// model, and not the part that a fetch of the model of speech left.
+#[test]
+fn a_note_names_the_parts_of_its_own_model() {
+    let top = tempfile::tempdir().unwrap();
+    // a model of two megabytes, so that a server that cuts it short
+    // leaves a part
+    let long = vec![7u8; 1 << 21];
+    let (remote, answer) = served(&long);
+    *answer.lock().unwrap() = Answer::Cut(1 << 20);
+    let speech = Offered {
+        remote,
+        ..model::speech()
+    };
+    let (env, a, home) = asked(top.path(), Some(texts()), Some(speech.clone()));
+    let done = install::install(&env, &a, &mut |_| {}).unwrap();
+    let part = model::part(
+        &home.join(".local/share/aildb/models"),
+        model::SPEECH_FILE,
+        &sha256(&long),
+    );
+    assert!(part.is_file() && fs::metadata(&part).unwrap().len() > 0);
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(done.notes[0].starts_with("the model of speech was not installed"));
+    assert!(done.notes[0].contains(&part.display().to_string()));
+
+    // the model fails next, with speech declined: its note says
+    // nothing of that part, which is there still
+    let (missing, gone) = served(MODEL);
+    *gone.lock().unwrap() = Answer::Missing;
+    let other = Model::Fetch(Offered {
+        // another revision than the one that is installed
+        remote: Remote {
+            sha256: sha256(b"another revision"),
+            ..missing
+        },
+        ..model::nomic()
+    });
+    let (_, declined, _) = asked(top.path(), Some(other.clone()), None);
+    let done = install::install(&env, &declined, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(done.notes[0].starts_with("the model was not installed"));
+    assert!(
+        !done.notes[0].contains(&part.display().to_string()),
+        "{}",
+        done.notes[0]
+    );
+    assert!(part.is_file());
+
+    // and with speech fetched to its end after it: the note of the
+    // model names no part that is gone by then, and there is no
+    // other note
+    *answer.lock().unwrap() = Answer::File;
+    let (_, retried, _) = asked(top.path(), Some(other), Some(speech));
+    let done = install::install(&env, &retried, &mut |_| {}).unwrap();
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(done.notes[0].starts_with("the model was not installed"));
+    assert!(
+        !done.notes[0].contains("ggml-small.bin"),
+        "{}",
+        done.notes[0]
+    );
+    assert!(!part.exists());
+    let file = model::place(
+        &home.join(".local/share/aildb/models"),
+        model::SPEECH_FILE,
+        &sha256(&long),
+    );
+    assert_eq!(fs::metadata(&file).unwrap().len(), 1 << 21);
+}

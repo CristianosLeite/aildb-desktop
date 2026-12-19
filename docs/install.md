@@ -716,7 +716,10 @@ whole without it: one that cannot be fetched, or whose fetch is
 stopped, is a note, `the model of speech was not installed, and
 one is named in the Index view of the window: ...`. So is one that
 was fetched where the settings name no model to keep it with, and
-the note says where the file is. The button that ends a fetch ends
+the note says where the file is. The note of a model that was not
+fetched names the parts that the fetch of its own files left, of
+the revision that was asked for, and not the part of the other
+model, which the same installation may fetch to its end. The button that ends a fetch ends
 the one that is running, and one flag ends both: whoever skips the
 model has no model of speech fetched after it either. Where the
 variant does not compute on a card here, Whisper small is fetched
