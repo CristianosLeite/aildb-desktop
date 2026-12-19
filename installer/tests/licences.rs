@@ -120,6 +120,7 @@ fn the_licences_of_aildb_and_of_what_is_chosen() {
     let media = own[2].texts[0].1;
     for part in [
         "whisper.cpp",
+        "Silero Team",
         "Mozilla Public",
         "Copyright (c) 2013, Cisco Systems",
         "does not come with it",

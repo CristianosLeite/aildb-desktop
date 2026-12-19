@@ -15,7 +15,7 @@ use crate::payload::CUDA_LICENCE;
 pub const APACHE: &str = include_str!("../../LICENSE");
 
 /// The notice of aildb-desktop, with the licences of llama.cpp and
-/// whisper.cpp, of Symphonia, of OpenH264 and of libvpx.
+/// whisper.cpp, of Silero VAD, of Symphonia, of OpenH264 and of libvpx.
 pub const NOTICE: &str = include_str!("../../NOTICE");
 
 /// The file THIRD-PARTY as the build wrote it (`build.rs`): an
@@ -66,7 +66,7 @@ pub fn own() -> Vec<Licence> {
             texts: vec![("NOTICE", NOTICE)],
         },
         Licence {
-            of: "whisper.cpp, Symphonia, OpenH264 and libvpx, which hear a recording and \
+            of: "whisper.cpp, Silero VAD, Symphonia, OpenH264 and libvpx, which hear a recording and \
                  read a video"
                 .to_string(),
             licence: "MIT AND MPL-2.0 AND BSD-2-Clause AND BSD-3-Clause".to_string(),
