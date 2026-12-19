@@ -60,8 +60,11 @@ COPY aildb-desktop aildb-desktop
 WORKDIR /src/aildb-desktop
 
 FROM sources AS built
-# which parts the executables have
-ARG FEATURES=llama
+# which parts the executables have: those of the usual build, the
+# engine of texts and images, the engine of speech and the decoders
+# of video. whisper.cpp and the two decoders are compiled by the C
+# and the C++ compiler above, and need nothing more
+ARG FEATURES=llama,whisper,video
 # the compiler of CUDA is told what the others are told by cargo: its
 # objects are linked into an executable that is loaded anywhere
 ENV CUDAFLAGS=-fPIC

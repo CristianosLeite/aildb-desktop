@@ -14,7 +14,8 @@ use crate::payload::CUDA_LICENCE;
 /// are distributed under.
 pub const APACHE: &str = include_str!("../../LICENSE");
 
-/// The notice of aildb-desktop, with the licence of llama.cpp.
+/// The notice of aildb-desktop, with the licences of llama.cpp and
+/// whisper.cpp, of Symphonia, of OpenH264 and of libvpx.
 pub const NOTICE: &str = include_str!("../../NOTICE");
 
 /// The file THIRD-PARTY as the build wrote it (`build.rs`): an
@@ -47,7 +48,9 @@ pub struct Licence {
     pub texts: Vec<(&'static str, &'static str)>,
 }
 
-/// aildb and its window, and llama.cpp.
+/// aildb and its window, llama.cpp, and what hears a recording and
+/// reads a video: the notice has the text of each, and what it says
+/// of the patents of H.264.
 pub fn own() -> Vec<Licence> {
     vec![
         Licence {
@@ -60,6 +63,14 @@ pub fn own() -> Vec<Licence> {
             of: "llama.cpp, the embedding engine".to_string(),
             licence: "MIT".to_string(),
             source: "https://github.com/ggml-org/llama.cpp".to_string(),
+            texts: vec![("NOTICE", NOTICE)],
+        },
+        Licence {
+            of: "whisper.cpp, Symphonia, OpenH264 and libvpx, which hear a recording and \
+                 read a video"
+                .to_string(),
+            licence: "MIT AND MPL-2.0 AND BSD-2-Clause AND BSD-3-Clause".to_string(),
+            source: "https://github.com/nighttware/aildb/blob/main/NOTICE".to_string(),
             texts: vec![("NOTICE", NOTICE)],
         },
     ]

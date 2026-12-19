@@ -101,10 +101,13 @@ export CARGO_TARGET_DIR
 cuda_name=aildb-payload-$version-$machine-$system-cuda.tar.gz
 rm -f "$dist/$cuda_name" "$dist/$cuda_name.sha256"
 cuda_url= cuda_sha256= cuda_bytes= cuda_licence=
+# what every variant has: the engine of texts and images, the engine
+# of speech and the decoders of video, the features of the usual build
+usual=llama,whisper,video
 for variant in $VARIANTS; do
 	case $variant in
-		cpu) features=llama ;;
-		vulkan | cuda | metal) features=llama,$variant ;;
+		cpu) features=$usual ;;
+		vulkan | cuda | metal) features=$usual,$variant ;;
 		*) echo "dist: no variant $variant" >&2; exit 2 ;;
 	esac
 	out=$dist/out/$variant
@@ -142,6 +145,7 @@ for variant in $VARIANTS; do
 		# revision at the end of its source
 		sed -n '/^name = "aildb"$/{n;s/^version = "\(.*\)"/aildb \1/;h;n;s/^source = ".*#\(.*\)"/revision \1/;H;x;s/\n/, /p;}' "$src/Cargo.lock"
 		echo "built for $machine-$system by $built"
+		echo "features $features"
 		sed -n '/^name = "llama-cpp-sys-2"/{n;s/^version = "\(.*\)"/llama-cpp-sys-2 \1/p;}' "$src/Cargo.lock"
 	} > "$out/BUILD"
 	# the files at the top of the archive, by their names

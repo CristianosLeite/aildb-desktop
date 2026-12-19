@@ -333,8 +333,13 @@ This was not tried on Windows.
 at the tag that `Cargo.toml` names, which cargo fetches, and so is
 llama.cpp, from the sources that the crate `llama-cpp-2` carries: a
 build needs CMake, a C++ compiler and libclang, and what a window
-needs on the system. The features `cuda`, `vulkan` and `metal` are
-those of aildb, for a graphics card
+needs on the system. The engine of speech of aildb, whisper.cpp, and
+its decoders of video, OpenH264 and the decoder of VP9 of libvpx, are
+compiled with it by a C and a C++ compiler: the features `whisper`
+and `video`, those of aildb, which are on unless they are turned off
+(`cargo build --release --no-default-features --features llama` has
+neither). The features `cuda`, `vulkan` and `metal` are those of
+aildb too, for a graphics card
 (`cargo build --release --features vulkan`). `build.rs` gives the
 executable the revision of its sources, from the variable
 `AILDB_DESKTOP_REVISION`, from a file `REVISION` beside `Cargo.toml`,

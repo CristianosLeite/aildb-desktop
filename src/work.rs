@@ -140,6 +140,11 @@ impl Row {
                 }
             }
             Place::Picture { width, height } => format!("{width} \u{d7} {height}"),
+            // an interval of a recording or a video, in thousandths
+            // of a second
+            Place::Interval {
+                start_ms, end_ms, ..
+            } => format!("{start_ms}\u{2013}{end_ms} ms"),
         })
     }
 
@@ -176,7 +181,9 @@ impl Row {
             Some(Place::Cells { .. }) => Kind::Cells,
             Some(Place::Blocks { table: Some(_), .. }) => Kind::Table,
             Some(Place::Blocks { table: None, .. }) => Kind::Passage,
-            Some(Place::Lines { .. } | Place::Page(_)) | None => Kind::Text,
+            Some(Place::Lines { .. } | Place::Page(_) | Place::Interval { .. }) | None => {
+                Kind::Text
+            }
         }
     }
 
@@ -1283,6 +1290,8 @@ impl Indexing {
             // the input is all that is asked: an empty one is a model
             // without a projector, whatever the index had
             projector: Some(self.projector()),
+            // none is asked for: the index keeps the one it has
+            speech_model: None,
             document_prefix: Some(prefix(&self.document_prefix)),
             query_prefix: Some(prefix(&self.query_prefix)),
             lines: number(&self.lines, "lines")?,

@@ -72,13 +72,14 @@ server, while one that the installation needs is missing.
 |---|---|---|
 | aildb, aildb-desktop and the installer | Apache License 2.0, `LICENSE` | always |
 | llama.cpp | MIT License, in `NOTICE` | always |
+| whisper.cpp, Symphonia, OpenH264 and libvpx, which hear a recording and read a video | MIT License, Mozilla Public License 2.0, BSD 2-Clause and BSD 3-Clause, in `NOTICE` | always |
 | The crates compiled into the executables | each its own, in `THIRD-PARTY` | always |
 | The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
 | The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
 | The model Qwen3-Embedding-0.6B | Apache License 2.0 | when it is fetched |
 | The model Qwen3-VL-Embedding-2B and its projector, as the files of GGUF that gorse-io publishes | Apache License 2.0 | when it is fetched |
 
-The first three are one agreement, the second step of the window;
+The first four are one agreement, the second step of the window;
 the others are asked where the variant and the model are chosen.
 The agreement to the licence of a model is to that of the model
 that the answer chooses then: it is asked again when the answer is
@@ -1251,10 +1252,11 @@ another installer is at work in the directory.
 taken out of git into `build/dist/src`; the engine is the revision
 of aildb that `Cargo.lock` has, which cargo fetches. For each
 variant of `VARIANTS` the window and the command are built with the
-features of the variant, both from this workspace, so that llama.cpp
+features of the usual build, `llama,whisper,video`, and the one of
+the variant, both from this workspace, so that llama.cpp
 is compiled once for the two and they are of one `Cargo.lock`, and
 packed with `LICENSE`, `NOTICE` and `BUILD`, which says the versions,
-the revisions and how it was built. Then the installer is built with
+the revisions, how it was built and with which features. Then the installer is built with
 `AILDB_PAYLOAD_DIR` naming those archives, which `installer/build.rs`
 puts into it.
 

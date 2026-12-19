@@ -10,11 +10,101 @@ licence, and the library of aildb, under the Apache License 2.0.
 When a crate asks that its notice go with an executable, the notice is
 added to this file in the commit that adds the crate.
 
+An executable of aildb-desktop has in it, with the library of aildb,
+the crates of Symphonia
+(https://github.com/pdeljanov/Symphonia), which read the containers and
+decode the sound of a recording, as crates.io published their version
+0.6.1 and with no change. They are distributed under the Mozilla Public
+License, version 2.0 (https://www.mozilla.org/MPL/2.0/): their source is
+at that address and at crates.io, under the names that Cargo.lock has
+of them.
+
+An executable built with the feature video, which is on unless it is
+turned off, has in it OpenH264
+(https://github.com/cisco/openh264), which decodes H.264, as the crate
+openh264-sys2 0.9.10 has its sources and compiles them, and the crate
+openh264 that calls it. Both are distributed under the BSD 2-Clause
+License:
+
+    Copyright (c) 2013, Cisco Systems
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without modification,
+    are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice, this
+      list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright notice, this
+      list of conditions and the following disclaimer in the documentation and/or
+      other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+    ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+    LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+    ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+It is compiled here from those sources and is not the binary that
+Cisco distributes: the licence of the patents of H.264 that Cisco has
+for that binary does not come with it.
+
+It also has the decoder of VP9 of libvpx
+(https://chromium.googlesource.com/webm/libvpx), as the crate
+sk-vpx-sys 0.13.0 has the sources of its version 1.17.0 and compiles
+them. libvpx is distributed under the BSD 3-Clause License:
+
+    Copyright (c) 2010, The WebM Project authors. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+      * Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+      * Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in
+        the documentation and/or other materials provided with the
+        distribution.
+
+      * Neither the name of Google, nor the WebM Project, nor the names
+        of its contributors may be used to endorse or promote products
+        derived from this software without specific prior written
+        permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 An executable built with the feature llama, which is on unless it is
 turned off, has in it llama.cpp (https://github.com/ggml-org/llama.cpp),
-compiled from the sources that the crate llama-cpp-sys-2 carries. It is
-distributed under the MIT License, and whoever passes on such an
-executable passes on this notice with it:
+compiled from the sources that the crate llama-cpp-sys-2 carries, with
+its library that reads a picture, which has in it stb_image and
+miniaudio from the same sources: each of the two is in the public
+domain or, at the choice of whoever takes it, under a licence that asks
+for no notice. llama.cpp is distributed under the MIT License, and
+whoever passes on such an executable passes on this notice with it:
+
+An executable built with the feature whisper, which is on unless it is
+turned off, has in it whisper.cpp (https://github.com/ggml-org/whisper.cpp),
+compiled from the three files of its version 1.8.3 that are in the
+directory vendor/whisper.cpp of aildb, beside its licence, and linked
+with the tensor library of llama.cpp. whisper.cpp is distributed under the MIT License
+too, by the same authors, and the notice that follows is of both:
 
 MIT License
 

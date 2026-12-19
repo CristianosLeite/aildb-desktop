@@ -110,11 +110,23 @@ fn every_crate_of_the_executables_is_named() {
 #[test]
 fn the_licences_of_aildb_and_of_what_is_chosen() {
     let own = licences::own();
-    assert_eq!(own.len(), 2);
+    assert_eq!(own.len(), 3);
     assert!(
         own[0].texts[0].1.contains("Apache License") && own[0].texts[0].1.contains("Version 2.0")
     );
     assert!(own[1].texts[0].1.contains("llama.cpp") && own[1].texts[0].1.contains("MIT License"));
+    // what hears a recording and reads a video, each with its text,
+    // and what the notice says of the patents of H.264
+    let media = own[2].texts[0].1;
+    for part in [
+        "whisper.cpp",
+        "Mozilla Public",
+        "Copyright (c) 2013, Cisco Systems",
+        "does not come with it",
+        "libvpx",
+    ] {
+        assert!(media.contains(part), "{part}");
+    }
     let cuda = licences::cuda();
     // built without the text of NVIDIA, it says where the text is
     assert!(cuda.texts[0].1.contains(licences::CUDA_ADDRESS));

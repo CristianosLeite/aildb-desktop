@@ -1,6 +1,6 @@
 ---
 title: A program of its own
-last-verified: 2026-12-14
+last-verified: 2026-12-18
 sources: Cargo.toml, src/main.rs, src/work.rs, docs/desktop.md
 status: current
 ---
@@ -58,3 +58,17 @@ package, in a repository of its own, under the rules of aildb.
 - **No history was carried over.** The sources came as they were at
   the revision `808d5c6` of aildb, whose history has how they came
   to be.
+- **The executables have the engine of speech and the decoders of
+  video** (2026-12-18). The features `whisper` and `video` of aildb
+  are passed on and are on unless they are turned off, and every
+  payload of the installer is built with them, so the window and the
+  command `aildb` that is installed with it hear a recording and read
+  the frames of a video as the archives of aildb do. The engine is
+  named by the revision `64a8764` of its branch `audio-and-video`,
+  which waits in the pull request 69 of aildb. `NOTICE` has the
+  notices of whisper.cpp, Symphonia, OpenH264 and libvpx as the
+  `NOTICE` of aildb has them, with what it says of the patents of
+  H.264: the decoder is compiled from its sources, as it was decided
+  for the archives of aildb on that day. Rejected: payloads without
+  the decoders, whose command `aildb` would give other records of a
+  directory than the archive of aildb of the same version.

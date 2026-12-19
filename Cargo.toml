@@ -20,7 +20,7 @@ name = "aildb-desktop"
 path = "src/main.rs"
 
 [dependencies]
-aildb = { git = "https://github.com/nighttware/aildb", rev = "b7be52b", default-features = false }
+aildb = { git = "https://github.com/nighttware/aildb", rev = "64a8764", default-features = false }
 iced = { version = "0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "thread-pool", "x11", "wayland", "advanced-shaping", "canvas", "image-without-codecs"] }
 # a picture of PNG or of JPEG made its points, for the preview of one:
 # the two formats that aildb indexes and no other
@@ -32,10 +32,16 @@ same-file = "1.0.6"
 serde_json = { version = "1.0.156", features = ["preserve_order"] }
 
 [features]
-default = ["llama"]
+default = ["llama", "whisper", "video"]
 # the embedding engine of aildb: llama.cpp built from its sources and
 # linked in
 llama = ["aildb/llama"]
+# the engine of speech of aildb, whisper.cpp, which is compiled with
+# the ggml of llama.cpp: what is said in a recording or a video
+whisper = ["llama", "aildb/whisper"]
+# the decoders of aildb for the pictures of a video, OpenH264 and the
+# decoder of VP9 of libvpx, each compiled from its sources
+video = ["aildb/video"]
 # a graphics card for the engine; each needs the toolkit of its name
 cuda = ["llama", "aildb/cuda"]
 vulkan = ["llama", "aildb/vulkan"]
