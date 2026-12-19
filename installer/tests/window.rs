@@ -23,7 +23,7 @@ use common::{CARD, CLIENT, PROCESSOR, aildb, payload_of};
 use iced_test::core::{Settings as CoreSettings, Size};
 use iced_test::{Simulator, selector};
 
-const WINDOW: Size = Size::new(900.0, 720.0);
+const WINDOW: Size = Size::new(900.0, 780.0);
 
 fn sim(w: &Wizard) -> Simulator<'_, Message> {
     Simulator::with_size(CoreSettings::default(), WINDOW, w.view())
@@ -103,6 +103,8 @@ fn setup(top: &Path) -> Setup {
             ..model::qwen3()
         },
         // the sizes are those of the files that are offered
+        speech_model: aildb_installer::model::speech(),
+        speech_card_model: aildb_installer::model::speech_card(),
         picture_model: Offered {
             remote: Remote {
                 url: "http://127.0.0.1:1/picture-model".to_string(),
@@ -248,6 +250,34 @@ fn the_steps_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Other(None)]));
     assert_eq!(w.chosen(), None);
+
+    // the line of speech has its own answer, and says what a yes
+    // fetches until it has one
+    let sent = act(&mut w, |ui| {
+        ui.find("Speech").unwrap();
+        ui.find("what is said in WAV, MP3, FLAC, M4A, Ogg and in videos")
+            .unwrap();
+        ui.find("With speech: Whisper large-v3-turbo, about 0.6 GB.")
+            .unwrap();
+        ui.click(selector::id("speech-yes")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Answer(Kind::Speech, true)]));
+    // yes: what is fetched, its agreement and its note
+    shot(&w, "installer-options-speech");
+    let sent = act(&mut w, |ui| {
+        ui.find("Download: Whisper large-v3-turbo, about 0.6 GB.")
+            .unwrap();
+        ui.click("I agree to the licence of the model of speech")
+            .unwrap();
+    });
+    assert!(matches!(sent[..], [Message::AgreeSpeech(true)]));
+    assert!(w.agreed.speech && w.speech_note().contains("MIT License"));
+    // no: nothing of it is fetched, and nothing is said of it
+    let sent = act(&mut w, |ui| {
+        ui.click(selector::id("speech-no")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Answer(Kind::Speech, false)]));
+    assert!(!w.agreed.speech && w.speech_line().is_none());
 
     // yes: the model that embeds pictures, with about what is fetched
     let sent = act(&mut w, |ui| {

@@ -21,7 +21,7 @@ use common::{PROCESSOR, aildb, payload_of};
 use iced_test::Simulator;
 use iced_test::core::{Settings as CoreSettings, Size};
 
-const WINDOW: Size = Size::new(900.0, 720.0);
+const WINDOW: Size = Size::new(900.0, 780.0);
 
 fn sim(w: &Wizard) -> Simulator<'_, Message> {
     Simulator::with_size(CoreSettings::default(), WINDOW, w.view())
@@ -55,6 +55,8 @@ fn setup(top: &Path) -> Setup {
         cuda: None,
         model: model::nomic(),
         card_model: model::qwen3(),
+        speech_model: aildb_installer::model::speech(),
+        speech_card_model: aildb_installer::model::speech_card(),
         picture_model: model::pictures(),
         uninstaller: None,
         dir: None,

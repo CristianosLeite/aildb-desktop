@@ -180,22 +180,34 @@ fn what_each_installation_needs_agreed_to() {
         licences: true,
         ..Default::default()
     };
-    assert!(first.missing("cpu", false).is_empty());
-    assert!(first.missing("vulkan", false).is_empty());
+    assert!(first.missing("cpu", false, false).is_empty());
+    assert!(first.missing("vulkan", false, false).is_empty());
     assert_eq!(
-        first.missing("cuda", false),
+        first.missing("cuda", false, false),
         ["the licence of the libraries of CUDA"]
     );
-    assert_eq!(first.missing("cpu", true), ["the licence of the model"]);
-    assert_eq!(Agreed::default().missing("cuda", true).len(), 3);
-    assert!(Agreed::ALL.missing("cuda", true).is_empty());
+    assert_eq!(
+        first.missing("cpu", true, false),
+        ["the licence of the model"]
+    );
+    assert_eq!(Agreed::default().missing("cuda", true, false).len(), 3);
+    assert!(Agreed::ALL.missing("cuda", true, false).is_empty());
     // what was not asked for is not counted
     let other = Agreed {
         licences: false,
         cuda: true,
         model: true,
+        speech: true,
     };
-    assert_eq!(other.missing("cpu", false).len(), 1);
+    assert_eq!(other.missing("cpu", false, false).len(), 1);
+    // the model of speech has an agreement of its own, asked where
+    // it is fetched
+    assert_eq!(
+        first.missing("cpu", false, true),
+        ["the licence of the model of speech"]
+    );
+    assert_eq!(Agreed::default().missing("cuda", true, true).len(), 4);
+    assert!(Agreed::ALL.missing("cuda", true, true).is_empty());
 }
 
 fn asked(top: &Path, variant: &str, model: bool, agreed: Agreed) -> (Env, Asked) {
@@ -225,6 +237,8 @@ fn asked(top: &Path, variant: &str, model: bool, agreed: Agreed) -> (Env, Asked)
         }),
         processor_model: None,
         settings: Some(home.join("gui.json")),
+        speech: None,
+        processor_speech: None,
         drop_old_models: false,
         stop: Default::default(),
         agreed,

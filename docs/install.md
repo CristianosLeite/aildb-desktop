@@ -78,6 +78,7 @@ server, while one that the installation needs is missing.
 | The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
 | The model Qwen3-Embedding-0.6B | Apache License 2.0 | when it is fetched |
 | The model Qwen3-VL-Embedding-2B and its projector, as the files of GGUF that gorse-io publishes | Apache License 2.0 | when it is fetched |
+| The models Whisper small and Whisper large-v3-turbo, as the files of ggml that the project whisper.cpp publishes | MIT License, of OpenAI | when one is fetched |
 
 The first four are one agreement, the second step of the window;
 the others are asked where the variant and the model are chosen.
@@ -649,6 +650,87 @@ file has its bytes after the installation and after the removal.
 And both move the part away while it is written, with and without
 another file put in its place, and stop the fetch or let it end.
 
+### A model of speech
+
+Since 2026-12-19 the installer offers a model of speech, by which
+`aildb index` hears what is said in a recording or a video
+(`docs/speech.md` of aildb). It is no model of an index: it is
+fetched beside whichever model the step has, where a person says
+that speech will be indexed, on a line of its own under the one of
+the pictures, and without a window by `--speech-model`. It is of
+the variant, as the model of texts is: Whisper small where the
+executable computes on the processor, and Whisper large-v3-turbo of
+5 bits where it computes on a graphics card, which hears better and
+is slow on a processor. Both hear every language of Whisper. They
+are the models of OpenAI as the files of ggml that the project
+whisper.cpp publishes, under the MIT License of OpenAI, whose text
+`--licences` prints and which is agreed to by itself, in the step
+of the options, when the answer is yes.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `ggml-small.bin`, Whisper small | 487601967 | `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b` |
+| `ggml-large-v3-turbo-q5_0.bin`, Whisper large-v3-turbo, 5 bits | 574041195 | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` |
+
+They are fetched from
+`https://huggingface.co/ggerganov/whisper.cpp` at its revision
+`5359861c739e955e79d9a303bcbc70fb988958b1`; the bytes and the sums
+are what that address said in the headers of each file
+(`x-linked-size`, `x-linked-etag`) on 2026-12-19, and neither file
+was fetched.
+
+```
+What will you index?
+✓ Texts and documents   text, PDF, Excel and Word
+  Pictures and videos   PNG, JPEG, MP4, MOV, MKV and WebM                        [Yes] [No]
+  Speech                what is said in WAV, MP3, FLAC, M4A, Ogg and in videos   [Yes] [No]
+```
+
+Until the line is answered it says what a yes fetches, `With
+speech: Whisper large-v3-turbo, about 0.6 GB.`, and after a yes
+`Download: Whisper large-v3-turbo, about 0.6 GB.`, or that the file
+is installed already, by the manifest as for a model. Under it are
+the agreement and a note: which model it is and why, what it asks
+of a machine, said without a figure since none was measured, its
+bytes, its source and its licence, the model that is fetched in its
+place where the variant turns out not to compute on a card, and
+that a model of speech that is on the disk is named in the Index
+view of the window, for which nothing is fetched. The two
+agreements stand over the two notes, and the window is 900 by 780
+since then, so that they are in it without a scroll. `Install`
+waits for the answer after what the model needs, and then for the
+agreement: `Say whether you will index speech.`, `Agree to the
+licence of the model of speech.` The answer stands beside a model
+file that a person named; with no model fetched, none of speech is
+either, and its buttons give nothing.
+
+The file is fetched after the model, as the files of a model are:
+into the directory of the parts, read for its sum, kept under the
+name of its revision, listed in the manifest with its sum, found
+there by the next installation and not fetched again, and taken
+away by a removal. The settings of the window then keep it as
+`speech_model` of their member `model`, which the Index view offers
+as the model of speech of a new index; an installation after it
+that fetches none leaves that member as it is. An installation is
+whole without it: one that cannot be fetched, or whose fetch is
+stopped, is a note, `the model of speech was not installed, and
+one is named in the Index view of the window: ...`. So is one that
+was fetched where the settings name no model to keep it with, and
+the note says where the file is. The button that ends a fetch ends
+the one that is running, and one flag ends both: whoever skips the
+model has no model of speech fetched after it either. Where the
+variant does not compute on a card here, Whisper small is fetched
+in the place of the other, and a note says so.
+
+`installer/tests/speech.rs` has the file fetched, kept, named in
+the settings, kept by the next installation and taken away; the
+agreement; the two notes; and the model of a card that is not
+fetched for the processor. `installer/tests/wizard.rs` has the
+answers and what they come to, and `installer/tests/window.rs` the
+line clicked. Not checked: either file fetched from its address and
+heard with; how long either takes on any machine; Windows and
+macOS.
+
 ## On Linux
 
 | What | Where |
@@ -1162,8 +1244,8 @@ this was seen on Windows or on macOS.
 ```
 aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                 [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
-                [--drop-old-models]
+                [--no-model | --model FILE | --picture-model] [--speech-model]
+                [--mcp DIRECTORY] [--drop-old-models]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
@@ -1193,7 +1275,10 @@ manifest is beside it, or the one of the system.
 `--picture-model` fetches the model that embeds pictures as well as
 texts, with its projector, in the place of the model of texts of
 the variant ([a model of pictures](#a-model-of-pictures)); it is
-named with neither `--no-model` nor `--model`. `--drop-old-models`
+named with neither `--no-model` nor `--model`. `--speech-model`
+fetches the model of speech of the variant beside the model
+([a model of speech](#a-model-of-speech)), and is not named with
+`--no-model`. `--drop-old-models`
 takes away the files of the model that an installation before this
 one kept and that the settings name no more, each while it is the
 file that was installed, and an index that was made with one of

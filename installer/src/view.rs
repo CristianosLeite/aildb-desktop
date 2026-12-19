@@ -176,8 +176,7 @@ impl Wizard {
                  Cloud, publish no file of GGUF: these are a conversion that gorse-io publishes. \
                  It is distributed under the Apache License 2.0, whose text is the one of aildb \
                  in the step of the licences. What is said in a recording or a video is not \
-                 indexed with it: that takes a model of speech of whisper.cpp, which this \
-                 installer does not fetch and the Index view names.",
+                 indexed with it: that takes the model of the line of speech.",
                 megabytes(offered.remote.bytes),
                 megabytes(projector.bytes),
                 licence.source
@@ -211,6 +210,66 @@ impl Wizard {
             megabytes(offered.remote.bytes),
             licence.source
         )
+    }
+
+    /// What the step of the options says of the model of speech that
+    /// is fetched: which it is and why, its size, what it asks of a
+    /// machine, its source and its licence, and the model that is
+    /// fetched in its place where the variant turns out not to
+    /// compute on a card.
+    pub fn speech_note(&self) -> String {
+        let offered = self.offered_speech();
+        let source = licences::speech_model().source;
+        let (why, in_its_place) = if offered.card {
+            let other = &self.setup.speech_model;
+            (
+                "It is the model of speech for the variant that computes on a graphics card, \
+                 which is to have the memory for it beside the model of the index: on a \
+                 processor it is slow.",
+                format!(
+                    " If that variant does not compute on a card here, {} is fetched in its \
+                     place: {}, from the same source, under the same licence.",
+                    other.name,
+                    megabytes(other.remote.bytes)
+                ),
+            )
+        } else {
+            (
+                "It is the model of speech for the variant that computes on the processor, \
+                 which takes about as long to hear a recording as the recording plays, or \
+                 longer on an old machine.",
+                String::new(),
+            )
+        };
+        format!(
+            "{why} It hears every language of Whisper and says which it heard. {}, from {}: \
+             a model of OpenAI as the file of ggml that the project whisper.cpp publishes. It \
+             is distributed under the MIT License, whose text is in the step of the licences \
+             with the one of the model.{in_its_place} A model of speech that is on this disk \
+             is named in the Index view of the window, and nothing is fetched for it.",
+            megabytes(offered.remote.bytes),
+            source
+        )
+    }
+
+    /// What the step of the options says is fetched for what is
+    /// said, before it is: the model of speech of the variant, with
+    /// about how much it is, while the answer is missing and when it
+    /// is yes; nothing when it is no, or when no model is fetched.
+    pub fn speech_line(&self) -> Option<String> {
+        let offered = self.offered_speech();
+        let still = offered.still(&self.there(offered));
+        match (self.speech(), still) {
+            (Some(false), _) => None,
+            (None, Some(size)) => Some(format!("With speech: {}, {size}.", offered.name)),
+            (None, None) => Some(format!("With speech: {}, installed already.", offered.name)),
+            (Some(true), Some(size)) => Some(format!("Download: {}, {size}.", offered.name)),
+            (Some(true), None) => Some(format!(
+                "{} is installed already: nothing is fetched. Its file is checked when the \
+                 installation runs.",
+                offered.name
+            )),
+        }
     }
 
     /// What the step of the options says is fetched, before it is,
@@ -379,6 +438,8 @@ impl Wizard {
                     || self.part == crate::install::CHECKING
                 {
                     "Skip the model"
+                } else if crate::install::FETCHING_SPEECH.contains(&self.part) {
+                    "Skip the model of speech"
                 } else {
                     "Stop the fetch"
                 };
@@ -784,7 +845,12 @@ impl Wizard {
         // person answers; with a file or no model taken, the question
         // is put aside and its buttons give nothing
         for (kind, answer) in &self.answers {
-            let asked = self.other.is_none();
+            // the answer for speech stands beside a file that was
+            // taken, which the settings keep its model with
+            let asked = match kind {
+                crate::wizard::Kind::Pictures => self.other.is_none(),
+                crate::wizard::Kind::Speech => self.other != Some(Other::Nothing),
+            };
             let says = |said: bool| asked.then_some(Message::Answer(*kind, said));
             let name = kind.id();
             model = model.push(
@@ -829,6 +895,8 @@ impl Wizard {
         if let Some(line) = self.download_line() {
             model = model.push(text(line).size(12));
         }
+        // the notes of the models, which come under every agreement
+        let mut notes = Vec::new();
         match self.chosen() {
             Some(Chosen::Fetch | Chosen::Pictures) => {
                 // the agreement stands over the note of the model, so
@@ -842,11 +910,7 @@ impl Wizard {
                     ))
                     .id(Id::new("agree-model")),
                 );
-                model = model.push(
-                    text(self.model_note())
-                        .size(12)
-                        .style(theme::secondary_text),
-                );
+                notes.push(self.model_note());
             }
             Some(Chosen::File) => {
                 model = model.push(
@@ -874,6 +938,26 @@ impl Wizard {
                 );
             }
             None => {}
+        }
+        // the model of speech, under what is said of the model: what
+        // is fetched of it, and with the answer yes its agreement,
+        // over the notes as the one of the model is
+        if let Some(line) = self.speech_line() {
+            model = model.push(text(line).size(12));
+        }
+        if self.speech() == Some(true) {
+            model = model.push(
+                container(check(
+                    "I agree to the licence of the model of speech",
+                    self.agreed.speech,
+                    Message::AgreeSpeech,
+                ))
+                .id(Id::new("agree-speech")),
+            );
+            notes.push(self.speech_note());
+        }
+        for note in notes {
+            model = model.push(text(note).size(12).style(theme::secondary_text));
         }
         content = content.push(card(model));
 

@@ -181,6 +181,23 @@ pub fn picture_model() -> Licence {
     }
 }
 
+/// The licence of the models of Whisper, by OpenAI.
+pub const WHISPER: &str = include_str!("../assets/whisper-LICENSE");
+
+/// The models of speech that the installer fetches for whoever
+/// chose one: the models of OpenAI, as the files of ggml that the
+/// project whisper.cpp publishes of them under the same licence.
+pub fn speech_model() -> Licence {
+    Licence {
+        of: "The models Whisper small and Whisper large-v3-turbo, by OpenAI, as the files \
+             of ggml that the project whisper.cpp publishes of them"
+            .to_string(),
+        licence: "MIT".to_string(),
+        source: "https://huggingface.co/ggerganov/whisper.cpp".to_string(),
+        texts: vec![("LICENSE", WHISPER)],
+    }
+}
+
 /// The licence of a model that is offered: the one of the model
 /// that embeds pictures for one that has a projector, and otherwise
 /// the one for a card or the one for the processor.
@@ -201,6 +218,8 @@ pub struct Agreed {
     pub cuda: bool,
     /// The one of the model.
     pub model: bool,
+    /// The one of the model of speech.
+    pub speech: bool,
 }
 
 impl Agreed {
@@ -208,11 +227,18 @@ impl Agreed {
         licences: true,
         cuda: true,
         model: true,
+        speech: true,
     };
 
     /// What an installation of this variant needs agreed to, with
-    /// the model fetched or not: each by a name, and whether it is.
-    pub fn needed(&self, variant: &str, fetches_model: bool) -> Vec<(&'static str, bool)> {
+    /// the model and the model of speech fetched or not: each by a
+    /// name, and whether it is.
+    pub fn needed(
+        &self,
+        variant: &str,
+        fetches_model: bool,
+        fetches_speech: bool,
+    ) -> Vec<(&'static str, bool)> {
         let mut all = vec![(
             "the licences of aildb, of llama.cpp and of the crates in them",
             self.licences,
@@ -223,12 +249,20 @@ impl Agreed {
         if fetches_model {
             all.push(("the licence of the model", self.model));
         }
+        if fetches_speech {
+            all.push(("the licence of the model of speech", self.speech));
+        }
         all
     }
 
     /// The names of what is still to be agreed to.
-    pub fn missing(&self, variant: &str, fetches_model: bool) -> Vec<&'static str> {
-        self.needed(variant, fetches_model)
+    pub fn missing(
+        &self,
+        variant: &str,
+        fetches_model: bool,
+        fetches_speech: bool,
+    ) -> Vec<&'static str> {
+        self.needed(variant, fetches_model, fetches_speech)
             .into_iter()
             .filter(|(_, agreed)| !agreed)
             .map(|(name, _)| name)
@@ -240,10 +274,13 @@ impl Agreed {
 /// its file THIRD-PARTY.
 pub fn all() -> String {
     let mut all = String::new();
-    for licence in own()
-        .into_iter()
-        .chain([cuda(), model(), card_model(), picture_model()])
-    {
+    for licence in own().into_iter().chain([
+        cuda(),
+        model(),
+        card_model(),
+        picture_model(),
+        speech_model(),
+    ]) {
         all.push_str(&format!(
             "{}\n{}\n{}\n\n",
             licence.of, licence.licence, licence.source

@@ -32,6 +32,8 @@ const FILE: Message = Message::Other(Some(Other::File));
 const NOTHING: Message = Message::Other(Some(Other::Nothing));
 const BACK: Message = Message::Other(None);
 const PICTURES: &[u8] = b"a model that embeds pictures too";
+const SPEECH: &[u8] = b"a model of speech for the processor";
+const SPEECH_CARD: &[u8] = b"a model of speech for a graphics card";
 const PROJECTOR: &[u8] = b"and the projector of that model";
 
 /// A file that a server of the test has.
@@ -112,6 +114,14 @@ impl Machine {
             card_model: Offered {
                 remote,
                 ..model::qwen3()
+            },
+            speech_model: Offered {
+                remote: served(SPEECH),
+                ..model::speech()
+            },
+            speech_card_model: Offered {
+                remote: served(SPEECH_CARD),
+                ..model::speech_card()
             },
             picture_model: pictures(),
             uninstaller: None,
@@ -208,7 +218,9 @@ fn the_steps_of_an_installation() {
     assert_eq!(w.step, Step::Options);
 
     // the options: the model of texts, since pictures are not to be
-    // indexed, and the step says what it waits for
+    // indexed, and no model of speech; the step says what it waits
+    // for
+    send(&mut w, [Message::Answer(Kind::Speech, false)]);
     assert_eq!(w.chosen(), Some(Chosen::Fetch));
     assert!(!w.can_next());
     assert_eq!(
@@ -934,6 +946,8 @@ fn an_installer_of_a_card_alone_names_the_model_it_may_fetch() {
         cuda: None,
         model: of_processor,
         card_model: of_card,
+        speech_model: aildb_installer::model::speech(),
+        speech_card_model: aildb_installer::model::speech_card(),
         picture_model: pictures(),
         uninstaller: None,
         dir: Some(home.join("aildb")),
@@ -1053,7 +1067,7 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
 
     // nothing is chosen at first: the model is the one of what a
     // person says will be indexed, and the step waits for it
-    assert_eq!(w.answers, [(Kind::Pictures, None)]);
+    assert_eq!(w.answers, [(Kind::Pictures, None), (Kind::Speech, None)]);
     assert_eq!(w.chosen(), None);
     assert!(w.fetched_model().is_none() && !w.can_next());
     assert_eq!(
@@ -1074,8 +1088,8 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
         )
     );
 
-    // no: the model of texts of the variant
-    send(&mut w, [NO]);
+    // no: the model of texts of the variant, and nothing of speech
+    send(&mut w, [NO, Message::Answer(Kind::Speech, false)]);
     assert_eq!(w.chosen(), Some(Chosen::Fetch));
     assert_eq!(w.fetched_model().unwrap().file, model::CARD_FILE);
     assert_eq!(
@@ -1150,9 +1164,8 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
     }
     assert!(
         note.ends_with(
-            "What is said in a recording or a video is not indexed with it: that takes a \
-             model of speech of whisper.cpp, which this installer does not fetch and the \
-             Index view names."
+            "What is said in a recording or a video is not indexed with it: that takes the \
+             model of the line of speech."
         ),
         "{note}"
     );
@@ -1248,4 +1261,128 @@ fn the_model_of_pictures_is_chosen_in_the_place_of_the_one_of_texts() {
         ]
         .map(PathBuf::from)
     );
+}
+
+/// The model of speech: asked about on a line of its own, fetched
+/// beside whatever model the step has, the one of the variant, and
+/// agreed to by itself.
+#[test]
+fn the_model_of_speech_is_asked_about_and_fetched_beside_the_model() {
+    let speech = |said| Message::Answer(Kind::Speech, said);
+    let m = Machine::new();
+    let home = m.home();
+    let mut w = Wizard::new(m.setup(None), false);
+    send(&mut w, [Message::Next, Message::Agree(true), Message::Next]);
+    look(&mut w);
+    assert_eq!(w.variant, "vulkan");
+    send(&mut w, [Message::Next]);
+
+    // its answer chooses no model of the index, and is asked for
+    // once that one has what it needs
+    assert_eq!((w.speech(), w.chosen()), (None, None));
+    assert_eq!(
+        w.speech_line().as_deref(),
+        Some("With speech: Whisper large-v3-turbo, less than 1 MB.")
+    );
+    send(&mut w, [speech(true)]);
+    assert_eq!(w.chosen(), None);
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Say whether you will index pictures and videos, or take another model.")
+    );
+    send(&mut w, [speech(false), NO, Message::AgreeModel(true)]);
+    assert!(w.can_next() && w.fetched_speech().is_none());
+    assert_eq!(w.speech_line(), None);
+    assert!(w.asked().unwrap().speech.is_none());
+
+    // yes: the model of the variant, which is agreed to by itself
+    send(&mut w, [speech(true)]);
+    assert_eq!(w.fetched_speech().unwrap().file, model::SPEECH_CARD_FILE);
+    assert_eq!(
+        w.speech_line().as_deref(),
+        Some("Download: Whisper large-v3-turbo, less than 1 MB.")
+    );
+    assert!(!w.can_next() && w.agreed.model);
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model of speech.")
+    );
+    let note = w.speech_note();
+    for part in [
+        "the variant that computes on a graphics card",
+        "on a processor it is slow",
+        "It hears every language of Whisper",
+        "https://huggingface.co/ggerganov/whisper.cpp",
+        "MIT License",
+        "Whisper small is fetched in its place",
+        "named in the Index view of the window",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    send(&mut w, [Message::AgreeSpeech(true)]);
+    assert!(w.can_next());
+    let asked = w.asked().unwrap();
+    assert_eq!(asked.speech.as_ref().unwrap().file, model::SPEECH_CARD_FILE);
+    assert_eq!(
+        asked.processor_speech.as_ref().unwrap().file,
+        model::SPEECH_FILE
+    );
+    assert!(asked.agreed.speech);
+    // an answer that is another takes the agreement back, and the
+    // one of the model stays
+    send(&mut w, [speech(false), speech(true)]);
+    assert!(!w.agreed.speech && w.agreed.model);
+
+    // with the variant of the processor it is the other model
+    send(
+        &mut w,
+        [
+            Message::Back,
+            Message::Variant("cpu".to_string()),
+            Message::Next,
+        ],
+    );
+    assert_eq!(w.fetched_speech().unwrap().file, model::SPEECH_FILE);
+    let note = w.speech_note();
+    assert!(note.contains("the variant that computes on the processor"));
+    assert!(!note.contains("in its place"), "{note}");
+    send(
+        &mut w,
+        [
+            Message::Back,
+            Message::Variant("vulkan".to_string()),
+            Message::Next,
+        ],
+    );
+
+    // beside a file that is on the disk it is asked still, and with
+    // no model fetched it is not: nothing would keep it
+    send(
+        &mut w,
+        [FILE, Message::ModelFile("/models/m.gguf".to_string())],
+    );
+    assert_eq!(w.speech(), Some(true));
+    assert_eq!(
+        w.waits().as_deref(),
+        Some("Agree to the licence of the model of speech.")
+    );
+    send(&mut w, [NOTHING]);
+    assert_eq!(w.speech(), Some(false));
+    assert!(w.can_next() && w.asked().unwrap().speech.is_none());
+
+    // installed with the model of pictures: both are fetched, and
+    // the settings name the three files
+    send(&mut w, [BACK, YES, Message::AgreeModel(true)]);
+    send(&mut w, [Message::AgreeSpeech(true), Message::Next]);
+    let said = install(&mut w);
+    assert_eq!(w.step, Step::Done, "{:?}", w.error);
+    assert!(said.contains(&Said::Part("Fetching the model of speech")));
+    let models = home.join(".local/share/aildb/models");
+    let file = model::place(&models, model::SPEECH_CARD_FILE, &sha256(SPEECH_CARD));
+    assert_eq!(fs::read(&file).unwrap(), SPEECH_CARD);
+    let named: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join(".config/aildb/gui.json")).unwrap()).unwrap();
+    assert_eq!(named["model"]["speech_model"], file.to_str().unwrap());
+    assert!(named["model"]["projector"].is_string());
+    assert!(w.model_is_there());
 }

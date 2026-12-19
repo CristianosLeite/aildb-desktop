@@ -61,9 +61,12 @@ implementation suggestions below are open for review.
   model that embeds pictures. Show progress while the frames of a
   video are decoded: the line says the files, the chunks and what
   was heard. The engine offers no setting of the segmentation yet.
-- [ ] Offer an optional multilingual speech model in the installer.
-  Show its download size, hardware requirements and licence before
-  fetching it. Allow an existing local model to be used offline.
+- [ ] Say what a model of speech asks of a machine with figures
+  that were measured: the installer offers one since 2026-12-19 and
+  says it without one. Fetch each of the two files from its
+  address and hear a recording with it, on a processor and on a
+  card. Let a model of speech that is on the disk be named in the
+  installer, as a model is: it is named in the Index view.
 - [ ] Show a thumbnail of the matching frame on the card of a
   scene: the preview draws the frame since 2026-12-19, from the
   copy of the video in the index or from the video in the

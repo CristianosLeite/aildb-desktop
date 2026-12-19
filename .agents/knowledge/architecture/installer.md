@@ -1,6 +1,6 @@
 ---
 title: The installer
-last-verified: 2026-12-18
+last-verified: 2026-12-19
 sources: docs/install.md, installer/, tools/dist.sh, Containerfile, .github/workflows/release.yml
 status: current
 ---
@@ -799,3 +799,18 @@ follows was chosen on 2026-12-13 and waits for review.
   that may be distributed with an application (Attachment A, read on
   2026-12-13 at https://docs.nvidia.com/cuda/eula/index.html), on
   conditions that are the owner's to read.
+- **A model of speech is a second fetch, not a second model**
+  (2026-12-19). It goes through the functions that fetch the files
+  of a model (`files_of`), with its own words for the parts, and is
+  kept in the settings inside the member `model`, where the window
+  reads it: so it is fetched only with a model, and after it. Which
+  file is by the variant, as the model of texts is: Whisper small
+  for the processor and Whisper large-v3-turbo of 5 bits for a
+  card, the two that were chosen among the files of
+  `ggerganov/whisper.cpp`; `base` hears Portuguese badly, and the
+  whole large model is three times the bytes. Its question is a
+  line of its own and not one with the pictures: whoever has
+  recordings alone fetches no 1.9 GB of a model of images. Its
+  licence is agreed to by itself. The window is 780 points high
+  for the two agreements. What it asks of a machine is said without
+  figures. Waits for review.

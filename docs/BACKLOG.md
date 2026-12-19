@@ -520,3 +520,9 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
 - [x] The window of the installer has an icon on Linux, by a
   desktop entry that is there while the window is open
   (2026-12-19, `docs/install.md`).
+- [x] The installer offers a model of speech (2026-12-19): a line
+  of the step of the options and `--speech-model`, Whisper small
+  for the processor and Whisper large-v3-turbo of 5 bits for a
+  card, each with its size, what it asks of a machine and its
+  licence, agreed to by itself; fetched beside the model and kept
+  in the settings as its `speech_model` (`docs/install.md`).
