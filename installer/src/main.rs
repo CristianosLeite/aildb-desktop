@@ -145,6 +145,8 @@ fn payload_of(env: &Env, variant: &str) -> Result<Option<(Payload, Option<cache:
 #[cfg(feature = "window")]
 fn window(env: Env, remove: bool, dir: Option<PathBuf>) -> Result<()> {
     use aildb_installer::wizard::{self, Setup};
+    // the icon of the window, for as long as it is open
+    let _shown = system::shown(&env);
     let setup = Setup {
         settings: system::settings(&env),
         env,

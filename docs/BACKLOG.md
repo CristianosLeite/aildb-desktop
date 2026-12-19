@@ -517,3 +517,6 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   directory, the file is opened once for its sum and its frames;
   and the preview of a record that is not in view is told to end
   (2026-12-19, the engine at `84c50e6`, `docs/desktop.md`).
+- [x] The window of the installer has an icon on Linux, by a
+  desktop entry that is there while the window is open
+  (2026-12-19, `docs/install.md`).

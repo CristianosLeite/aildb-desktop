@@ -743,6 +743,20 @@ has is kept, and a program that was moved gets its name back if the
 name is free. The desktop entry has an action `Uninstall aildb`
 that runs it.
 
+On Linux the window of the installer has an icon of its own since
+2026-12-19. A shell shows a window with the icon of the desktop
+entry of its name, and the installer has none before it installs:
+while its window is open it keeps `aildb-installer.desktop` and
+`aildb-installer.svg` in `applications` of `$XDG_DATA_HOME`, an
+entry that is among no applications (`NoDisplay`) and names the
+icon by its path, and the window names itself `aildb-installer`.
+The two are taken away when the window is closed, and are no part
+of an installation or of its manifest; an installer that is killed
+leaves them, and the next one writes them again and takes them
+away. Where they cannot be written the window has no icon, as
+before. `installer/tests/system_shown.rs` has the two files written
+and taken away.
+
 The installer writes over nothing that it did not write. A file
 that is in the directory of the files already, under a name of the
 payload, of the manifest, of the licences or of the uninstaller, and

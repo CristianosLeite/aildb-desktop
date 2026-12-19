@@ -597,6 +597,47 @@ fn this_room(_: &Path) -> Option<u64> {
     None
 }
 
+/// What makes the window of the installer have an icon while it is
+/// open, taken away when this is let go of. On Linux a shell shows a
+/// window with the icon of the desktop entry of its name, and the
+/// installer has none before it installs: an entry and its icon are
+/// written for the time of the window (`aildb-installer.desktop`,
+/// which is among no applications). An installer that is killed
+/// leaves the two, which the next one writes again and takes away.
+/// On the other systems the icon is of the executable, and this is
+/// nothing.
+#[derive(Debug, Default)]
+pub struct Shown(Vec<PathBuf>);
+
+impl Shown {
+    /// The files that were written, for a test.
+    pub fn files(&self) -> &[PathBuf] {
+        &self.0
+    }
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        for file in &self.0 {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+
+/// The name the window of the installer gives of itself to the
+/// desktop of Linux, the name of the entry of `shown`.
+pub const INSTALLER_ID: &str = "aildb-installer";
+
+pub fn shown(env: &Env) -> Shown {
+    #[cfg(target_os = "linux")]
+    return Shown(linux::shown(env));
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = env;
+        Shown::default()
+    }
+}
+
 /// The programs that have the name of a command where the installer
 /// would put it, and are not of an installation in these places.
 pub fn in_the_way(env: &Env, places: &Places) -> Vec<PathBuf> {

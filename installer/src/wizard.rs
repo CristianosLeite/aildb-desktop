@@ -776,7 +776,16 @@ pub fn run(setup: Setup, remove: bool) -> Result<()> {
     )
     .title("Install aildb")
     .theme(Wizard::theme)
-    .window_size((900.0, 720.0))
+    .window(iced::window::Settings {
+        size: iced::Size::new(900.0, 720.0),
+        // the name of the entry that `system::shown` writes
+        #[cfg(target_os = "linux")]
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: crate::system::INSTALLER_ID.to_string(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
     .run()
     .map_err(|e| {
         Error::io(

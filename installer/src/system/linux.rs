@@ -81,6 +81,50 @@ pub fn desktop_entry(files: &Path) -> String {
     )
 }
 
+/// The name the window of the installer gives of itself to the
+/// desktop, and of the entry that is written while it is open.
+use super::INSTALLER_ID;
+
+/// The desktop entry of the window of the installer, which is among
+/// no applications: it is there for the icon alone, named by its
+/// path, since no theme of icons has it before an installation.
+pub fn installer_entry(icon: &Path) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=Install aildb\n\
+         Icon={}\n\
+         StartupWMClass={INSTALLER_ID}\n\
+         NoDisplay=true\n\
+         Terminal=false\n",
+        // a string of the file: a backslash is written twice
+        icon.to_string_lossy().replace('\\', "\\\\"),
+    )
+}
+
+/// The icon and the entry of the window of the installer written,
+/// and their paths; nothing where they cannot be, and the window is
+/// shown with no icon then, as it was. The icon is beside the entry,
+/// under a name that no theme and no shell reads as an entry.
+pub fn shown(env: &Env) -> Vec<PathBuf> {
+    let Ok(data) = data(env) else {
+        return Vec::new();
+    };
+    let dir = data.join("applications");
+    let icon = dir.join(format!("{INSTALLER_ID}.svg"));
+    let entry = dir.join(format!("{INSTALLER_ID}.desktop"));
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&icon, ICON))
+        .and_then(|()| std::fs::write(&entry, installer_entry(&icon)));
+    match written {
+        Ok(()) => vec![entry, icon],
+        Err(_) => {
+            let _ = std::fs::remove_file(&icon);
+            Vec::new()
+        }
+    }
+}
+
 pub fn integrate(
     env: &Env,
     places: &Places,
