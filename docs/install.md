@@ -716,19 +716,24 @@ whole without it: one that cannot be fetched, or whose fetch is
 stopped, is a note, `the model of speech was not installed, and
 one is named in the Index view of the window: ...`. So is one that
 was fetched where the settings name no model to keep it with, and
-the note says where the file is. The note of a model that was not
-fetched names the parts that the fetch of its own files left, of
-the revision that was asked for, and not the part of the other
-model, which the same installation may fetch to its end. The button that ends a fetch ends
+the note says where the file is. The button that ends a fetch ends
 the one that is running, and one flag ends both: whoever skips the
-model has no model of speech fetched after it either. Where the
+model has no model of speech fetched after it either, and its
+server is asked nothing, as no server is asked, the first time or
+again, by a fetch that was ended. That is no failure, and its note
+says so: `the model of speech was not fetched, since the fetch was
+stopped: ...`. The note of a model that was not fetched names the
+parts that the fetch of its own files left, of the revision that
+was asked for, and not the part of the other model, which the same
+installation may fetch to its end. Where the
 variant does not compute on a card here, Whisper small is fetched
 in the place of the other, and a note says so.
 
 `installer/tests/speech.rs` has the file fetched, kept, named in
 the settings, kept by the next installation and taken away; the
-agreement; the two notes; and the model of a card that is not
-fetched for the processor. `installer/tests/wizard.rs` has the
+agreement; the two notes; the model of a card that is not
+fetched for the processor; the model skipped, whose server of
+speech gets no request; and the parts that each note names. `installer/tests/wizard.rs` has the
 answers and what they come to, and `installer/tests/window.rs` the
 line clicked. Not checked: either file fetched from its address and
 heard with; how long either takes on any machine; Windows and

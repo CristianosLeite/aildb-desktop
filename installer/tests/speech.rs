@@ -328,6 +328,66 @@ fn the_models_of_speech_that_are_offered() {
     assert!(all.contains("Copyright (c) 2022 OpenAI"));
 }
 
+/// A fetch of the model that a person ends is the end of the
+/// fetches: the server of the model of speech is asked nothing, and
+/// the note says that it was stopped and not that it failed.
+#[test]
+fn the_model_skipped_asks_nothing_of_the_server_of_speech() {
+    use std::sync::atomic::Ordering;
+    let top = tempfile::tempdir().unwrap();
+    let (url, requests, _) = serve(SPEECH.to_vec(), Answer::File);
+    let offered = Offered {
+        remote: Remote {
+            url,
+            sha256: sha256(SPEECH),
+            bytes: SPEECH.len() as u64,
+        },
+        ..model::speech()
+    };
+    let (env, a, home) = asked(top.path(), Some(texts()), Some(offered.clone()));
+    let done = install::install(&env, &a, &mut |s| {
+        if matches!(s, Said::Fetched { .. }) {
+            a.stop.store(true, Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert_eq!(requests.lock().unwrap().len(), 0);
+    assert_eq!(done.notes.len(), 2, "{:?}", done.notes);
+    assert!(done.notes[0].starts_with("the model was not installed"));
+    assert_eq!(done.notes[1], install::SPEECH_STOPPED);
+    // the application is installed, and whole
+    assert!(home.join(".local/share/aildb/aildb").is_file());
+
+    // ended while the model of speech is fetched: its part stays
+    // for the next time, and its server is asked no more
+    let top = tempfile::tempdir().unwrap();
+    let (env, a, home) = asked(top.path(), Some(texts()), Some(offered));
+    let mut speech = false;
+    let done = install::install(&env, &a, &mut |s| {
+        speech |= s == Said::Part("Fetching the model of speech");
+        if speech && matches!(s, Said::Fetched { done, .. } if done > 0) {
+            a.stop.store(true, Ordering::Relaxed);
+        }
+    })
+    .unwrap();
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    let part = model::part(
+        &home.join(".local/share/aildb/models"),
+        model::SPEECH_FILE,
+        &sha256(SPEECH),
+    );
+    assert_eq!(done.notes.len(), 1, "{:?}", done.notes);
+    assert!(
+        done.notes[0].starts_with(&format!("{}; ", install::SPEECH_STOPPED)),
+        "{}",
+        done.notes[0]
+    );
+    assert!(done.notes[0].contains(&part.display().to_string()));
+    assert!(part.is_file());
+    // the model is there: it was fetched before the other was ended
+    assert!(settings(a.settings.as_ref().unwrap())["model"]["file"].is_string());
+}
+
 /// The note of a model that was not fetched names the parts of that
 /// model, and not the part that a fetch of the model of speech left.
 #[test]

@@ -528,3 +528,6 @@ What is done, newest last. What is left is in [TODO.md](TODO.md).
   in the settings as its `speech_model` (`docs/install.md`).
 - [x] The note of a model that was not fetched names the parts of
   its own files alone (2026-12-19, `docs/install.md`).
+- [x] A fetch that was ended asks no server, and the model of
+  speech is not begun after it: its note says that it was stopped
+  (2026-12-19, `docs/install.md`).

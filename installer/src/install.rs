@@ -305,10 +305,23 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     }
     // after the model, which the settings keep it with
     if let Some(speech) = speech {
-        if let Err(e) = the_speech(asked, speech, &mut done, said) {
-            let mut note = format!(
-                "the model of speech was not installed, and one is named in the Index view of the window: {e}"
-            );
+        // a fetch that was ended ends this one too, before any of it
+        // begins: no server is asked, and what is there of the model
+        // of speech is not looked at
+        let ended = || asked.stop.load(std::sync::atomic::Ordering::Relaxed);
+        let fetched = match ended() {
+            true => Err(None),
+            false => the_speech(asked, speech, &mut done, said).map_err(Some),
+        };
+        if let Err(why) = fetched {
+            // ended by a person, which is no failure, or why it failed
+            let mut note = match (ended(), why) {
+                (true, _) => SPEECH_STOPPED.to_string(),
+                (false, Some(e)) => format!(
+                    "the model of speech was not installed, and one is named in the Index view of the window: {e}"
+                ),
+                (false, None) => SPEECH_STOPPED.to_string(),
+            };
             // what its fetch left for the next time, and not what
             // the fetch of the model did, which its note has
             let dir = asked.dir.as_ref().map(|_| done.places.files.clone());
@@ -325,6 +338,11 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     }
     Ok(done)
 }
+
+/// What an installation says of a model of speech whose fetch a
+/// person ended, or that was not begun because the fetch of the
+/// model was ended: nothing failed, and the installation is whole.
+pub const SPEECH_STOPPED: &str = "the model of speech was not fetched, since the fetch was stopped: one is named in the Index view of the window, or fetched by the next installation";
 
 /// The parts that the fetch of the files of this model left, those
 /// of this revision of each file, with their bytes: what a note of
