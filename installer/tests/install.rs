@@ -62,6 +62,8 @@ impl Home {
             model: None,
             processor_model: None,
             settings: None,
+            speech: None,
+            processor_speech: None,
             drop_old_models: false,
             stop: Default::default(),
             agreed: aildb_installer::licences::Agreed::ALL,

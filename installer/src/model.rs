@@ -127,6 +127,36 @@ pub fn picture_projector_remote() -> Remote {
     }
 }
 
+/// The names the files of the two models of speech are kept by: the
+/// one for the processor and the one for a graphics card, both of
+/// every language that Whisper hears.
+pub const SPEECH_FILE: &str = "ggml-small.bin";
+pub const SPEECH_CARD_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
+
+/// The repository of the models of speech, and the revision their
+/// SHA-256 were read at: the models of OpenAI as the files of ggml
+/// that the project whisper.cpp publishes.
+const SPEECH_REPOSITORY: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/\
+                                 5359861c739e955e79d9a303bcbc70fb988958b1/";
+
+/// The file of Whisper small.
+pub fn speech_remote() -> Remote {
+    Remote {
+        url: format!("{SPEECH_REPOSITORY}{SPEECH_FILE}"),
+        sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b".to_string(),
+        bytes: 487601967,
+    }
+}
+
+/// The file of Whisper large-v3-turbo, of 5 bits.
+pub fn speech_card_remote() -> Remote {
+    Remote {
+        url: format!("{SPEECH_REPOSITORY}{SPEECH_CARD_FILE}"),
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2".to_string(),
+        bytes: 574041195,
+    }
+}
+
 /// A model that is offered: where it is fetched from, the name its
 /// file is kept by, and what the window is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +184,8 @@ pub fn sums() -> Vec<String> {
         card_remote(),
         picture_remote(),
         picture_projector_remote(),
+        speech_remote(),
+        speech_card_remote(),
     ]
     .into_iter()
     .map(|remote| remote.sha256)
@@ -201,6 +233,47 @@ pub fn pictures() -> Offered {
         document_prefix: String::new(),
         query_prefix: String::new(),
         card: false,
+    }
+}
+
+/// Whisper small, the model of speech for the processor: it hears
+/// what is said in a recording or a video, in any language of
+/// Whisper. A model of speech embeds nothing, has no prefix and is
+/// fetched beside the model of an installation, where a person
+/// chose it.
+pub fn speech() -> Offered {
+    Offered {
+        name: "Whisper small".to_string(),
+        file: SPEECH_FILE.to_string(),
+        remote: speech_remote(),
+        projector: None,
+        document_prefix: String::new(),
+        query_prefix: String::new(),
+        card: false,
+    }
+}
+
+/// Whisper large-v3-turbo of 5 bits, the model of speech for a
+/// graphics card: it hears better and is slow on a processor.
+pub fn speech_card() -> Offered {
+    Offered {
+        name: "Whisper large-v3-turbo".to_string(),
+        file: SPEECH_CARD_FILE.to_string(),
+        remote: speech_card_remote(),
+        projector: None,
+        document_prefix: String::new(),
+        query_prefix: String::new(),
+        card: true,
+    }
+}
+
+/// The model of speech that is offered with a variant, as `offered`
+/// is the model of texts.
+pub fn speech_offered(variant: &str) -> Offered {
+    if for_card(variant) {
+        speech_card()
+    } else {
+        speech()
     }
 }
 
@@ -305,13 +378,18 @@ pub fn there_line(name: &str) -> String {
 /// variant or option, and about how much each is.
 pub fn help() -> String {
     let (texts, card, pictures) = (nomic(), qwen3(), pictures());
+    let (speech, speech_card) = (speech(), speech_card());
     format!(
         "A model is fetched unless --no-model or --model FILE says otherwise:\n  \
          {}, {}, with the variant {PROCESSOR}\n  \
          {}, {}, with a variant for a graphics card\n  \
          {}, {}, with --picture-model\n    \
-         and any variant: it embeds pictures of PNG and JPEG as well as texts,\n    \
+         and any variant: it embeds pictures and the scenes of videos as well as texts,\n    \
          and is larger and slower than a model of texts\n\
+         With --speech-model a model of speech is fetched beside the model, which hears\n\
+         what is said in a recording or a video, in any language of Whisper:\n  \
+         {}, {}, with the variant {PROCESSOR}\n  \
+         {}, {}, with a variant for a graphics card\n\
          The files of a model that was installed before stay, since an index that was\n\
          made with them reads them where they are. --drop-old-models takes away those\n\
          of the model that is installed, each while it is the file that was installed;\n\
@@ -325,7 +403,11 @@ pub fn help() -> String {
         card.name,
         card.size(),
         pictures.name,
-        pictures.size()
+        pictures.size(),
+        speech.name,
+        speech.size(),
+        speech_card.name,
+        speech_card.size()
     )
 }
 

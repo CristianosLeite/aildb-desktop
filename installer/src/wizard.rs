@@ -42,6 +42,12 @@ pub struct Setup {
     /// The model that embeds pictures as well as texts, which is
     /// fetched in the place of either where a person chooses it.
     pub picture_model: Offered,
+    /// The models of speech, which hear what is said in a recording
+    /// or a video: the one for the processor, and the one for a
+    /// variant that computes on a graphics card. One is fetched
+    /// beside the model where a person chooses it.
+    pub speech_model: Offered,
+    pub speech_card_model: Offered,
     /// The settings of the window.
     pub settings: Option<PathBuf>,
     /// This executable, which is kept as the uninstaller.
@@ -57,6 +63,8 @@ pub enum Step {
     Welcome,
     Licences,
     Card,
+    /// What will be indexed, and the models that are fetched for it.
+    Models,
     Options,
     Installing,
     Done,
@@ -69,10 +77,11 @@ pub enum Step {
 
 impl Step {
     /// The steps of an installation that the top of the window names.
-    pub const NAMED: [(Step, &'static str); 5] = [
+    pub const NAMED: [(Step, &'static str); 6] = [
         (Step::Welcome, "Welcome"),
         (Step::Licences, "Licences"),
         (Step::Card, "Graphics card"),
+        (Step::Models, "Models"),
         (Step::Options, "Options"),
         (Step::Installing, "Install"),
     ];
@@ -81,27 +90,44 @@ impl Step {
 /// A kind of file that is indexed only with a model that embeds it,
 /// which the step of the options asks a person about. Texts and
 /// documents are no kind: every model embeds them. A further kind is
-/// a further line of the step, and a further question.
+/// a further line of the step, and a further question. The pictures
+/// are those of a file of PNG or JPEG and those of a video, of which
+/// a model of images embeds the frame of each scene. Speech is what
+/// is said in a recording or a video, which a model of its own
+/// hears: its answer chooses no model of the index, and fetches that
+/// one beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Pictures,
+    Speech,
 }
 
 impl Kind {
     /// The kinds that are asked about, in the order of their lines.
-    pub const ALL: [Kind; 1] = [Kind::Pictures];
+    pub const ALL: [Kind; 2] = [Kind::Pictures, Kind::Speech];
 
     /// What a person reads of it: its name, and the formats of it
     /// that the engine reads.
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Pictures => "Pictures",
+            Kind::Pictures => "Pictures and videos",
+            Kind::Speech => "Speech",
         }
     }
 
     pub fn formats(self) -> &'static str {
         match self {
-            Kind::Pictures => "PNG and JPEG",
+            Kind::Pictures => "PNG, JPEG, MP4, MOV, MKV and WebM",
+            Kind::Speech => "what is said in WAV, MP3, FLAC, M4A, Ogg and in videos",
+        }
+    }
+
+    /// The name of its line among the widgets, which a test finds
+    /// its buttons by.
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Pictures => "pictures",
+            Kind::Speech => "speech",
         }
     }
 }
@@ -145,6 +171,7 @@ pub enum Message {
     Agree(bool),
     AgreeCuda(bool),
     AgreeModel(bool),
+    AgreeSpeech(bool),
     /// The machine was looked at.
     Found(std::result::Result<Found, String>),
     Variant(String),
@@ -383,6 +410,32 @@ impl Wizard {
         }
     }
 
+    /// The model of speech that is offered with the variant that is
+    /// chosen.
+    pub fn offered_speech(&self) -> &Offered {
+        if model::for_card(&self.variant) {
+            &self.setup.speech_card_model
+        } else {
+            &self.setup.speech_model
+        }
+    }
+
+    /// Whether what is said will be indexed, as a person says, or
+    /// nothing while they did not. With no model fetched now, none of
+    /// speech is either: the settings would name no model to keep it
+    /// with.
+    pub fn speech(&self) -> Option<bool> {
+        match self.other {
+            Some(Other::Nothing) => Some(false),
+            _ => self.answer(Kind::Speech),
+        }
+    }
+
+    /// The model of speech that is fetched as the steps have it.
+    pub fn fetched_speech(&self) -> Option<&Offered> {
+        (self.speech() == Some(true)).then(|| self.offered_speech())
+    }
+
     /// What a person said of a kind, or nothing while they did not.
     pub fn answer(&self, kind: Kind) -> Option<bool> {
         self.answers
@@ -392,48 +445,59 @@ impl Wizard {
     }
 
     /// The model as the step has it: what was taken in the place of
-    /// an answer, and otherwise what the answers come to, which is
-    /// nothing while one is missing. The model that embeds pictures
-    /// is for whoever will index them, and the model of texts of the
-    /// variant for whoever will not.
+    /// an answer, and otherwise what the answer for pictures comes
+    /// to, which is nothing while it is missing. The model that
+    /// embeds pictures is for whoever will index them, and the model
+    /// of texts of the variant for whoever will not. The answer for
+    /// speech chooses nothing of it.
     pub fn chosen(&self) -> Option<Chosen> {
         match self.other {
             Some(Other::File) => return Some(Chosen::File),
             Some(Other::Nothing) => return Some(Chosen::Nothing),
             None => {}
         }
-        if self.answers.iter().any(|(_, answer)| answer.is_none()) {
-            return None;
-        }
-        Some(match self.answer(Kind::Pictures) {
-            Some(true) => Chosen::Pictures,
-            _ => Chosen::Fetch,
+        Some(match self.answer(Kind::Pictures)? {
+            true => Chosen::Pictures,
+            false => Chosen::Fetch,
         })
     }
 
     /// What the step of the options still waits for before it
-    /// installs, as a person is told beside the button, or nothing.
+    /// installs, as a person is told beside the button, or nothing:
+    /// the directory of the files, and then what the step of the
+    /// models waits for, which that step let pass only when it had
+    /// it.
     pub fn waits(&self) -> Option<String> {
         if self.dir.trim().is_empty() {
             return Some("Name the directory of the files.".to_string());
         }
-        match self.chosen() {
-            None => {
-                let missing = self
-                    .answers
-                    .iter()
-                    .find(|(_, answer)| answer.is_none())
-                    .map(|(kind, _)| kind.name().to_lowercase())
-                    .unwrap_or_default();
-                Some(format!(
-                    "Say whether you will index {missing}, or take another model."
-                ))
-            }
+        self.waits_models()
+    }
+
+    /// What the step of the models still waits for before the next
+    /// one comes, as a person is told beside the button, or nothing.
+    pub fn waits_models(&self) -> Option<String> {
+        let chosen = self.chosen();
+        if chosen.is_none() {
+            return Some(
+                "Say whether you will index pictures and videos, or take another model."
+                    .to_string(),
+            );
+        }
+        match chosen {
             Some(Chosen::Fetch | Chosen::Pictures) if !self.agreed.model => {
-                Some("Agree to the licence of the model.".to_string())
+                return Some("Agree to the licence of the model.".to_string());
             }
             Some(Chosen::File) if self.model_file.trim().is_empty() => {
-                Some("Name the model file.".to_string())
+                return Some("Name the model file.".to_string());
+            }
+            _ => {}
+        }
+        // and then the model of speech, whose line is under those
+        match self.speech() {
+            None => Some("Say whether you will index speech.".to_string()),
+            Some(true) if !self.agreed.speech => {
+                Some("Agree to the licence of the model of speech.".to_string())
             }
             Some(_) => None,
         }
@@ -448,6 +512,7 @@ impl Wizard {
                 self.choices().iter().any(|c| c.variant == self.variant)
                     && (self.variant != "cuda" || self.agreed.cuda)
             }
+            Step::Models => self.waits_models().is_none(),
             Step::Options => self.waits().is_none(),
             _ => false,
         }
@@ -482,6 +547,10 @@ impl Wizard {
             },
             processor_model: matches!(self.chosen(), Some(Chosen::Fetch))
                 .then(|| Model::Fetch(self.setup.model.clone())),
+            speech: self.fetched_speech().cloned(),
+            processor_speech: self
+                .fetched_speech()
+                .map(|_| self.setup.speech_model.clone()),
             settings: self.setup.settings.clone(),
             // the window has no way to ask for it yet: what was
             // installed before stays
@@ -589,7 +658,8 @@ impl Wizard {
                 self.step = match self.step {
                     Step::Licences => Step::Welcome,
                     Step::Card => Step::Licences,
-                    Step::Options => Step::Card,
+                    Step::Models => Step::Card,
+                    Step::Options => Step::Models,
                     Step::Failed => Step::Options,
                     Step::Remove => Step::Welcome,
                     step => step,
@@ -605,7 +675,8 @@ impl Wizard {
                         self.step = Step::Card;
                         return self.start_looking();
                     }
-                    Step::Card => self.step = Step::Options,
+                    Step::Card => self.step = Step::Models,
+                    Step::Models => self.step = Step::Options,
                     Step::Options => return self.start_installing(),
                     _ => {}
                 }
@@ -618,6 +689,7 @@ impl Wizard {
             Message::Agree(on) => self.agreed.licences = on,
             Message::AgreeCuda(on) => self.agreed.cuda = on,
             Message::AgreeModel(on) => self.agreed.model = on,
+            Message::AgreeSpeech(on) => self.agreed.speech = on,
             Message::Found(found) => {
                 self.found = Some(found);
                 // the variant that fits is the one that is chosen
@@ -659,8 +731,11 @@ impl Wizard {
                     if *of == kind && *answer != Some(said) {
                         *answer = Some(said);
                         // the licence that was agreed to is that of
-                        // the model of the answers of before
-                        self.agreed.model = false;
+                        // the model of the answer of before
+                        match kind {
+                            Kind::Pictures => self.agreed.model = false,
+                            Kind::Speech => self.agreed.speech = false,
+                        }
                     }
                 }
             }
@@ -811,7 +886,7 @@ impl Job {
     pub fn run(&self, hears: &mut dyn FnMut(Said)) -> std::result::Result<Done, String> {
         let mut fetched = None;
         if let Some((remote, to)) = &self.cuda {
-            let missing = self.asked.agreed.missing(&self.asked.variant, false);
+            let missing = self.asked.agreed.missing(&self.asked.variant, false, false);
             if !missing.is_empty() {
                 return Err(format!(
                     "nothing is fetched before these are agreed to: {}",

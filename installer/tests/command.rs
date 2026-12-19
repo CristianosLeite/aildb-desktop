@@ -27,8 +27,8 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
-                       [--drop-old-models]
+                       [--no-model | --model FILE | --picture-model] [--speech-model]
+                       [--mcp DIRECTORY] [--drop-old-models]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -53,8 +53,12 @@ A model is fetched unless --no-model or --model FILE says otherwise:
   nomic-embed-text v1.5, about 84 MB, with the variant cpu
   Qwen3-Embedding-0.6B, about 0.6 GB, with a variant for a graphics card
   Qwen3-VL-Embedding-2B, about 1.9 GB, in two files, with --picture-model
-    and any variant: it embeds pictures of PNG and JPEG as well as texts,
+    and any variant: it embeds pictures and the scenes of videos as well as texts,
     and is larger and slower than a model of texts
+With --speech-model a model of speech is fetched beside the model, which hears
+what is said in a recording or a video, in any language of Whisper:
+  Whisper small, about 0.5 GB, with the variant cpu
+  Whisper large-v3-turbo, about 0.6 GB, with a variant for a graphics card
 The files of a model that was installed before stay, since an index that was
 made with them reads them where they are. --drop-old-models takes away those
 of the model that is installed, each while it is the file that was installed;

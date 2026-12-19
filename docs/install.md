@@ -11,7 +11,7 @@ apart from the window, and has no embedding engine in it.
 
 Started without an argument, `aildb-installer` opens a window, drawn
 by iced with the palette, the styles and the icons of aildb-desktop.
-A bar at its top names the five steps and has the switch between the
+A bar at its top names the six steps and has the switch between the
 dark and the light palette; the step is below it, and at the bottom
 the buttons that go back and on. A button that cannot be pressed yet
 gives no message.
@@ -28,20 +28,23 @@ gives no message.
    that does not work cannot be chosen. For CUDA the licence of
    NVIDIA is shown and agreed to there, and a file can be chosen in
    the place of the fetch.
-4. **Options.** The directory of the files, whether the commands
+4. **Models.** The model, which is asked for as what will be
+   indexed: texts and documents always, pictures and videos as a
+   question that a person answers with yes or no, and speech as
+   another. The first answer chooses the model that is fetched, the
+   one of texts of the variant or the one that embeds pictures as
+   well, which is said with about what is fetched for it and has
+   its licence to agree to; a file on the disk, or no model, is
+   taken in the place of an answer. The second fetches a model of
+   speech beside it. `Next` waits for the answers and the
+   agreements, and the step says beside the button what it still
+   waits for.
+5. **Options.** The directory of the files, whether the commands
    are found by their names, whether a shortcut is made, and the
-   model, which is asked for as what will be indexed: texts and
-   documents always, and pictures as a question that a person
-   answers with yes or no. The answer chooses the model that is
-   fetched, the one of texts of the variant or the one that embeds
-   pictures as well, which is said with about what is fetched for
-   it and has its licence to agree to; a file on the disk, or no
-   model, is taken in the place of an answer. The step installs
-   once the question is answered, and says beside its button what
-   it still waits for. A program that has the name of a
-   command already is said there, with the choice to give it
-   another name.
-5. **Install.** The part that is running, and for a fetch a bar and
+   directory and the clients of the server of MCP. A program that
+   has the name of a command already is said there, with the choice
+   to give it another name. `Install` waits for the directory.
+6. **Install.** The part that is running, and for a fetch a bar and
    its bytes; the fetch of the model can be passed over, and the
    one of CUDA stopped. Then what was installed and each line the
    installation said, with a button that starts aildb-desktop; or
@@ -72,12 +75,13 @@ server, while one that the installation needs is missing.
 |---|---|---|
 | aildb, aildb-desktop and the installer | Apache License 2.0, `LICENSE` | always |
 | llama.cpp | MIT License, in `NOTICE` | always |
-| whisper.cpp, Symphonia, OpenH264 and libvpx, which hear a recording and read a video | MIT License, Mozilla Public License 2.0, BSD 2-Clause and BSD 3-Clause, in `NOTICE` | always |
+| whisper.cpp, Silero VAD, Symphonia, OpenH264 and libvpx, which hear a recording and read a video | MIT License, Mozilla Public License 2.0, BSD 2-Clause and BSD 3-Clause, in `NOTICE` | always |
 | The crates compiled into the executables | each its own, in `THIRD-PARTY` | always |
 | The libraries of NVIDIA CUDA | the agreement of NVIDIA for its development kits | for the variant `cuda` |
 | The model nomic-embed-text v1.5 | Apache License 2.0 | when it is fetched |
 | The model Qwen3-Embedding-0.6B | Apache License 2.0 | when it is fetched |
 | The model Qwen3-VL-Embedding-2B and its projector, as the files of GGUF that gorse-io publishes | Apache License 2.0 | when it is fetched |
+| The models Whisper small and Whisper large-v3-turbo, as the files of ggml that the project whisper.cpp publishes | MIT License, of OpenAI | when one is fetched |
 
 The first four are one agreement, the second step of the window;
 the others are asked where the variant and the model are chosen.
@@ -444,8 +448,8 @@ Since 2026-12-16 a person may take, in the place of the model of
 texts of the variant, one that embeds pictures as well as texts:
 Qwen3-VL-Embedding-2B, which is two files, the model and its
 projector (`docs/embedding.md` of aildb). Nothing fetches it but
-the word of a person: in the window the answer that pictures will
-be indexed, and without a window the option `--picture-model`.
+the word of a person: in the window the answer that pictures and
+videos will be indexed, and without a window the option `--picture-model`.
 Whoever takes it fetches that pair and no model of texts, since it
 embeds texts too. The engine reads pictures of PNG and of JPEG, and
 the step names those two.
@@ -476,7 +480,7 @@ another.
 ```
 What will you index?
 ✓ Texts and documents   text, PDF, Excel and Word
-  Pictures              PNG and JPEG                        [Yes] [No]
+  Pictures and videos   PNG, JPEG, MP4, MOV, MKV and WebM    [Yes] [No]
 Other: [use a model file that is on this disk] [fetch no model now]
 ```
 
@@ -484,14 +488,20 @@ The first line is no question, since every model embeds texts. The
 line of pictures is one, and neither answer is taken when the step
 opens, also over an installation that is there: the step takes
 nothing else from such an installation either, and a model that it
-fetched is found by its sum and not fetched again. No to pictures
+fetched is found by its sum and not fetched again. The second line
+was `Pictures`, of PNG and JPEG, until 2026-12-19: it names the
+videos since the engine
+embeds the frame of each scene of a video with the same model, and
+the note of the model says that what is said in a recording or a
+video takes a model of speech, which the installer does not fetch.
+No to them
 is the model of texts of the variant, and yes is
 Qwen3-VL-Embedding-2B with its projector. A line under them says
 what is fetched and about how much, before the answer for both and
 after it for the model it chose, here with a variant for a card:
 
 ```
-Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.
+Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.
 Download: Qwen3-Embedding-0.6B, about 0.6 GB.
 Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts too, and is larger and slower than the model of texts.
 ```
@@ -508,7 +518,7 @@ of which one is there, and before an answer:
 ```
 Qwen3-VL-Embedding-2B is installed already: nothing is fetched. Its files are checked when the installation runs.
 Download: Qwen3-VL-Embedding-2B, about 1.1 GB, the file Qwen3-VL-Embedding-2B-Q4_K_M.gguf: its other file is installed already. It embeds texts too, and is larger and slower than the model of texts.
-Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: Qwen3-VL-Embedding-2B, installed already.
+Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: Qwen3-VL-Embedding-2B, installed already.
 ```
 
 No file is read for that line, since the step is drawn from it: a
@@ -521,7 +531,7 @@ agreement to the licence of the model that the answer chose, which
 is asked again when the answer is another, and then the note of
 that model. `Install` gives nothing until the question is answered
 and the licence agreed to, and a line beside it says which is
-missing: `Say whether you will index pictures, or take another
+missing: `Say whether you will index pictures and videos, or take another
 model.`, `Agree to the licence of the model.`, and for the other
 things the step needs `Name the model file.` and `Name the directory
 of the files.`
@@ -643,6 +653,110 @@ file has its bytes after the installation and after the removal.
 And both move the part away while it is written, with and without
 another file put in its place, and stop the fetch or let it end.
 
+### A step of its own
+
+Until 2026-12-19 the models were a card of the step of the options,
+between the directory of the files and the server of MCP, and that
+step was longer than the window of 900 by 720 and was moved by a
+bar. Since then they are the fourth step, `Models`, and the options
+the fifth: each is in the window whole, at its longest, with no bar
+to move it by, and the window has the size it had. Where this page
+says of a model that the step of the options offers it, asks about
+it or says it, that is the step of the models since that day.
+`installer/tests/window.rs` draws both, the step of the models with
+the two answers yes, the two agreements and the two notes
+(`installer-models-both`) and the one of the options with a program
+in the way and the two clients (`installer-options`), and the two
+pictures were looked at on 2026-12-19.
+
+### A model of speech
+
+Since 2026-12-19 the installer offers a model of speech, by which
+`aildb index` hears what is said in a recording or a video
+(`docs/speech.md` of aildb). It is no model of an index: it is
+fetched beside whichever model the step has, where a person says
+that speech will be indexed, on a line of its own under the one of
+the pictures, and without a window by `--speech-model`. It is of
+the variant, as the model of texts is: Whisper small where the
+executable computes on the processor, and Whisper large-v3-turbo of
+5 bits where it computes on a graphics card, which hears better and
+is slow on a processor. Both hear every language of Whisper. They
+are the models of OpenAI as the files of ggml that the project
+whisper.cpp publishes, under the MIT License of OpenAI, whose text
+`--licences` prints and which is agreed to by itself, in the step
+of the options, when the answer is yes.
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `ggml-small.bin`, Whisper small | 487601967 | `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b` |
+| `ggml-large-v3-turbo-q5_0.bin`, Whisper large-v3-turbo, 5 bits | 574041195 | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` |
+
+They are fetched from
+`https://huggingface.co/ggerganov/whisper.cpp` at its revision
+`5359861c739e955e79d9a303bcbc70fb988958b1`; the bytes and the sums
+are what that address said in the headers of each file
+(`x-linked-size`, `x-linked-etag`) on 2026-12-19, and neither file
+was fetched.
+
+```
+What will you index?
+✓ Texts and documents   text, PDF, Excel and Word
+  Pictures and videos   PNG, JPEG, MP4, MOV, MKV and WebM                        [Yes] [No]
+  Speech                what is said in WAV, MP3, FLAC, M4A, Ogg and in videos   [Yes] [No]
+```
+
+Until the line is answered it says what a yes fetches, `With
+speech: Whisper large-v3-turbo, about 0.6 GB.`, and after a yes
+`Download: Whisper large-v3-turbo, about 0.6 GB.`, or that the file
+is installed already, by the manifest as for a model. Under it are
+the agreement and a note: which model it is and why, what it asks
+of a machine, said without a figure since none was measured, its
+bytes, its source and its licence, the model that is fetched in its
+place where the variant turns out not to compute on a card, and
+that a model of speech that is on the disk is named in the Index
+view of the window, for which nothing is fetched. The two
+agreements stand over the two notes. `Next`
+waits for the answer after what the model needs, and then for the
+agreement: `Say whether you will index speech.`, `Agree to the
+licence of the model of speech.` The answer stands beside a model
+file that a person named; with no model fetched, none of speech is
+either, and its buttons give nothing.
+
+The file is fetched after the model, as the files of a model are:
+into the directory of the parts, read for its sum, kept under the
+name of its revision, listed in the manifest with its sum, found
+there by the next installation and not fetched again, and taken
+away by a removal. The settings of the window then keep it as
+`speech_model` of their member `model`, which the Index view offers
+as the model of speech of a new index; an installation after it
+that fetches none leaves that member as it is. An installation is
+whole without it: one that cannot be fetched, or whose fetch is
+stopped, is a note, `the model of speech was not installed, and
+one is named in the Index view of the window: ...`. So is one that
+was fetched where the settings name no model to keep it with, and
+the note says where the file is. The button that ends a fetch ends
+the one that is running, and one flag ends both: whoever skips the
+model has no model of speech fetched after it either, and its
+server is asked nothing, as no server is asked, the first time or
+again, by a fetch that was ended. That is no failure, and its note
+says so: `the model of speech was not fetched, since the fetch was
+stopped: ...`. The note of a model that was not fetched names the
+parts that the fetch of its own files left, of the revision that
+was asked for, and not the part of the other model, which the same
+installation may fetch to its end. Where the
+variant does not compute on a card here, Whisper small is fetched
+in the place of the other, and a note says so.
+
+`installer/tests/speech.rs` has the file fetched, kept, named in
+the settings, kept by the next installation and taken away; the
+agreement; the two notes; the model of a card that is not
+fetched for the processor; the model skipped, whose server of
+speech gets no request; and the parts that each note names. `installer/tests/wizard.rs` has the
+answers and what they come to, and `installer/tests/window.rs` the
+line clicked. Not checked: either file fetched from its address and
+heard with; how long either takes on any machine; Windows and
+macOS.
+
 ## On Linux
 
 | What | Where |
@@ -755,7 +869,9 @@ of an installation or of its manifest; an installer that is killed
 leaves them, and the next one writes them again and takes them
 away. Where they cannot be written the window has no icon, as
 before. `installer/tests/system_shown.rs` has the two files written
-and taken away.
+and taken away. On 2026-12-19, on Ubuntu with GNOME on Wayland,
+the window of the installer of `87ce2bc` was seen with its icon in
+the dock; no other desktop was looked at.
 
 The installer writes over nothing that it did not write. A file
 that is in the directory of the files already, under a name of the
@@ -1154,8 +1270,8 @@ this was seen on Windows or on macOS.
 ```
 aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                 [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
-                [--drop-old-models]
+                [--no-model | --model FILE | --picture-model] [--speech-model]
+                [--mcp DIRECTORY] [--drop-old-models]
 aildb-installer --licences
 aildb-installer --uninstall --silent [--dir DIRECTORY]
 aildb-installer --detect
@@ -1185,7 +1301,10 @@ manifest is beside it, or the one of the system.
 `--picture-model` fetches the model that embeds pictures as well as
 texts, with its projector, in the place of the model of texts of
 the variant ([a model of pictures](#a-model-of-pictures)); it is
-named with neither `--no-model` nor `--model`. `--drop-old-models`
+named with neither `--no-model` nor `--model`. `--speech-model`
+fetches the model of speech of the variant beside the model
+([a model of speech](#a-model-of-speech)), and is not named with
+`--no-model`. `--drop-old-models`
 takes away the files of the model that an installation before this
 one kept and that the settings name no more, each while it is the
 file that was installed, and an index that was made with one of

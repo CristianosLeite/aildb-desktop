@@ -55,6 +55,8 @@ fn setup(top: &Path) -> Setup {
         cuda: None,
         model: model::nomic(),
         card_model: model::qwen3(),
+        speech_model: aildb_installer::model::speech(),
+        speech_card_model: aildb_installer::model::speech_card(),
         picture_model: model::pictures(),
         uninstaller: None,
         dir: None,

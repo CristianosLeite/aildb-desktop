@@ -40,6 +40,8 @@ fn asked(top: &Path, model: Model) -> (Env, Asked, PathBuf) {
         model: Some(model),
         processor_model: None,
         settings: Some(home.join(".config/aildb/gui.json")),
+        speech: None,
+        processor_speech: None,
         drop_old_models: false,
         stop: Default::default(),
         agreed: aildb_installer::licences::Agreed::ALL,

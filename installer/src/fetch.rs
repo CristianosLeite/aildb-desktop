@@ -371,6 +371,11 @@ fn whole(
             .build()
             .into();
         let mut response = loop {
+            // no server is asked for a fetch that was ended, the
+            // first time or again: the part stays as it is
+            if stop.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
             let mut request = agent.get(&remote.url).header("Accept-Encoding", "identity");
             if have > 0 {
                 request = request.header("Range", format!("bytes={have}-"));

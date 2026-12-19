@@ -79,6 +79,8 @@ fn setup(top: &Path) -> Setup {
             remote: nowhere(model::card_remote()),
             ..model::qwen3()
         },
+        speech_model: aildb_installer::model::speech(),
+        speech_card_model: aildb_installer::model::speech_card(),
         picture_model: Offered {
             remote: nowhere(model::picture_remote()),
             projector: Some((
@@ -100,11 +102,11 @@ fn of_length(path: &Path, bytes: u64) {
 }
 
 #[test]
-fn the_step_of_the_options_says_what_is_still_fetched() {
+fn the_step_of_the_models_says_what_is_still_fetched() {
     let top = tempfile::tempdir().unwrap();
     let mut w = Wizard::new(setup(top.path()), false);
     w.variant = "vulkan".to_string();
-    w.step = Step::Options;
+    w.step = Step::Models;
     let places = system::places(&w.setup.env, None).unwrap();
     let pictures = w.setup.picture_model.clone();
     let files: Vec<(PathBuf, Remote)> = pictures
@@ -119,7 +121,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
         .collect();
 
     // nothing is installed: every file of either model is fetched
-    const NOTHING: &str = "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+    const NOTHING: &str = "Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: \
                            Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.";
     const ALL: &str = "Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds \
                        texts too, and is larger and slower than the model of texts.";
@@ -150,7 +152,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
     }
     manifest.save(&at).unwrap();
     assert_eq!(w.there(&pictures), [true, true]);
-    shot(&w, "installer-options-pictures-there");
+    shot(&w, "installer-models-pictures-there");
     act(&mut w, |ui| {
         ui.find(
             "Qwen3-VL-Embedding-2B is installed already: nothing is fetched. Its files are \
@@ -171,7 +173,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
     }
     act(&mut w, |ui| {
         ui.find(
-            "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+            "Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: \
              Qwen3-VL-Embedding-2B, installed already.",
         )
         .unwrap();
@@ -182,7 +184,7 @@ fn the_step_of_the_options_says_what_is_still_fetched() {
     // other is there, and what is fetched is the one, by its name
     fs::remove_file(&files[0].0).unwrap();
     assert_eq!(w.there(&pictures), [false, true]);
-    shot(&w, "installer-options-pictures-one-there");
+    shot(&w, "installer-models-pictures-one-there");
     act(&mut w, |ui| {
         ui.find(
             "Download: Qwen3-VL-Embedding-2B, about 1.1 GB, the file \

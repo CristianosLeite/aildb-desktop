@@ -23,8 +23,8 @@ const USAGE: &str = "\
 Usage: aildb-installer [--uninstall] [--dir DIRECTORY]
        aildb-installer --silent --accept-licences [--variant NAME] [--payload FILE]
                        [--dir DIRECTORY] [--no-path] [--no-shortcut] [--replace]
-                       [--no-model | --model FILE | --picture-model] [--mcp DIRECTORY]
-                       [--drop-old-models]
+                       [--no-model | --model FILE | --picture-model] [--speech-model]
+                       [--mcp DIRECTORY] [--drop-old-models]
        aildb-installer --licences
        aildb-installer --uninstall --silent [--dir DIRECTORY]
        aildb-installer --detect
@@ -48,6 +48,7 @@ struct Args {
     accept: bool,
     model: Option<PathBuf>,
     pictures: bool,
+    speech: bool,
     drop_old_models: bool,
     clean_cache: bool,
 }
@@ -77,6 +78,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
             "--replace" => parsed.replace = true,
             "--no-model" => parsed.no_model = true,
             "--picture-model" => parsed.pictures = true,
+            "--speech-model" => parsed.speech = true,
             "--drop-old-models" => parsed.drop_old_models = true,
             "--clean-cache" => parsed.clean_cache = true,
             "--licences" => parsed.licences = true,
@@ -95,6 +97,10 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Args> {
     // one model at the most: none, a file, or the one of pictures
     let models = [parsed.no_model, parsed.model.is_some(), parsed.pictures];
     if models.iter().filter(|named| **named).count() > 1 {
+        return usage();
+    }
+    // a model of speech is kept with a model, and not without one
+    if parsed.speech && parsed.no_model {
         return usage();
     }
     Ok(parsed)
@@ -158,6 +164,8 @@ fn window(env: Env, remove: bool, dir: Option<PathBuf>) -> Result<()> {
         model: model::nomic(),
         card_model: model::qwen3(),
         picture_model: model::pictures(),
+        speech_model: model::speech(),
+        speech_card_model: model::speech_card(),
         uninstaller: std::env::current_exe().ok(),
         dir,
     };
@@ -286,6 +294,7 @@ fn run(args: Args) -> Result<()> {
         (false, Some(file)) => Some(Model::File(file)),
         (false, None) => Some(Model::Fetch(offered)),
     };
+    let speech = args.speech.then(|| model::speech_offered(&variant));
     let asked = Asked {
         variant,
         payload,
@@ -299,6 +308,8 @@ fn run(args: Args) -> Result<()> {
         fallback: Payload::of(install::PROCESSOR),
         model,
         processor_model: Some(Model::Fetch(model::nomic())),
+        speech,
+        processor_speech: args.speech.then(model::speech),
         settings: system::settings(&env),
         drop_old_models: args.drop_old_models,
         stop: Default::default(),

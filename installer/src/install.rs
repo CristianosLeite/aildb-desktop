@@ -43,6 +43,12 @@ pub struct Asked {
     /// one is offered for a card and the variant turns out not to
     /// compute on one here. Without it such a model is not fetched.
     pub processor_model: Option<Model>,
+    /// The model of speech that is fetched beside the model, for
+    /// what is said in a recording or a video, and the one that is
+    /// fetched in its place where it is offered for a card and the
+    /// variant turns out not to compute on one here.
+    pub speech: Option<model::Offered>,
+    pub processor_speech: Option<model::Offered>,
     /// The settings of the window, where the model is written.
     pub settings: Option<PathBuf>,
     /// The files of a model that an installation before this one
@@ -151,7 +157,9 @@ pub const PROCESSOR: &str = "cpu";
 /// chosen is the model whatever the variant.
 pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<Done> {
     let fetches = matches!(asked.model, Some(Model::Fetch(_)));
-    let missing = asked.agreed.missing(&asked.variant, fetches);
+    let missing = asked
+        .agreed
+        .missing(&asked.variant, fetches, asked.speech.is_some());
     if !missing.is_empty() {
         return Err(Error::Usage(format!(
             "nothing is installed before these are agreed to: {}",
@@ -167,6 +175,7 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
     let lock = system::lock(&places.files)?;
     let mut done = write(env, asked, &places, lock.made(), said)?;
     let mut model = asked.model.as_ref();
+    let mut speech = asked.speech.as_ref();
     if asked.variant != PROCESSOR {
         said(Said::Part("Asking the installed aildb for its devices"));
         if let Err(detect::Unfit { starts, why }) = detect::check(&done.places.files) {
@@ -225,6 +234,22 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
                     ),
                 });
             }
+            // and so is the model of speech for a card
+            if let Some(of_card) = speech
+                && of_card.card
+            {
+                speech = asked.processor_speech.as_ref();
+                done.notes.push(match speech {
+                    Some(other) => format!(
+                        "the model of speech {} is the one for a card, and {} was chosen in its place",
+                        of_card.name, other.name
+                    ),
+                    None => format!(
+                        "the model of speech {} is the one for a card and was not fetched: one is named in the Index view of the window",
+                        of_card.name
+                    ),
+                });
+            }
         }
     }
     // whole: its manifest is the one of the directory now, and what
@@ -262,7 +287,45 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             // installation whose directory was named, which the
             // command that takes it away is to be given too
             let dir = asked.dir.as_ref().map(|_| done.places.files.clone());
-            for (part, bytes) in parts_kept(&done.manifest) {
+            // of this model, and not what the fetch of another left
+            let its = match model {
+                Model::Fetch(offered) => parts_of(&done, offered),
+                Model::File(_) => Vec::new(),
+            };
+            for (part, bytes) in its {
+                note.push_str(&format!(
+                    "; {}",
+                    fetch::kept_line(&part, bytes, dir.as_deref())
+                ));
+            }
+            done.notes.push(note);
+        }
+        done.manifest
+            .save(&done.places.files.join(Manifest::NAME))?;
+    }
+    // after the model, which the settings keep it with
+    if let Some(speech) = speech {
+        // a fetch that was ended ends this one too, before any of it
+        // begins: no server is asked, and what is there of the model
+        // of speech is not looked at
+        let ended = || asked.stop.load(std::sync::atomic::Ordering::Relaxed);
+        let fetched = match ended() {
+            true => Err(None),
+            false => the_speech(asked, speech, &mut done, said).map_err(Some),
+        };
+        if let Err(why) = fetched {
+            // ended by a person, which is no failure, or why it failed
+            let mut note = match (ended(), why) {
+                (true, _) => SPEECH_STOPPED.to_string(),
+                (false, Some(e)) => format!(
+                    "the model of speech was not installed, and one is named in the Index view of the window: {e}"
+                ),
+                (false, None) => SPEECH_STOPPED.to_string(),
+            };
+            // what its fetch left for the next time, and not what
+            // the fetch of the model did, which its note has
+            let dir = asked.dir.as_ref().map(|_| done.places.files.clone());
+            for (part, bytes) in parts_of(&done, speech) {
                 note.push_str(&format!(
                     "; {}",
                     fetch::kept_line(&part, bytes, dir.as_deref())
@@ -274,6 +337,114 @@ pub fn install(env: &Env, asked: &Asked, said: &mut dyn FnMut(Said)) -> Result<D
             .save(&done.places.files.join(Manifest::NAME))?;
     }
     Ok(done)
+}
+
+/// What an installation says of a model of speech whose fetch a
+/// person ended, or that was not begun because the fetch of the
+/// model was ended: nothing failed, and the installation is whole.
+pub const SPEECH_STOPPED: &str = "the model of speech was not fetched, since the fetch was stopped: one is named in the Index view of the window, or fetched by the next installation";
+
+/// The parts that the fetch of the files of this model left, those
+/// of this revision of each file, with their bytes: what a note of
+/// the model names, and not the part of another model or of another
+/// revision, which may be fetched to its end later in the same
+/// installation.
+fn parts_of(done: &Done, offered: &model::Offered) -> Vec<(PathBuf, u64)> {
+    let its: Vec<PathBuf> = offered
+        .files()
+        .iter()
+        .map(|(name, remote)| model::part(&done.places.models, name, &remote.sha256))
+        .collect();
+    parts_kept(&done.manifest)
+        .into_iter()
+        .filter(|(part, _)| its.contains(part))
+        .collect()
+}
+
+/// What an installation says when it begins to fetch the model of
+/// speech, which is one file, and once the file is there.
+pub const FETCHING_SPEECH: [&str; 2] = ["Fetching the model of speech"; 2];
+pub const NAMING_SPEECH: &str = "Naming the model of speech in the settings";
+
+/// The model of speech fetched and named in the settings of the
+/// window, beside the model that they name: the file is fetched,
+/// read for its sum and kept as the files of a model are
+/// (`the_model`), and what an installation kept of it under other
+/// names goes the same way. Settings that name no model keep none of
+/// speech either: the file stays, listed, and the error says where
+/// it is.
+fn the_speech(
+    asked: &Asked,
+    offered: &model::Offered,
+    done: &mut Done,
+    said: &mut dyn FnMut(Said),
+) -> Result<()> {
+    let (files, newly) = files_of(asked, offered, FETCHING_SPEECH, done, said)?;
+    if let Some(at) = &asked.settings {
+        said(Said::Part(NAMING_SPEECH));
+        name_the_speech(at, &files[0])?;
+    }
+    retire(done, &files, asked.drop_old_models, newly)
+}
+
+/// The files of a model that is offered, each fetched where it is
+/// not there, read for its sum and listed in the manifest: the
+/// paths of the files, and whether one of them is a file that no
+/// installation kept until this one. `parts` is what is said when
+/// the fetch of the first file begins and when that of the second
+/// does.
+fn files_of(
+    asked: &Asked,
+    offered: &model::Offered,
+    parts: [&'static str; 2],
+    done: &mut Done,
+    said: &mut dyn FnMut(Said),
+) -> Result<(Vec<PathBuf>, bool)> {
+    // what is fetched is said once the files that are there
+    // were looked at: until then it reads them, if any is
+    if offered
+        .files()
+        .iter()
+        .any(|(name, remote)| found(&done.places.models, name, remote))
+    {
+        said(Said::Part(CHECKING));
+    }
+    done.manifest.directory(&done.places.models)?;
+    let mut sums = Sums::default();
+    let files: Vec<(PathBuf, &fetch::Remote)> = offered
+        .files()
+        .into_iter()
+        .map(|(name, remote)| (place_of(done, name, remote, &mut sums, said), remote))
+        .collect();
+    // whether a file of now is one that no installation kept
+    // until this one: the files that stay of the model are
+    // then others than the last installation said
+    let listed = |to: &PathBuf| done.manifest.entries.contains(&Entry::Kept(to.clone()));
+    let newly = files.iter().any(|(to, _)| !listed(to));
+    let fetched = the_files(asked, done, said, offered, &files, &mut sums, parts);
+    // the directory of the parts is there only while a part
+    // is, and the one of a revision only while a file is: one
+    // that someone has a file in stays
+    tidy(done, &done.places.models.join(model::FETCHING));
+    for (to, _) in &files {
+        if let Some(dir) = to.parent().filter(|dir| *dir != done.places.models) {
+            tidy(done, dir);
+        }
+    }
+    // whatever came of it, the manifest lists no file that
+    // is not the one of the model by now: when nothing
+    // failed every file is read, and the window is told of
+    // files that are there and are the ones of the model,
+    // whoever put them there
+    let lost = claims(done, &files, fetched.is_ok(), &mut sums, said)?;
+    fetched?;
+    if let Some(to) = lost {
+        return Err(Error::invalid(format!(
+            "{} is not the file of the model any more: it was left as it is",
+            to.display()
+        )));
+    }
+    Ok((files.into_iter().map(|(to, _)| to).collect(), newly))
 }
 
 /// What an installation says when it begins to fetch the model, and
@@ -313,50 +484,7 @@ fn the_model(
 ) -> Result<()> {
     let (file, named, fetched) = match model {
         Model::Fetch(offered) => {
-            // what is fetched is said once the files that are there
-            // were looked at: until then it reads them, if any is
-            if offered
-                .files()
-                .iter()
-                .any(|(name, remote)| found(&done.places.models, name, remote))
-            {
-                said(Said::Part(CHECKING));
-            }
-            done.manifest.directory(&done.places.models)?;
-            let mut sums = Sums::default();
-            let files: Vec<(PathBuf, &fetch::Remote)> = offered
-                .files()
-                .into_iter()
-                .map(|(name, remote)| (place_of(done, name, remote, &mut sums, said), remote))
-                .collect();
-            // whether a file of now is one that no installation kept
-            // until this one: the files that stay of the model are
-            // then others than the last installation said
-            let listed = |to: &PathBuf| done.manifest.entries.contains(&Entry::Kept(to.clone()));
-            let newly = files.iter().any(|(to, _)| !listed(to));
-            let fetched = the_files(asked, done, said, offered, &files, &mut sums);
-            // the directory of the parts is there only while a part
-            // is, and the one of a revision only while a file is: one
-            // that someone has a file in stays
-            tidy(done, &done.places.models.join(model::FETCHING));
-            for (to, _) in &files {
-                if let Some(dir) = to.parent().filter(|dir| *dir != done.places.models) {
-                    tidy(done, dir);
-                }
-            }
-            // whatever came of it, the manifest lists no file that
-            // is not the one of the model by now: when nothing
-            // failed every file is read, and the window is told of
-            // files that are there and are the ones of the model,
-            // whoever put them there
-            let lost = claims(done, &files, fetched.is_ok(), &mut sums, said)?;
-            fetched?;
-            if let Some(to) = lost {
-                return Err(Error::invalid(format!(
-                    "{} is not the file of the model any more: it was left as it is",
-                    to.display()
-                )));
-            }
+            let (all, newly) = files_of(asked, offered, FETCHING, done, said)?;
             let named = Named {
                 document_prefix: offered.document_prefix.clone(),
                 query_prefix: offered.query_prefix.clone(),
@@ -364,9 +492,8 @@ fn the_model(
                 // a model with a projector was chosen for what it
                 // embeds, with whatever variant
                 card: offered.projector.is_none().then_some(offered.card),
-                projector: files.get(1).map(|(to, _)| to.clone()),
+                projector: all.get(1).cloned(),
             };
-            let all: Vec<PathBuf> = files.into_iter().map(|(to, _)| to).collect();
             (all[0].clone(), named, Some((all, newly)))
         }
         Model::File(file) => {
@@ -453,6 +580,7 @@ fn the_files(
     offered: &model::Offered,
     files: &[(PathBuf, &fetch::Remote)],
     sums: &mut Sums,
+    parts: [&'static str; 2],
 ) -> Result<()> {
     // every file is looked at before one is fetched, so that nothing
     // is fetched for a model whose other file cannot be written
@@ -488,7 +616,7 @@ fn the_files(
                 name: offered.name.clone(),
                 size,
             });
-            said(Said::Part(FETCHING[0]));
+            said(Said::Part(parts[0]));
             true
         }
         None => {
@@ -510,13 +638,13 @@ fn the_files(
     // sum is not read again for that: the last look reads it
     for (at, (to, remote)) in files.iter().enumerate() {
         if fetches && at > 0 {
-            said(Said::Part(FETCHING[1]));
+            said(Said::Part(parts[1]));
         }
         if ours(done, to, remote, sums, said)? {
             // a file that was there at the first look and is gone
             // by now is fetched after all, and that is said
             if !fetches {
-                said(Said::Part(FETCHING[at.min(1)]));
+                said(Said::Part(parts[at.min(1)]));
             }
             fetched(asked, done, said, to, remote)?;
         }
@@ -911,6 +1039,33 @@ fn fetched(
     done.manifest.kept_as(to, &remote.sha256)
 }
 
+/// The member `speech_model` of the member `model` of the settings
+/// of the window, which the Index view offers as the model of speech
+/// of a new index; what else the file has stays. Settings that name
+/// no model have no place for it, and that is an error that says
+/// where the file is.
+fn name_the_speech(at: &Path, file: &Path) -> Result<()> {
+    let Some(text) = file.to_str() else {
+        return Err(Error::invalid(format!(
+            "the path {} is not UTF-8 and cannot be kept in the settings",
+            file.display()
+        )));
+    };
+    let mut all = fs::read(at)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
+        .filter(Json::is_object)
+        .unwrap_or_else(|| json!({}));
+    if !all["model"]["file"].is_string() {
+        return Err(Error::invalid(format!(
+            "the settings name no model that it is kept with: it is {text}"
+        )));
+    }
+    all["model"]["speech_model"] = json!(text);
+    let wrote = |e| Error::io(format!("cannot write {}", at.display()), e);
+    crate::manifest::replace(at, format!("{all:#}\n").as_bytes()).map_err(wrote)
+}
+
 /// What the window is told of a model beside its file.
 struct Named {
     document_prefix: String,
@@ -942,11 +1097,17 @@ fn name_the_model(at: &Path, file: &Path, named: &Named) -> Result<()> {
         .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
         .filter(Json::is_object)
         .unwrap_or_else(|| json!({}));
+    // the model of speech is no part of the model, and stays with
+    // the one that takes its place
+    let speech = all["model"]["speech_model"].as_str().map(str::to_string);
     all["model"] = json!({
         "file": file,
         "document_prefix": named.document_prefix,
         "query_prefix": named.query_prefix,
     });
+    if let Some(speech) = speech {
+        all["model"]["speech_model"] = json!(speech);
+    }
     // the name a person reads, whether the model was chosen for a
     // graphics card, and its projector, where they are known
     if !named.name.is_empty() {
@@ -996,7 +1157,7 @@ fn write(
     let fetches = matches!(asked.model, Some(Model::Fetch(_)));
     manifest.agreed = asked
         .agreed
-        .needed(&asked.variant, fetches)
+        .needed(&asked.variant, fetches, asked.speech.is_some())
         .into_iter()
         .map(|(name, _)| name.to_string())
         .collect();

@@ -73,6 +73,8 @@ impl Machine {
             model: None,
             processor_model: None,
             settings: None,
+            speech: None,
+            processor_speech: None,
             drop_old_models: false,
             stop: Default::default(),
             agreed: Agreed::ALL,

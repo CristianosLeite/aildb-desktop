@@ -103,6 +103,8 @@ fn setup(top: &Path) -> Setup {
             ..model::qwen3()
         },
         // the sizes are those of the files that are offered
+        speech_model: aildb_installer::model::speech(),
+        speech_card_model: aildb_installer::model::speech_card(),
         picture_model: Offered {
             remote: Remote {
                 url: "http://127.0.0.1:1/picture-model".to_string(),
@@ -193,31 +195,29 @@ fn the_steps_clicked_through() {
     act(&mut w, |ui| {
         ui.click("Next").unwrap();
     });
-    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.step, Step::Models);
 
-    // a program of the name of the command is said, with its choice
-    fs::write(home.join(".local/bin/aildb"), b"another").unwrap();
     // the model is asked for as what will be indexed: texts and
     // documents always, and pictures as a question that nothing
     // answers at first. What either answer fetches is said, and why
     // the button gives nothing
     assert_eq!(w.chosen(), None);
-    shot(&w, "installer-options");
+    shot(&w, "installer-models");
     let sent = act(&mut w, |ui| {
         ui.find("What will you index?").unwrap();
         ui.find("Texts and documents").unwrap();
         ui.find("text, PDF, Excel and Word").unwrap();
-        ui.find("Pictures").unwrap();
-        ui.find("PNG and JPEG").unwrap();
+        ui.find("Pictures and videos").unwrap();
+        ui.find("PNG, JPEG, MP4, MOV, MKV and WebM").unwrap();
         ui.find(
-            "Without pictures: Qwen3-Embedding-0.6B, about 0.6 GB. With pictures: \
+            "Without pictures and videos: Qwen3-Embedding-0.6B, about 0.6 GB. With them: \
              Qwen3-VL-Embedding-2B, about 1.9 GB, in two files.",
         )
         .unwrap();
-        ui.find("Say whether you will index pictures, or take another model.")
+        ui.find("Say whether you will index pictures and videos, or take another model.")
             .unwrap();
         assert!(ui.find("I agree to the licence of the model").is_err());
-        ui.click("Install").unwrap();
+        ui.click("Next").unwrap();
     });
     assert!(sent.is_empty());
 
@@ -226,7 +226,7 @@ fn the_steps_clicked_through() {
         ui.click("fetch no model now").unwrap();
     });
     assert!(matches!(sent[..], [Message::Other(Some(Other::Nothing))]));
-    shot(&w, "installer-options-no-model");
+    shot(&w, "installer-models-no-model");
     // the question is put aside: its buttons give nothing
     let sent = act(&mut w, |ui| {
         ui.click(selector::id("pictures-yes")).unwrap();
@@ -242,12 +242,49 @@ fn the_steps_clicked_through() {
         ui.typewrite("/models/m.gguf");
     });
     assert_eq!(w.model_file, "/models/m.gguf");
-    shot(&w, "installer-options-file");
+    shot(&w, "installer-models-file");
     let sent = act(&mut w, |ui| {
         ui.click("back to the question").unwrap();
     });
     assert!(matches!(sent[..], [Message::Other(None)]));
     assert_eq!(w.chosen(), None);
+
+    // the line of speech has its own answer, and says what a yes
+    // fetches until it has one
+    let sent = act(&mut w, |ui| {
+        ui.find("Speech").unwrap();
+        ui.find("what is said in WAV, MP3, FLAC, M4A, Ogg and in videos")
+            .unwrap();
+        ui.find("With speech: Whisper large-v3-turbo, about 0.6 GB.")
+            .unwrap();
+        ui.click(selector::id("speech-yes")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Answer(Kind::Speech, true)]));
+    // yes: what is fetched, its agreement and its note
+    shot(&w, "installer-models-speech");
+    let sent = act(&mut w, |ui| {
+        ui.find("Download: Whisper large-v3-turbo, about 0.6 GB.")
+            .unwrap();
+        ui.click("I agree to the licence of the model of speech")
+            .unwrap();
+    });
+    assert!(matches!(sent[..], [Message::AgreeSpeech(true)]));
+    assert!(w.agreed.speech && w.speech_note().contains("MIT License"));
+    // with the model of pictures too, the step at its longest: the
+    // two agreements and the two notes
+    act(&mut w, |ui| {
+        ui.click(selector::id("pictures-yes")).unwrap();
+    });
+    shot(&w, "installer-models-both");
+    // and the question of the pictures as it was, with no answer
+    w.answers[0].1 = None;
+    assert_eq!((w.chosen(), w.agreed.speech), (None, true));
+    // no: nothing of it is fetched, and nothing is said of it
+    let sent = act(&mut w, |ui| {
+        ui.click(selector::id("speech-no")).unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Answer(Kind::Speech, false)]));
+    assert!(!w.agreed.speech && w.speech_line().is_none());
 
     // yes: the model that embeds pictures, with about what is fetched
     let sent = act(&mut w, |ui| {
@@ -255,7 +292,7 @@ fn the_steps_clicked_through() {
     });
     assert!(matches!(sent[..], [Message::Answer(Kind::Pictures, true)]));
     assert_eq!(w.chosen(), Some(Chosen::Pictures));
-    shot(&w, "installer-options-pictures");
+    shot(&w, "installer-models-pictures");
     act(&mut w, |ui| {
         ui.find(
             "Download: Qwen3-VL-Embedding-2B, about 1.9 GB, in two files. It embeds texts \
@@ -272,13 +309,36 @@ fn the_steps_clicked_through() {
         ui.click(selector::id("pictures-no")).unwrap();
     });
     assert!(w.chosen() == Some(Chosen::Fetch) && !w.agreed.model && !w.can_next());
-    shot(&w, "installer-options-texts");
+    shot(&w, "installer-models-texts");
     act(&mut w, |ui| {
         ui.find("Download: Qwen3-Embedding-0.6B, about 0.6 GB.")
             .unwrap();
         ui.click("I agree to the licence of the model").unwrap();
     });
     assert!(w.agreed.model && w.can_next());
+    let sent = act(&mut w, |ui| {
+        ui.click("Next").unwrap();
+    });
+    assert!(matches!(sent[..], [Message::Next]));
+    assert_eq!(w.step, Step::Options);
+
+    // the options: where, and the server of MCP. A program of the
+    // name of the command is said, with its choice
+    fs::write(home.join(".local/bin/aildb"), b"another").unwrap();
+    shot(&w, "installer-options");
+    act(&mut w, |ui| {
+        ui.find("Where").unwrap();
+        ui.find("MCP server").unwrap();
+        assert!(ui.find("What will you index?").is_err());
+    });
+    // back is to the models, with what was answered there
+    act(&mut w, |ui| {
+        ui.click("Back").unwrap();
+    });
+    assert_eq!((w.step, w.chosen()), (Step::Models, Some(Chosen::Fetch)));
+    act(&mut w, |ui| {
+        ui.click("Next").unwrap();
+    });
     let sent = act(&mut w, |ui| {
         ui.click("Install").unwrap();
     });

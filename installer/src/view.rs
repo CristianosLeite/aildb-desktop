@@ -171,11 +171,12 @@ impl Wizard {
         let licence = licences::of_model(offered);
         if let Some((_, projector)) = &offered.projector {
             return format!(
-                "It is the model that embeds pictures of PNG and JPEG as well as texts, in two \
+                "It is the model that embeds pictures and the scenes of videos as well as texts, in two \
                  files: the model, {}, and its projector, {}, from {}. Its authors, Alibaba \
                  Cloud, publish no file of GGUF: these are a conversion that gorse-io publishes. \
                  It is distributed under the Apache License 2.0, whose text is the one of aildb \
-                 in the step of the licences.",
+                 in the step of the licences. What is said in a recording or a video is not \
+                 indexed with it: that takes the model of the line of speech.",
                 megabytes(offered.remote.bytes),
                 megabytes(projector.bytes),
                 licence.source
@@ -209,6 +210,66 @@ impl Wizard {
             megabytes(offered.remote.bytes),
             licence.source
         )
+    }
+
+    /// What the step of the options says of the model of speech that
+    /// is fetched: which it is and why, its size, what it asks of a
+    /// machine, its source and its licence, and the model that is
+    /// fetched in its place where the variant turns out not to
+    /// compute on a card.
+    pub fn speech_note(&self) -> String {
+        let offered = self.offered_speech();
+        let source = licences::speech_model().source;
+        let (why, in_its_place) = if offered.card {
+            let other = &self.setup.speech_model;
+            (
+                "It is the model of speech for the variant that computes on a graphics card, \
+                 which is to have the memory for it beside the model of the index: on a \
+                 processor it is slow.",
+                format!(
+                    " If that variant does not compute on a card here, {} is fetched in its \
+                     place: {}, from the same source, under the same licence.",
+                    other.name,
+                    megabytes(other.remote.bytes)
+                ),
+            )
+        } else {
+            (
+                "It is the model of speech for the variant that computes on the processor, \
+                 which takes about as long to hear a recording as the recording plays, or \
+                 longer on an old machine.",
+                String::new(),
+            )
+        };
+        format!(
+            "{why} It hears every language of Whisper and says which it heard. {}, from {}: \
+             a model of OpenAI as the file of ggml that the project whisper.cpp publishes. It \
+             is distributed under the MIT License, whose text is in the step of the licences \
+             with the one of the model.{in_its_place} A model of speech that is on this disk \
+             is named in the Index view of the window, and nothing is fetched for it.",
+            megabytes(offered.remote.bytes),
+            source
+        )
+    }
+
+    /// What the step of the options says is fetched for what is
+    /// said, before it is: the model of speech of the variant, with
+    /// about how much it is, while the answer is missing and when it
+    /// is yes; nothing when it is no, or when no model is fetched.
+    pub fn speech_line(&self) -> Option<String> {
+        let offered = self.offered_speech();
+        let still = offered.still(&self.there(offered));
+        match (self.speech(), still) {
+            (Some(false), _) => None,
+            (None, Some(size)) => Some(format!("With speech: {}, {size}.", offered.name)),
+            (None, None) => Some(format!("With speech: {}, installed already.", offered.name)),
+            (Some(true), Some(size)) => Some(format!("Download: {}, {size}.", offered.name)),
+            (Some(true), None) => Some(format!(
+                "{} is installed already: nothing is fetched. Its file is checked when the \
+                 installation runs.",
+                offered.name
+            )),
+        }
     }
 
     /// What the step of the options says is fetched, before it is,
@@ -248,7 +309,7 @@ impl Wizard {
             ),
             Some(_) => chosen(texts, ""),
             None => format!(
-                "Without pictures: {}. With pictures: {}.",
+                "Without pictures and videos: {}. With them: {}.",
                 either(texts),
                 either(pictures)
             ),
@@ -260,6 +321,7 @@ impl Wizard {
             Step::Welcome => self.view_welcome(),
             Step::Licences => self.view_licences(),
             Step::Card => self.view_card(),
+            Step::Models => self.view_models(),
             Step::Options => self.view_options(),
             Step::Installing => self.view_installing(),
             Step::Done => self.view_done(),
@@ -356,6 +418,20 @@ impl Wizard {
                 buttons = buttons.push(space().width(Length::Fill));
                 buttons = buttons.push(action(Icon::ChevronRight, "Next", true, next));
             }
+            Step::Models => {
+                buttons = buttons.push(action(
+                    Icon::ChevronLeft,
+                    "Back",
+                    false,
+                    Some(Message::Back),
+                ));
+                buttons = buttons.push(space().width(Length::Fill));
+                // why the button gives nothing, where it does not
+                if let Some(waits) = self.waits_models() {
+                    buttons = buttons.push(text(waits).size(12).style(theme::accent_text));
+                }
+                buttons = buttons.push(action(Icon::ChevronRight, "Next", true, next));
+            }
             Step::Options => {
                 buttons = buttons.push(action(
                     Icon::ChevronLeft,
@@ -377,6 +453,8 @@ impl Wizard {
                     || self.part == crate::install::CHECKING
                 {
                     "Skip the model"
+                } else if crate::install::FETCHING_SPEECH.contains(&self.part) {
+                    "Skip the model of speech"
                 } else {
                     "Stop the fetch"
                 };
@@ -756,6 +834,24 @@ impl Wizard {
             ));
         }
 
+        self.view_options_rest(content)
+    }
+
+    /// The step of the models: what will be indexed, the models that
+    /// are fetched for it, their agreements and their notes. It is a
+    /// step of its own so that it and the step of the options are
+    /// each in the window whole, with nothing to scroll.
+    fn view_models(&self) -> El<'_> {
+        let mut content = column![heading(
+            Icon::Database,
+            "Models",
+            format!(
+                "What the variant {} is given to embed and to hear with.",
+                self.variant
+            )
+        )]
+        .spacing(14);
+
         // a small button of a line: an answer, or what is taken in
         // its place
         let small = |label: &'static str, taken: bool, message: Option<Message>| {
@@ -782,9 +878,14 @@ impl Wizard {
         // person answers; with a file or no model taken, the question
         // is put aside and its buttons give nothing
         for (kind, answer) in &self.answers {
-            let asked = self.other.is_none();
+            // the answer for speech stands beside a file that was
+            // taken, which the settings keep its model with
+            let asked = match kind {
+                crate::wizard::Kind::Pictures => self.other.is_none(),
+                crate::wizard::Kind::Speech => self.other != Some(Other::Nothing),
+            };
             let says = |said: bool| asked.then_some(Message::Answer(*kind, said));
-            let name = kind.name().to_lowercase();
+            let name = kind.id();
             model = model.push(
                 row![
                     // under the mark of the line over it
@@ -827,6 +928,8 @@ impl Wizard {
         if let Some(line) = self.download_line() {
             model = model.push(text(line).size(12));
         }
+        // the notes of the models, which come under every agreement
+        let mut notes = Vec::new();
         match self.chosen() {
             Some(Chosen::Fetch | Chosen::Pictures) => {
                 // the agreement stands over the note of the model, so
@@ -840,11 +943,7 @@ impl Wizard {
                     ))
                     .id(Id::new("agree-model")),
                 );
-                model = model.push(
-                    text(self.model_note())
-                        .size(12)
-                        .style(theme::secondary_text),
-                );
+                notes.push(self.model_note());
             }
             Some(Chosen::File) => {
                 model = model.push(
@@ -873,8 +972,33 @@ impl Wizard {
             }
             None => {}
         }
+        // the model of speech, under what is said of the model: what
+        // is fetched of it, and with the answer yes its agreement,
+        // over the notes as the one of the model is
+        if let Some(line) = self.speech_line() {
+            model = model.push(text(line).size(12));
+        }
+        if self.speech() == Some(true) {
+            model = model.push(
+                container(check(
+                    "I agree to the licence of the model of speech",
+                    self.agreed.speech,
+                    Message::AgreeSpeech,
+                ))
+                .id(Id::new("agree-speech")),
+            );
+            notes.push(self.speech_note());
+        }
+        for note in notes {
+            model = model.push(text(note).size(12).style(theme::secondary_text));
+        }
         content = content.push(card(model));
+        scrolled(content)
+    }
 
+    /// The step of the options under its first cards: the server of
+    /// MCP.
+    fn view_options_rest<'a>(&'a self, mut content: Column<'a, Message>) -> El<'a> {
         if !self.clients.is_empty() {
             let mut clients = row![].spacing(20);
             for (at, client) in self.clients.iter().enumerate() {
